@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ufc-analyzer"
 version = "0.1.0"
-description = "Elo ratings and walk-forward backtests for UFC fight predictions"
+description = "UFC fight predictions: Elo plus a fight-stats model, backtested walk-forward against the betting market"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
@@ -14,6 +14,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+charts = ["matplotlib>=3.7"]
 dev = ["pytest>=7.0", "ruff"]
 
 [tool.setuptools.packages.find]
