@@ -5,8 +5,8 @@
 Predicts UFC fights from public data, then checks every prediction against what actually happened and against the bookmakers.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/rating-race-dark.gif">
-  <img alt="Bar chart race of the ten highest Elo ratings among active UFC fighters, from 2000 to 2026" src="docs/rating-race-light.gif">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/rating-race-dark.gif">
+  <img alt="Bar chart race of the ten highest Elo ratings among active UFC fighters, from 2000 to 2026" src="docs/figures/rating-race-light.gif">
 </picture>
 
 Every UFC fight since 1993 goes through Elo ratings and a model built on fight stats. The model reads each fighter's age, reach, striking and grappling rates, experience and recent form, all taken from earlier fights only. Over 7,620 fights from 2010 to 2026 it picks the winner **60.6%** of the time, against 56.1% for Elo alone. Then it goes up against the betting market, and loses: bookmakers get 65.5% on the same fights. The point of the project is to measure that gap honestly, not to hide it.
@@ -23,8 +23,8 @@ Most fight "prediction" projects quietly cheat. They train on the future, keep t
 ## Results
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/scoreboard-dark.png">
-  <img alt="Dot plots of accuracy and log loss: coin flip 51.1% and 0.693, Elo 55.8% and 0.686, model 59.6% and 0.670, betting market 65.5% and 0.613" src="docs/scoreboard-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/scoreboard-dark.png">
+  <img alt="Dot plots of accuracy and log loss: coin flip 51.1% and 0.693, Elo 55.8% and 0.686, model 59.6% and 0.670, betting market 65.5% and 0.613" src="docs/figures/scoreboard-light.png">
 </picture>
 
 | Fights | Predictor | Accuracy | Brier | Log loss |
@@ -40,12 +40,12 @@ Most fight "prediction" projects quietly cheat. They train on the future, keep t
 Brier score and log loss measure the probabilities, not just the pick; lower is better. A coin flip scores 0.25 and 0.693.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/calibration-dark.png">
-  <img alt="Calibration curves: model and market both track the diagonal from about 20% to 80%" src="docs/calibration-light.png" width="49%">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/calibration-dark.png">
+  <img alt="Calibration curves: model and market both track the diagonal from about 20% to 80%" src="docs/figures/calibration-light.png" width="49%">
 </picture>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/features-dark.png">
-  <img alt="Model weights: Elo rating and youth help most; absorbing strikes hurts; takedowns, strikes landed and strike defence help" src="docs/features-light.png" width="49%">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/features-dark.png">
+  <img alt="Model weights: Elo rating and youth help most; absorbing strikes hurts; takedowns, strikes landed and strike defence help" src="docs/figures/features-light.png" width="49%">
 </picture>
 
 The model is well calibrated: fighters it gives 60 to 70% win 64% of the time. Its biggest signals are the Elo rating and **age**, where the younger fighter has a strong edge. After those come strikes absorbed per minute, takedown rate and striking output. Recent form and UFC experience come out slightly negative once Elo is known; they overlap with it, so the weights share credit.
@@ -55,8 +55,8 @@ The model is well calibrated: fighters it gives 60 to 70% win 64% of the time. I
 No. Betting 1 unit every time the model disagreed with the market by 5 or more points would have lost 172 units over 3,023 bets (-5.7% per bet). The bigger the disagreement, the more often the market was right. Public stats are already priced in.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/bankroll-dark.png">
-  <img alt="Cumulative paper-betting profit falling from 0 to about -170 units between 2010 and 2020" src="docs/bankroll-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/bankroll-dark.png">
+  <img alt="Cumulative paper-betting profit falling from 0 to about -170 units between 2010 and 2020" src="docs/figures/bankroll-light.png">
 </picture>
 
 ## Quick start
@@ -73,7 +73,7 @@ python scripts/ufc_fetch.py          # download every UFC result, fight stats, f
 python scripts/ufc_backtest.py       # the full walk-forward backtest (a few seconds)
 ```
 
-To redraw the charts in `docs/`: `pip install -e ".[charts]"`, then `python scripts/ufc_charts.py`.
+To redraw the charts in `docs/figures/`: `pip install -e ".[charts]"`, then `python scripts/ufc_charts.py`.
 
 ## Predict a fight
 

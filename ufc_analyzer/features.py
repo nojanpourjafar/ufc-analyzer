@@ -37,6 +37,28 @@ SIDE_FEATURES = [
     "ctrl_share",
 ]
 FEATURES = ["elo_logit"] + [f"{f}_diff" for f in SIDE_FEATURES]
+LABELS = {
+    "elo_logit": "Elo rating",
+    "age_diff": "Age",
+    "form_last3_diff": "Recent form (last 3)",
+    "sig_absorbed_pm_diff": "Strikes absorbed / min",
+    "td_per15_diff": "Takedowns / 15 min",
+    "sig_landed_pm_diff": "Strikes landed / min",
+    "sig_defence_diff": "Strike defence",
+    "win_rate_diff": "UFC win rate",
+    "ufc_fights_diff": "UFC experience",
+    "reach_in_diff": "Reach",
+    "td_defence_diff": "Takedown defence",
+    "finished_rate_diff": "Times finished",
+    "kd_per15_diff": "Knockdowns / 15 min",
+    "finish_rate_diff": "Finish rate",
+    "ctrl_share_diff": "Control time share",
+    "td_accuracy_diff": "Takedown accuracy",
+    "sig_accuracy_diff": "Strike accuracy",
+    "sub_att_per15_diff": "Sub attempts / 15 min",
+    "days_since_last_diff": "Days since last fight",
+    "height_in_diff": "Height",
+}
 FINISHES = ("KO", "TKO", "Submission")
 TOTALS = [
     "minutes",

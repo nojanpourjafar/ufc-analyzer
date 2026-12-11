@@ -1,4 +1,4 @@
-"""Draw the README charts into docs/, in a light and a dark version each.
+"""Draw the README charts into docs/figures/, in a light and a dark version each.
 
 Usage:  python scripts/ufc_charts.py   (needs: pip install -e ".[charts]")
 """
@@ -21,7 +21,7 @@ from ufc_analyzer.backtest import live_k, run_backtest
 from ufc_analyzer.data import load_tables
 from ufc_analyzer.elo import EloModel
 from ufc_analyzer.evaluate import accuracy, log_loss
-from ufc_analyzer.features import FEATURES, build_features
+from ufc_analyzer.features import FEATURES, LABELS, build_features
 from ufc_analyzer.model import coefficients, fit
 
 THEMES = {
@@ -45,28 +45,6 @@ THEMES = {
         "elo": "#00a888",
         "neg": "#eb6263",
     },
-}
-LABELS = {
-    "elo_logit": "Elo rating",
-    "age_diff": "Age",
-    "form_last3_diff": "Recent form (last 3)",
-    "sig_absorbed_pm_diff": "Strikes absorbed / min",
-    "td_per15_diff": "Takedowns / 15 min",
-    "sig_landed_pm_diff": "Strikes landed / min",
-    "sig_defence_diff": "Strike defence",
-    "win_rate_diff": "UFC win rate",
-    "ufc_fights_diff": "UFC experience",
-    "reach_in_diff": "Reach",
-    "td_defence_diff": "Takedown defence",
-    "finished_rate_diff": "Times finished",
-    "kd_per15_diff": "Knockdowns / 15 min",
-    "finish_rate_diff": "Finish rate",
-    "ctrl_share_diff": "Control time share",
-    "td_accuracy_diff": "Takedown accuracy",
-    "sig_accuracy_diff": "Strike accuracy",
-    "sub_att_per15_diff": "Sub attempts / 15 min",
-    "days_since_last_diff": "Days since last fight",
-    "height_in_diff": "Height",
 }
 
 
@@ -352,7 +330,7 @@ def rating_race(fights: pd.DataFrame, k: float, t: dict, out: Path, top: int = 1
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--data-dir", default="data")
-    ap.add_argument("--out-dir", default="docs")
+    ap.add_argument("--out-dir", default="docs/figures")
     ap.add_argument("--min-edge", type=float, default=0.05)
     args = ap.parse_args()
 
@@ -368,7 +346,7 @@ def main() -> None:
     coefs = coefficients(fit(X[FEATURES].to_numpy(float)[decisive], fights["result"].to_numpy()[decisive]))
 
     out = Path(args.out_dir)
-    out.mkdir(exist_ok=True)
+    out.mkdir(parents=True, exist_ok=True)
     for name, t in THEMES.items():
         style(t)
         scoreboard(bt.matched, t, out / f"scoreboard-{name}.png")
