@@ -1,59 +1,84 @@
-"""Walk-forward Elo backtest over data/fights.csv, scored against a coin-flip baseline.
+"""Walk-forward backtest: Elo, the fight model and the betting market, side by side.
 
-Usage:  python scripts/ufc_backtest.py [--first-year 2010]
-Fights before --first-year only warm up ratings. Each later year is predicted with a K chosen
-from earlier fights only.
+Usage:  python scripts/ufc_backtest.py [--first-year 2010] [--min-edge 0.05]
+Fights before --first-year only warm up ratings and train the first model. Every later prediction
+uses only fights dated before it.
 """
 
 import argparse
 import sys
 from pathlib import Path
 
-import pandas as pd
+import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ufc_analyzer.backtest import walk_forward
-from ufc_analyzer.elo import run_elo
-from ufc_analyzer.evaluate import calibration_table, summarize
+from ufc_analyzer.backtest import live_k, run_backtest
+from ufc_analyzer.data import load_tables
+from ufc_analyzer.evaluate import accuracy, brier, calibration_table, log_loss
+from ufc_analyzer.features import FEATURES, build_features
+from ufc_analyzer.model import coefficients, fit
+
+
+def score_table(df, columns: dict[str, str]) -> None:
+    y = df["result"].to_numpy()
+    print(f"  {'':<12} {'accuracy':>9} {'brier':>8} {'log_loss':>9}")
+    for name, col in columns.items():
+        p = np.full(len(df), 0.5) if col is None else df[col].to_numpy()
+        print(f"  {name:<12} {accuracy(p, y):>9.1%} {brier(p, y):>8.4f} {log_loss(p, y):>9.4f}")
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--fights", default="data/fights.csv")
+    ap.add_argument("--data-dir", default="data")
     ap.add_argument("--first-year", type=int, default=2010)
-    ap.add_argument("--out", default="data/predictions.csv")
+    ap.add_argument("--min-edge", type=float, default=0.05)
     args = ap.parse_args()
 
-    if not Path(args.fights).exists():
-        sys.exit(f"{args.fights} not found; run python scripts/ufc_fetch.py first.")
-    fights = pd.read_csv(args.fights, parse_dates=["date"])
-    scored = walk_forward(fights, first_year=args.first_year)
-    scored.to_csv(args.out, index=False)
+    try:
+        tables = load_tables(args.data_dir)
+    except FileNotFoundError as e:
+        sys.exit(str(e))
+    bt = run_backtest(tables, args.first_year, args.min_edge)
+    s, m, bets = bt.scored, bt.matched, bt.bets
+    s.to_csv(Path(args.data_dir) / "predictions.csv", index=False)
 
-    p, y = scored["p_a"].to_numpy(), scored["result"].to_numpy()
+    print(f"1) All decisive fights {s['date'].min():%Y-%m-%d} .. {s['date'].max():%Y-%m-%d}  (n={len(s)})\n")
+    score_table(s, {"coin flip": None, "elo": "p_elo", "model": "p_model"})
+
     print(
-        f"Scored {len(scored)} decisive fights, {scored['date'].min():%Y-%m-%d} .. "
-        f"{scored['date'].max():%Y-%m-%d} (warm-up from {fights['date'].min():%Y})\n"
+        f"\n2) Against the betting market, fights with odds {m['date'].min():%Y-%m-%d} .. "
+        f"{m['date'].max():%Y-%m-%d}  (n={len(m)})\n"
     )
-    print(f"  {'':<10} {'accuracy':>9} {'brier':>8} {'log_loss':>9}")
-    for name, m in summarize(p, y).items():
-        print(f"  {name:<10} {m['accuracy']:>9.4f} {m['brier']:>8.4f} {m['log_loss']:>9.4f}")
+    score_table(m, {"coin flip": None, "elo": "p_elo", "model": "p_model", "market": "p_market"})
 
-    print("\nK chosen for each year (from earlier fights only):")
-    per_year = scored.groupby(scored["date"].dt.year)["k"].first().astype(int)
-    print("  " + "  ".join(f"{yr}:{k}" for yr, k in per_year.items()))
+    roi = bets["profit"].sum() / len(bets) if len(bets) else float("nan")
+    print(
+        f"\n3) Paper betting: 1 unit whenever the model beats the no-vig market price by {args.min_edge:.0%}"
+    )
+    print(
+        f"  bets {len(bets)}   won {(bets['profit'] > 0).mean():.1%}   "
+        f"profit {bets['profit'].sum():+.1f} units   ROI {roi:+.1%}"
+    )
 
-    print("\nCalibration (predicted vs actual P(fighter_a wins)):")
-    print(calibration_table(p, y).to_string())
+    print("\n4) Model calibration, all scored fights (predicted vs actual P(fighter_a wins)):")
+    print(calibration_table(s["p_model"].to_numpy(), s["result"].to_numpy()).to_string())
 
-    last_k = float(per_year.iloc[-1])
-    _, model = run_elo(fights, k=last_k)
-    cutoff = fights["date"].max() - pd.Timedelta(days=730)
-    recent = fights[fights["date"] >= cutoff]
+    fights = tables["fights"]
+    k = live_k(fights)
+    X, hist = build_features(fights, tables["fight_stats"], tables["fighters"], k)
+    decisive = (fights["result"] != 0.5).to_numpy()
+    model = fit(X[FEATURES].to_numpy(float)[decisive], fights["result"].to_numpy()[decisive])
+    print(
+        "\n5) Model trained on every fight so far; what it weighs most (log-odds per standard deviation, fighter_a minus fighter_b):"
+    )
+    for name, w in coefficients(model).head(8).items():
+        print(f"  {w:+.3f}  {name}")
+
+    recent = fights[fights["date"] >= fights["date"].max() - np.timedelta64(730, "D")]
     active = set(recent["fighter_a"]) | set(recent["fighter_b"])
-    print(f"\nTop 10 ratings, fighters active in the last 2 years (K={last_k:g}):")
-    top = sorted(((r, f) for f, r in model.ratings.items() if f in active), reverse=True)[:10]
+    top = sorted(((r, f) for f, r in hist.elo.ratings.items() if f in active), reverse=True)[:10]
+    print(f"\n6) Top 10 Elo ratings, fighters active in the last 2 years (K={k:g}):")
     for r, f in top:
         print(f"  {r:6.0f}  {f}")
 
