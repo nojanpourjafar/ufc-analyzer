@@ -1,0 +1,9 @@
+.venv/
+venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.DS_Store
+# fetched and generated data; recreate with scripts/ufc_fetch.py and scripts/ufc_backtest.py
+data/
