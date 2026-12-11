@@ -1,8 +1,14 @@
 # UFC Fight Analyzer
 
 [![tests](https://github.com/nojanpourjafar/ufc-analyzer/actions/workflows/tests.yml/badge.svg)](https://github.com/nojanpourjafar/ufc-analyzer/actions/workflows/tests.yml)
+[![live](https://github.com/nojanpourjafar/ufc-analyzer/actions/workflows/live.yml/badge.svg)](https://github.com/nojanpourjafar/ufc-analyzer/actions/workflows/live.yml)
 
-Predicts UFC fights from public data, then checks every prediction against what actually happened and against the bookmakers.
+Predicts UFC fights from public data, then checks every prediction against what actually happened and against the bookmakers. It runs **live**: every card is predicted before the first fight and committed here, so the record can't be edited afterwards.
+
+**[Live site](https://nojanpourjafar.github.io/ufc-analyzer/)** &middot; [Record](https://nojanpourjafar.github.io/ufc-analyzer/record.html) &middot;
+[Rankings](https://nojanpourjafar.github.io/ufc-analyzer/rankings.html) &middot; [Matchup](https://nojanpourjafar.github.io/ufc-analyzer/matchup.html) &middot;
+[Time machine](https://nojanpourjafar.github.io/ufc-analyzer/timemachine.html) &middot; [Case study](https://nojanpourjafar.github.io/ufc-analyzer/about.html) &middot;
+[JSON feed](https://nojanpourjafar.github.io/ufc-analyzer/api/next.json)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/rating-race-dark.gif">
@@ -59,6 +65,19 @@ No. Betting 1 unit every time the model disagreed with the market by 5 or more p
   <img alt="Cumulative paper-betting profit falling from 0 to about -170 units between 2010 and 2020" src="docs/figures/bankroll-light.png">
 </picture>
 
+## The live site
+
+A [GitHub Actions job](.github/workflows/live.yml) runs every 3 hours. It downloads the latest results, reads the next card and its DraftKings lines from ESPN, predicts every fight with exactly the backtested model, and rebuilds **[the site](https://nojanpourjafar.github.io/ufc-analyzer/)**:
+
+- **The next card**, with the model's pick for every fight, Elo's and the market's, and the reasons ("higher Elo; younger").
+- **The record**, graded the day after each card, next to Elo and the market, plus the backtest year by year.
+- **Rankings** by division, from Elo.
+- **A matchup tool**: pick any two fighters and the model runs in your browser.
+- **A time machine**: all 658 events since 2010 as the backtest saw them before the first fight.
+- **A case study** of what worked and where the market still wins.
+
+Each pick is an append-only row in [`predictions/picks.csv`](predictions/picks.csv). A fight's first pick is never changed, and fights within 5 minutes of starting are skipped, so the commit history proves every pick came first.
+
 ## Quick start
 
 Needs Python 3.10 or newer.
@@ -67,12 +86,13 @@ Needs Python 3.10 or newer.
 git clone https://github.com/nojanpourjafar/ufc-analyzer.git && cd ufc-analyzer
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-python -m pytest -q                  # 18 offline tests
+python -m pytest -q                  # 23 offline tests
 
 python scripts/ufc_fetch.py          # download every UFC result, fight stats, fighter profiles and odds into data/
 python scripts/ufc_backtest.py       # the full walk-forward backtest (a few seconds)
 ```
 
+To predict the next card and rebuild the site locally: `python scripts/ufc_live.py` (then open `docs/index.html`).
 To redraw the charts in `docs/figures/`: `pip install -e ".[charts]"`, then `python scripts/ufc_charts.py`.
 
 ## Predict a fight
@@ -108,12 +128,15 @@ Names are matched loosely, so `"Conor Mcgregr"` gets a "Did you mean: Conor McGr
 | Backtest | `ufc_analyzer/backtest.py` | Refits every year on earlier fights only; picks the Elo K the same way |
 | Market | `ufc_analyzer/market.py` | Matches odds to fights, removes the bookmaker margin, replays flat paper bets |
 | Scoring | `ufc_analyzer/evaluate.py` | Accuracy, Brier score, log loss, calibration |
+| Live | `ufc_analyzer/espn.py`, `live.py` | Reads the next card and its lines from ESPN, logs picks once, grades them |
+| Site | `ufc_analyzer/site.py`, `layout.py` | Builds the static site in `docs/`, in the same design as [NBA win probabilities](https://nojanpourjafar.github.io/nba-analyzer/) |
 
 The tests (`tests/`) run offline and check the rules that keep the backtest honest. Changing future results must not move any earlier feature or prediction. The model must be exactly symmetric. Odds must match whichever corner a fighter was in.
 
 ## Data
 
 - **Results, fight stats, fighter profiles:** [Greco1899/scrape_ufc_stats](https://github.com/Greco1899/scrape_ufc_stats), a daily-updated scrape of [ufcstats.com](http://ufcstats.com). About 8,900 fights from 1993 on.
+- **Next card and live lines:** ESPN's public scoreboard and odds API (DraftKings moneylines).
 - **Betting odds:** [OpenML dataset 43464](https://www.openml.org/d/43464) (CC BY 4.0), about 4,200 fights from March 2010 to March 2020. 3,905 of them matched to the results by both names and the date.
 
 Downloaded data goes into `data/` and is not committed.
@@ -121,6 +144,7 @@ Downloaded data goes into `data/` and is not committed.
 ## Known limits
 
 - Fighters are matched by name. Two fighters who share a name share a history, and the few duplicate names in the profiles are left without height, reach or age.
-- The odds stop in March 2020, so the market comparison covers 2010 to 2020 only.
+- The historical odds stop in March 2020, so the backtest's market comparison covers 2010 to 2020; the live record carries it forward.
+- Live picks are graded from ufcstats.com, which updates the day after a card. A pick whose fight is cancelled or whose names the two sources spell differently is marked "no result".
 - Debuts are guesses: a fighter's first UFC fight has no UFC history, and fights outside the UFC are not in the data.
 - The source updates daily, so numbers drift slightly between runs.
