@@ -1,0 +1,632 @@
+"""The website in docs/: the next card, the live record, rankings, a matchup tool, a time machine
+over the backtest and a case study. Every page is static HTML rebuilt by scripts/ufc_live.py."""
+
+from __future__ import annotations
+
+import json
+from html import escape
+from pathlib import Path
+
+import pandas as pd
+
+from ufc_analyzer.backtest import Backtest
+from ufc_analyzer.evaluate import accuracy, log_loss
+from ufc_analyzer.features import FEATURES, SIDE_FEATURES
+from ufc_analyzer.layout import page
+from ufc_analyzer.live import LiveModel
+
+ET = "America/New_York"
+DIVISIONS = ["Heavyweight", "Light Heavyweight", "Middleweight", "Welterweight", "Lightweight", "Featherweight",
+             "Bantamweight", "Flyweight", "Women's Featherweight", "Women's Bantamweight", "Women's Flyweight",
+             "Women's Strawweight"]  # fmt: skip
+
+
+def pct(p: float) -> str:
+    return "–" if pd.isna(p) else f"{p:.0%}"
+
+
+def when_et(ts: pd.Timestamp) -> str:
+    t = ts.tz_convert(ET)
+    return f"{t:%a %b} {t.day}, {t:%I:%M %p}".replace(" 0", " ") + " ET"
+
+
+def meter(p: float) -> str:
+    return f'<div class="track"><div class="fill" style="width:{p * 100:.1f}%"></div></div>'
+
+
+def picture(name: str, alt: str) -> str:
+    return (
+        f'<picture class="figure"><source media="(prefers-color-scheme: dark)" srcset="figures/{name}-dark.png">'
+        f'<img src="figures/{name}-light.png" alt="{escape(alt)}" loading="lazy"></picture>'
+    )
+
+
+def anchor(div: str) -> str:
+    return div.lower().replace("'", "").replace(" ", "-")
+
+
+def division(weight_class: str) -> str | None:
+    wc = str(weight_class).lower()
+    for d in sorted(DIVISIONS, key=len, reverse=True):  # "light heavyweight" before "heavyweight"
+        if d.lower() in wc:
+            return d
+    return None
+
+
+# ---------------------------------------------------------------- next card
+
+
+def fight_card(r) -> str:
+    fav_1 = r.p_1 >= 0.5
+    pick, p = (r.fighter_1, r.p_1) if fav_1 else (r.fighter_2, 1 - r.p_1)
+    p_elo = r.p_elo_1 if fav_1 else 1 - r.p_elo_1
+    p_mkt = r.p_market_1 if fav_1 else 1 - r.p_market_1
+    slot = {0: "Main event", 1: "Co-main"}.get(r.rank_from_top, "")
+    pills = "".join(
+        f'<span class="pill">{escape(n.split()[-1])}: UFC debut</span>'
+        for n, known in ((r.fighter_1, r.known_1), (r.fighter_2, r.known_2))
+        if not known
+    )
+    edges = "".join(
+        f'<p class="edge"><b>{escape(n)}</b>: {escape(e)}</p>'
+        for n, e in ((r.fighter_1, r.edge_1), (r.fighter_2, r.edge_2))
+        if isinstance(e, str) and e
+    )
+    result = ""
+    if r.status in ("won", "lost", "draw"):
+        winner = r.fighter_1 if r.result_1 == 1 else r.fighter_2
+        cls, mark = (
+            ("ok", "✓ Right")
+            if r.status == "won"
+            else ("miss", "✗ Wrong")
+            if r.status == "lost"
+            else ("", "Draw")
+        )
+        result = (
+            f'<div class="result {cls}">{mark}{"" if r.status == "draw" else f": {escape(winner)} won"}</div>'
+        )
+    pills_row = f'<div style="display:flex;gap:6px;flex-wrap:wrap">{pills}</div>' if pills else ""
+    top = f"<span>{escape(str(r.weight_class))}</span>{f'<span class=pill>{slot}</span>' if slot else ''}"
+    return f"""<article class="game">
+<div class="game-top">{top}</div>
+<div class="matchup">{escape(r.fighter_1)}<span class="vs">vs</span>{escape(r.fighter_2)}</div>
+<div class="pick"><span class="team-name">{escape(pick)}</span><span class="big">{pct(p)}</span><span class="label">to win</span></div>
+{meter(p)}
+<dl class="odds"><div><dt>Model</dt><dd>{pct(p)}</dd></div><div><dt>Elo only</dt><dd>{pct(p_elo)}</dd></div>
+<div><dt>Market</dt><dd>{pct(p_mkt)}</dd></div></dl>
+{edges}{pills_row}{result}
+</article>"""
+
+
+def current_card(log: pd.DataFrame, now: pd.Timestamp) -> pd.DataFrame:
+    """The picks of the latest event that started within the last day or hasn't started yet."""
+    recent = log[log["start"] >= now - pd.Timedelta(days=1)]
+    if recent.empty:
+        return recent
+    event = recent.sort_values("start")["event"].iloc[0]
+    card = log[log["event"] == event].drop_duplicates("fight_id", keep="last")  # the latest pairing per bout
+    order = card["bout_order"].rank(ascending=False, method="first").astype(int) - 1
+    return card.assign(rank_from_top=order).sort_values("rank_from_top")
+
+
+def index_page(log: pd.DataFrame, bt: Backtest, lm: LiveModel, now: pd.Timestamp) -> str:
+    s, m = bt.scored, bt.matched
+    acc = accuracy(s["p_model"].to_numpy(), s["result"].to_numpy())
+    acc_elo = accuracy(s["p_elo"].to_numpy(), s["result"].to_numpy())
+    acc_mkt = accuracy(m["p_market"].to_numpy(), m["result"].to_numpy())
+    graded = log[log["status"].isin(["won", "lost"])]
+    won = int((graded["status"] == "won").sum())
+    record_tile = (
+        f'<div class="value">{won}–{len(graded) - won}</div><div class="delta">{won / len(graded):.0%} of decided fights</div>'
+        if len(graded)
+        else '<div class="value">0–0</div><div class="delta">The first card is still to be graded</div>'
+    )
+    card = current_card(log, now)
+    if card.empty:
+        body_card = '<div class="card"><p>No card announced yet. Picks appear here once ESPN lists the next event.</p></div>'
+        hero = '<div class="kicker">Next card</div><h1>Waiting for the next card</h1>'
+        disagree = ""
+    else:
+        first = card.iloc[0]
+        locked = card["predicted_at"].min()
+        hero = (
+            f'<div class="kicker">Next card</div><h1>{escape(first.event)}</h1>'
+            f'<p class="sub">{when_et(card["start"].min())} &middot; {len(card)} fights &middot; picks made '
+            f"{escape(str(locked).replace('T', ' ').rstrip('Z'))} UTC, before the first bell</p>"
+        )
+        body_card = '<div class="games">' + "".join(fight_card(r) for r in card.itertuples()) + "</div>"
+        with_mkt = card.dropna(subset=["p_market_1"])
+        if len(with_mkt):
+            gap = (with_mkt["p_1"] - with_mkt["p_market_1"]).abs()
+            r = with_mkt.loc[gap.idxmax()]
+            name, pm, pk = (
+                (r.fighter_1, r.p_1, r.p_market_1)
+                if r.p_1 >= r.p_market_1
+                else (r.fighter_2, 1 - r.p_1, 1 - r.p_market_1)
+            )
+            disagree = (
+                f'<div class="tile"><div class="label">Biggest disagreement with the market</div>'
+                f'<div class="headline">{escape(name)}</div><div class="delta">model {pct(pm)}, market {pct(pk)}</div></div>'
+            )
+        else:
+            disagree = ""
+    return f"""<section class="hero">{hero}
+<div class="tiles">
+<div class="tile"><div class="label">Backtest accuracy, {len(s):,} fights</div><div class="value">{acc:.1%}</div>
+<div class="delta">Elo alone {acc_elo:.1%} &middot; bookmakers {acc_mkt:.1%}</div></div>
+<div class="tile"><div class="label">Live record</div>{record_tile}</div>
+{disagree}
+</div></section>
+<section class="section">{body_card}
+<p class="note" style="margin-top:12px">Model: logistic regression on Elo, age, reach and striking and grappling rates from
+earlier UFC fights, refit on all {lm.n_fights:,} fights through {lm.trained_through:%b} {lm.trained_through.day}, {lm.trained_through.year}. Market: DraftKings moneyline via ESPN
+when the pick was made, bookmaker margin removed. <a href="about.html">How it works</a>.</p></section>"""
+
+
+# ---------------------------------------------------------------- record
+
+
+CHART_JS = """<script>
+document.querySelectorAll(".chart[data-series]").forEach(chart => {
+  const svg = chart.querySelector("svg"), tip = chart.querySelector(".tip"), cross = svg.querySelector(".cross");
+  const data = JSON.parse(chart.dataset.series);
+  const show = (i, evt) => {
+    const x = +svg.querySelectorAll(".hit")[i].dataset.x;
+    cross.setAttribute("x1", x); cross.setAttribute("x2", x); cross.style.display = "";
+    tip.innerHTML = `<b>${data.labels[i]}</b>` + data.series.filter(s => s.values[i] !== null)
+      .map(s => `<br><span class="key" style="background:${s.color}"></span>${s.name}: ${s.values[i]}`).join("") +
+      `<br><span style="opacity:.7">${data.counts[i]}</span>`;
+    tip.style.display = "block";
+    const box = chart.getBoundingClientRect(), r = evt.target.getBoundingClientRect();
+    tip.style.left = Math.min(r.left - box.left + 12, box.width - tip.offsetWidth - 4) + "px";
+    tip.style.top = "8px";
+  };
+  svg.querySelectorAll(".hit").forEach((h, i) => {
+    h.addEventListener("mouseenter", e => show(i, e));
+    h.addEventListener("focus", e => show(i, e));
+  });
+  svg.addEventListener("mouseleave", () => { tip.style.display = "none"; cross.style.display = "none"; });
+});
+</script>"""
+
+
+def year_chart(bt: Backtest) -> str:
+    """Accuracy per year: model, Elo and (where odds exist) the market. Hover shows each year's values."""
+    s, m = bt.scored, bt.matched
+    years = sorted(s["date"].dt.year.unique())
+    series = [
+        ("Model", "var(--series-1)", s, "p_model"),
+        ("Elo only", "var(--series-3)", s, "p_elo"),
+        ("Market", "#f47230", m, "p_market"),
+    ]
+    vals = {}
+    for name, _, df, col in series:
+        by_year = {y: g for y, g in df.groupby(df["date"].dt.year)}
+        vals[name] = [
+            accuracy(by_year[y][col].to_numpy(), by_year[y]["result"].to_numpy()) if y in by_year else None
+            for y in years
+        ]
+    W, H, L, R, T, B = 900, 300, 44, 70, 14, 28
+    lo, hi = 0.45, 0.75
+    x = {y: L + (W - L - R) * i / (len(years) - 1) for i, y in enumerate(years)}
+
+    def yv(v):
+        return T + (H - T - B) * (hi - v) / (hi - lo)
+
+    grid = "".join(
+        f'<line x1="{L}" x2="{W - R}" y1="{yv(t):.1f}" y2="{yv(t):.1f}" stroke="var(--grid)"/>'
+        f'<text x="{L - 8}" y="{yv(t) + 4:.1f}" text-anchor="end">{t:.0%}</text>'
+        for t in (0.5, 0.55, 0.6, 0.65, 0.7)
+    )
+    xlab = "".join(
+        f'<text x="{x[y]:.1f}" y="{H - 8}" text-anchor="middle">{y}</text>' for y in years if y % 2 == 0
+    )
+    lines = ""
+    for name, color, _, _ in series:
+        pts = [(x[y], yv(v)) for y, v in zip(years, vals[name]) if v is not None]
+        path = " ".join(f"{'M' if i == 0 else 'L'}{a:.1f},{b:.1f}" for i, (a, b) in enumerate(pts))
+        dots = "".join(
+            f'<circle cx="{a:.1f}" cy="{b:.1f}" r="4" fill="{color}" stroke="var(--surface-1)" stroke-width="2"/>'
+            for a, b in pts
+        )
+        end = pts[-1]
+        lift = -10 if name == "Market" else 4  # the market's line ends mid-chart, above the others
+        lines += (
+            f'<path d="{path}" fill="none" stroke="{color}" stroke-width="2"/>{dots}'
+            f'<text x="{end[0] + 10:.1f}" y="{end[1] + lift:.1f}" style="fill:var(--text-primary);font-weight:600">{name}</text>'
+        )
+    step = (W - L - R) / (len(years) - 1)
+    hits = "".join(
+        f'<rect class="hit" data-x="{x[y]:.1f}" x="{x[y] - step / 2:.1f}" y="{T}" width="{step:.1f}" height="{H - T - B}" '
+        f'fill="transparent" tabindex="0"/>'
+        for y in years
+    )
+    n_mkt = m["date"].dt.year.value_counts()
+    counts = [
+        f"{int((s['date'].dt.year == y).sum())} fights"
+        + (f", {n_mkt[y]} with odds" if y in n_mkt.index else "")
+        for y in years
+    ]
+    data = {
+        "labels": [str(y) for y in years],
+        "counts": counts,
+        "series": [
+            {"name": n, "color": c, "values": [None if v is None else f"{v:.1%}" for v in vals[n]]}
+            for n, c, _, _ in series
+        ],
+    }
+    legend = "".join(
+        f'<span><span class="key" style="background:{c}"></span>{n}</span>' for n, c, _, _ in series
+    )
+    table = "".join(
+        f"<tr><td>{y}</td><td class=num>{counts[i]}</td>"
+        + "".join(
+            f"<td class=num>{'–' if vals[n][i] is None else f'{vals[n][i]:.1%}'}</td>" for n, *_ in series
+        )
+        + "</tr>"
+        for i, y in enumerate(years)
+    )
+    return f"""<div class="legend">{legend}</div>
+<div class="chart" data-series='{escape(json.dumps(data))}'>
+<svg viewBox="0 0 {W} {H}" role="img" aria-label="Accuracy by year for the model, Elo and the market">
+{grid}{xlab}<line class="cross" y1="{T}" y2="{H - B}" stroke="var(--axis)" style="display:none"/>{lines}{hits}</svg>
+<div class="tip"></div></div>
+<details><summary>Table</summary><div class="scroll"><table><tr><th>Year</th><th class=num>Fights</th>
+{"".join(f"<th class=num>{n}</th>" for n, *_ in series)}</tr>{table}</table></div></details>"""
+
+
+def record_page(log: pd.DataFrame, bt: Backtest) -> str:
+    graded = log[log["status"].isin(["won", "lost"])].sort_values("start", ascending=False)
+    tiles = ""
+    if len(graded):
+        y = graded["result_1"].to_numpy(dtype=float)
+        rows = [("Model", graded["p_1"]), ("Elo only", graded["p_elo_1"])]
+        mk = graded.dropna(subset=["p_market_1"])
+        tiles = "".join(
+            f'<div class="tile"><div class="label">{n}</div><div class="value">{accuracy(p.to_numpy(), y):.0%}</div>'
+            f'<div class="delta">log loss {log_loss(p.to_numpy(), y):.3f}, {len(y)} fights</div></div>'
+            for n, p in rows
+        )
+        if len(mk):
+            ym = mk["result_1"].to_numpy(dtype=float)
+            tiles += (
+                f'<div class="tile"><div class="label">Market</div><div class="value">{accuracy(mk["p_market_1"].to_numpy(), ym):.0%}</div>'
+                f'<div class="delta">log loss {log_loss(mk["p_market_1"].to_numpy(), ym):.3f}, {len(ym)} fights</div></div>'
+            )
+        tiles = f'<div class="tiles">{tiles}</div>'
+
+    def row(r) -> str:
+        fav = r.p_1 >= 0.5
+        pick = r.fighter_1 if fav else r.fighter_2
+        flip = (lambda v: v) if fav else (lambda v: 1 - v)
+        mark = {"won": '<span class="ok">✓</span>', "lost": '<span class="miss">✗</span>'}.get(
+            r.status, escape(r.status)
+        )
+        return (
+            f"<tr><td>{r.start.tz_convert(ET):%b %d}</td><td>{escape(r.fighter_1)} vs {escape(r.fighter_2)}</td>"
+            f"<td>{escape(pick)}</td><td class=num>{pct(flip(r.p_1))}</td><td class=num>{pct(flip(r.p_elo_1))}</td>"
+            f"<td class=num>{pct(flip(r.p_market_1))}</td><td>{mark}</td></tr>"
+        )
+
+    shown = log[log["status"] != "pending"].sort_values("start", ascending=False)
+    table = (
+        '<div class="scroll"><table><tr><th>Date</th><th>Fight</th><th>Pick</th><th class=num>Model</th>'
+        "<th class=num>Elo</th><th class=num>Market</th><th></th></tr>"
+        + "".join(row(r) for r in shown.itertuples())
+        + "</table></div>"
+        if len(shown)
+        else '<p class="note">No fights graded yet. Results arrive the day after each card.</p>'
+    )
+    return f"""<section class="hero"><div class="kicker">Record</div><h1>Every pick, graded</h1>
+<p class="sub">Picks are made before each card, committed to the repository and never changed. Results come from
+ufcstats.com the day after.</p>{tiles}</section>
+<section class="section card"><h2>Live picks</h2>{table}</section>
+<section class="section card"><h2>The backtest, year by year</h2>
+<p class="note">Each year predicted by a model fitted only on earlier years. Odds data covers 2010 to early 2020.</p>
+{year_chart(bt)}</section>
+<section class="section card"><h2>Calibration</h2>{picture("calibration", "Model and market calibration curves")}</section>"""
+
+
+# ---------------------------------------------------------------- rankings
+
+
+def rankings_page(fights: pd.DataFrame, lm: LiveModel) -> str:
+    last = fights["date"].max()
+    long = pd.concat(
+        [
+            fights[["date", "fighter_a", "result", "weight_class"]].rename(columns={"fighter_a": "f"}),
+            fights[["date", "fighter_b", "result", "weight_class"]]
+            .rename(columns={"fighter_b": "f"})
+            .assign(result=lambda d: 1 - d["result"]),
+        ]
+    )
+    long["div"] = long["weight_class"].map(division)
+    rec = long.groupby("f").agg(
+        w=("result", lambda r: int((r == 1).sum())),
+        l=("result", lambda r: int((r == 0).sum())),
+        d=("result", lambda r: int((r == 0.5).sum())),
+        last_fight=("date", "max"),
+    )
+    divs = long.dropna(subset=["div"]).sort_values("date").groupby("f")["div"].last()
+    active = rec[rec["last_fight"] >= last - pd.Timedelta(days=730)].join(divs, how="inner")
+    active["elo"] = [lm.hist.elo.rating(f) for f in active.index]
+    lo, hi = 1500, active["elo"].max()
+    nav = " ".join(f'<a class="pill" href="#{anchor(d)}">{d}</a>' for d in DIVISIONS)
+    sections = ""
+    for d in DIVISIONS:
+        top = active[active["div"] == d].sort_values("elo", ascending=False).head(10)
+        if top.empty:
+            continue
+        rows = "".join(
+            f"<tr><td>{i}</td><td>{escape(f)}</td><td><div class='meter'>{meter(max(0, (r.elo - lo) / (hi - lo)))}"
+            f"<span>{r.elo:.0f}</span></div></td><td class=num>{r.w}–{r.l}{f'–{r.d}' if r.d else ''}</td>"
+            f"<td>{r.last_fight:%b %Y}</td></tr>"
+            for i, (f, r) in enumerate(top.iterrows(), 1)
+        )
+        sections += (
+            f'<section class="card division" id="{anchor(d)}"><h2>{d}</h2><div class="scroll"><table>'
+            f"<tr><th>#</th><th>Fighter</th><th>Elo</th><th class=num>UFC record</th><th>Last fight</th></tr>{rows}"
+            "</table></div></section>"
+        )
+    return f"""<section class="hero"><div class="kicker">Rankings</div><h1>Elo rankings by division</h1>
+<p class="sub">Fighters with a UFC fight in the past two years, placed in the division of their latest fight. Elo only
+looks at who beat whom, so it rewards strength of schedule but knows nothing about styles.</p>
+<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:14px">{nav}</div></section>{sections}"""
+
+
+# ---------------------------------------------------------------- matchup
+
+
+MATCHUP_JS = """<script>
+(() => {
+  const M = JSON.parse(document.getElementById("model-data").textContent);
+  const names = Object.keys(M.fighters).sort();
+  document.getElementById("fighter-list").innerHTML = names.map(n => `<option value="${n.replace(/"/g, "&quot;")}">`).join("");
+  const today = Date.now(), DAY = 864e5;
+  const side = name => {
+    const f = M.fighters[name]; if (!f) return null;
+    const s = {}; M.side.forEach((k, i) => s[k] = f.v[i]);
+    s.age = f.dob === null ? null : (today - f.dob) / (DAY * 365.25);
+    s.days_since_last = f.last === null ? null : (today - f.last) / DAY;
+    s.elo = f.elo; return s;
+  };
+  const fmt = (v, d) => v === null || Number.isNaN(v) ? "–" : v.toFixed(d);
+  const rows = [["UFC fights", "ufc_fights", 0], ["Age", "age", 1], ["Reach (in)", "reach_in", 0],
+    ["Strikes landed / min", "sig_landed_pm", 2], ["Strikes absorbed / min", "sig_absorbed_pm", 2],
+    ["Takedowns / 15 min", "td_per15", 2], ["Takedown defence", "td_defence", 2], ["Days since last fight", "days_since_last", 0]];
+  const run = () => {
+    const a = document.getElementById("f1").value, b = document.getElementById("f2").value;
+    const sa = side(a), sb = side(b), out = document.getElementById("result");
+    if (!sa || !sb || a === b) { out.innerHTML = '<p class="note">Pick two different fighters from the list.</p>'; return; }
+    let z = 0;
+    M.features.forEach((f, i) => {
+      let d;
+      if (f === "elo_logit") d = (sa.elo - sb.elo) * Math.LN10 / 400;
+      else { const k = f.replace(/_diff$/, ""); d = sa[k] === null || sb[k] === null ? 0 : sa[k] - sb[k]; }
+      z += M.coef[i] * d / M.scale[i];
+    });
+    const p = 1 / (1 + Math.exp(-z)), pe = 1 / (1 + Math.pow(10, (sb.elo - sa.elo) / 400));
+    const fav = p >= 0.5 ? a : b, pf = Math.max(p, 1 - p);
+    out.innerHTML = `<div class="mu-headline">${fav} ${(pf * 100).toFixed(0)}%</div>
+      <p class="note">${a} ${(p * 100).toFixed(1)}% &middot; ${b} ${(100 - p * 100).toFixed(1)}% &middot; Elo alone: ${(pe * 100).toFixed(0)}% for ${a}</p>
+      <div class="track mu-track"><div class="fill" style="width:${(p * 100).toFixed(1)}%"></div></div>
+      <div class="scroll"><table style="margin-top:14px"><tr><th></th><th class="num">${a}</th><th class="num">${b}</th></tr>
+      <tr><td>Elo</td><td class="num">${sa.elo.toFixed(0)}</td><td class="num">${sb.elo.toFixed(0)}</td></tr>
+      ${rows.map(([l, k, d]) => `<tr><td>${l}</td><td class="num">${fmt(sa[k], d)}</td><td class="num">${fmt(sb[k], d)}</td></tr>`).join("")}
+      </table></div>`;
+    history.replaceState(null, "", "#" + encodeURIComponent(a) + "|" + encodeURIComponent(b));
+  };
+  const [h1, h2] = decodeURIComponent(location.hash.slice(1)).split("|");
+  if (h1 && M.fighters[h1]) document.getElementById("f1").value = h1;
+  if (h2 && M.fighters[h2]) document.getElementById("f2").value = h2;
+  ["f1", "f2"].forEach(id => document.getElementById(id).addEventListener("change", run));
+  document.getElementById("swap").addEventListener("click", () => {
+    const f1 = document.getElementById("f1"), f2 = document.getElementById("f2"); [f1.value, f2.value] = [f2.value, f1.value]; run();
+  });
+  run();
+})();
+</script>"""
+
+
+def matchup_page(fights: pd.DataFrame, lm: LiveModel, default: tuple[str, str]) -> str:
+    """The live model in the browser: features for every fighter active in the past three years."""
+    last = fights["date"].max()
+    recent = fights[fights["date"] >= last - pd.Timedelta(days=1095)]
+    names = sorted(set(recent["fighter_a"]) | set(recent["fighter_b"]))
+    keep = [f for f in SIDE_FEATURES if f not in ("age", "days_since_last")]
+
+    def num(v):
+        return None if v is None or pd.isna(v) else round(float(v), 4)
+
+    fighters = {}
+    for n in names:
+        sd = lm.hist.side(n, last)
+        dob = lm.hist.profile.get(n, {}).get("dob")
+        fighters[n] = {
+            "elo": round(lm.hist.elo.rating(n), 1),
+            "dob": int(dob.timestamp() * 1000) if isinstance(dob, pd.Timestamp) and pd.notna(dob) else None,
+            "last": int(lm.hist.last_date[n].timestamp() * 1000) if n in lm.hist.last_date else None,
+            "v": [num(sd[f]) for f in keep],
+        }
+    data = {
+        "features": FEATURES,
+        "coef": [round(float(c), 6) for c in lm.model.coef],
+        "scale": [round(float(s), 6) for s in lm.model.scale],
+        "side": keep,
+        "fighters": fighters,
+    }
+    blob = json.dumps(data, separators=(",", ":")).replace("</", "<\\/")
+    a, b = (escape(x) for x in default)
+    return f"""<section class="hero"><div class="kicker">Matchup</div><h1>Any two fighters</h1>
+<p class="sub">The same model as the picks, running in your browser, for the {len(names):,} fighters with a UFC fight in
+the past three years. Weight classes are ignored, so cross-division matchups are just for fun.</p></section>
+<section class="card"><div class="mu-controls">
+<input id="f1" list="fighter-list" value="{a}" aria-label="First fighter">
+<button class="theme-toggle" id="swap" type="button" style="margin-left:0">Swap</button>
+<input id="f2" list="fighter-list" value="{b}" aria-label="Second fighter"><datalist id="fighter-list"></datalist></div>
+<div id="result"></div></section>
+<script type="application/json" id="model-data">{blob}</script>"""
+
+
+# ---------------------------------------------------------------- time machine
+
+
+TIMEMACHINE_JS = """<script>
+(() => {
+  const E = JSON.parse(document.getElementById("events").textContent);
+  const sel = document.getElementById("event"), out = document.getElementById("night");
+  sel.innerHTML = E.map((e, i) => `<option value="${i}">${e[0]} · ${e[1]}</option>`).join("");
+  const pc = v => v === null ? "–" : Math.round(v * 100) + "%";
+  const show = i => {
+    const [date, name, fights] = E[i];
+    let mr = 0, er = 0, kr = 0, kn = 0;
+    const rows = fights.map(([a, b, pm, pe, pk, r]) => {
+      const fav = pm >= 0.5, pick = fav ? a : b, f = v => v === null ? null : (fav ? v : 1 - v);
+      const right = (pm >= 0.5) === (r === 1); mr += right; er += (pe >= 0.5) === (r === 1);
+      if (pk !== null) { kn++; kr += (pk >= 0.5) === (r === 1); }
+      return `<tr><td>${a} vs ${b}</td><td>${pick}</td><td class="num">${pc(f(pm))}</td><td class="num">${pc(f(pe))}</td>
+        <td class="num">${pc(f(pk))}</td><td>${r === 1 ? a : b}</td><td>${right ? '<span class="ok">✓</span>' : '<span class="miss">✗</span>'}</td></tr>`;
+    }).join("");
+    out.innerHTML = `<h2>${name}</h2><p class="note">${date} · model ${mr}/${fights.length}, Elo ${er}/${fights.length}` +
+      (kn ? `, market ${kr}/${kn}` : "") + `</p><div class="scroll"><table><tr><th>Fight</th><th>Model's pick</th>
+      <th class="num">Model</th><th class="num">Elo</th><th class="num">Market</th><th>Winner</th><th></th></tr>${rows}</table></div>`;
+    sel.value = i; history.replaceState(null, "", "#" + i);
+  };
+  sel.addEventListener("change", () => show(+sel.value));
+  document.getElementById("prev").addEventListener("click", () => show(Math.min(+sel.value + 1, E.length - 1)));
+  document.getElementById("next").addEventListener("click", () => show(Math.max(+sel.value - 1, 0)));
+  const h = parseInt(location.hash.slice(1)); show(Number.isInteger(h) && E[h] ? h : 0);
+})();
+</script>"""
+
+
+def timemachine_page(bt: Backtest) -> str:
+    s = bt.scored.merge(
+        bt.matched[["date", "fighter_a", "fighter_b", "p_market"]],
+        on=["date", "fighter_a", "fighter_b"],
+        how="left",
+    )
+    events = []
+    for (date, event), g in s.sort_values(["date", "event"], ascending=False).groupby(
+        ["date", "event"], sort=False
+    ):
+        fights = [
+            [r.fighter_a, r.fighter_b, round(r.p_model, 3), round(r.p_elo, 3),
+             None if pd.isna(r.p_market) else round(r.p_market, 3), int(r.result)]
+            for r in g.itertuples()
+        ]  # fmt: skip
+        events.append([f"{date:%Y-%m-%d}", event, fights])
+    blob = json.dumps(events, separators=(",", ":"), ensure_ascii=False).replace("</", "<\\/")
+    return f"""<section class="hero"><div class="kicker">Time machine</div><h1>Any card since 2010, before the first bell</h1>
+<p class="sub">{len(events):,} events as the walk-forward backtest saw them: each prediction uses only fights from before
+that night, next to Elo, the betting market (2010 to 2020) and the result.</p></section>
+<section class="card"><div class="mu-controls"><button class="theme-toggle" id="prev" type="button" style="margin-left:0">← Older</button>
+<select id="event" aria-label="Event"></select><button class="theme-toggle" id="next" type="button" style="margin-left:0">Newer →</button></div>
+<div id="night"></div></section>
+<script type="application/json" id="events">{blob}</script>"""
+
+
+# ---------------------------------------------------------------- case study
+
+
+def about_page(bt: Backtest) -> str:
+    s, m, bets = bt.scored, bt.matched, bt.bets
+
+    def acc(df, c):
+        return accuracy(df[c].to_numpy(), df["result"].to_numpy())
+
+    def ll(df, c):
+        return log_loss(df[c].to_numpy(), df["result"].to_numpy())
+
+    roi = bets["profit"].sum() / len(bets)
+    return f"""<section class="hero"><div class="kicker">Case study</div><h1>Predicting UFC fights, honestly</h1></section>
+<div class="prose">
+<p>The question: from public data only, how well can you call a UFC fight before it happens, and is that good enough to
+beat the bookmakers? The answer: <b>{acc(s, "p_model"):.1%}</b> over {len(s):,} fights since 2010, against
+{acc(s, "p_elo"):.1%} for plain Elo ratings, and no, the bookmakers are still clearly better.</p>
+<div class="callout">Every number on this site comes from a walk-forward test: each year is predicted by a model fitted only on
+earlier years, so nothing from the future leaks in.</div>
+{picture("scoreboard", "Accuracy and log loss of coin flip, Elo, model and market")}
+<h2>What goes in</h2>
+<p>Results, per-round fight stats and fighter profiles for every UFC fight since 1993 come from ufcstats.com. For each
+fight the model describes both fighters using only their <i>earlier</i> fights: an Elo rating, age, reach and height, strikes
+landed and absorbed per minute, accuracy and defence, takedowns, control time, finish rates, experience, recent form and
+time since the last fight. It then learns how much each difference matters with a regularised logistic regression.</p>
+<h2>Three traps it avoids</h2>
+<ul><li><b>Winner-first ordering.</b> ufcstats.com lists the winner first in about 64% of fights. Keep that order and a model
+"learns" to pick the first name. Fighters are put in alphabetical order before anything else.</li>
+<li><b>Same-night leaks.</b> Every fight on a card is predicted before any result from that card updates a rating.</li>
+<li><b>Tuning on the test.</b> Even the Elo K factor is chosen from earlier years only.</li></ul>
+<h2>What matters</h2>
+{picture("features", "Model weights per feature")}
+<p>Elo carries the most weight, then age: with everything else equal, the younger fighter has a real edge. Absorbing
+strikes hurts, while takedowns and striking output help. Recent form and experience come out slightly negative once Elo
+is known, because they mostly repeat what Elo already says.</p>
+<h2>Is it calibrated?</h2>
+{picture("calibration", "Calibration curves")}
+<p>Fighters it gives 60 to 70% won about 64% of the time; the market is equally well calibrated but more confident, and more
+often right.</p>
+<h2>Where the market wins</h2>
+<p>On the {len(m):,} fights with odds (2010 to 2020), the market scores {acc(m, "p_market"):.1%} with a log loss of
+{ll(m, "p_market"):.3f}, against {acc(m, "p_model"):.1%} and {ll(m, "p_model"):.3f} for the model. Betting the model
+wherever it disagreed with the market by 5 points or more would have lost {-bets["profit"].sum():.0f} units over
+{len(bets):,} bets ({roi:+.1%} per bet). The larger the disagreement, the more often the market was right: it knows
+about injuries, camp changes, weight cuts and fights outside the UFC, none of which is in public stats.</p>
+{picture("bankroll", "Cumulative paper betting profit")}
+<h2>Going live</h2>
+<p>A scheduled job predicts every upcoming card with the same model, records the DraftKings line next to each pick, commits
+both before the first fight, and grades them the day after. The <a href="record.html">record</a> builds up one card at a
+time.</p>
+<p class="note">Code, data sources and tests: <a href="https://github.com/nojanpourjafar/ufc-analyzer">github.com/nojanpourjafar/ufc-analyzer</a>.</p>
+</div>"""
+
+
+# ---------------------------------------------------------------- build
+
+
+def next_json(log: pd.DataFrame, now: pd.Timestamp) -> str:
+    card = current_card(log, now)
+    fights = [
+        {
+            "fighter_1": r.fighter_1, "fighter_2": r.fighter_2, "weight_class": r.weight_class,
+            "start": r.start.strftime("%Y-%m-%dT%H:%M:%SZ"), "p_1": r.p_1, "p_elo_1": r.p_elo_1,
+            "p_market_1": None if pd.isna(r.p_market_1) else r.p_market_1, "predicted_at": r.predicted_at,
+            "status": r.status,
+        }
+        for r in card.itertuples()
+    ]  # fmt: skip
+    event = card["event"].iloc[0] if len(card) else None
+    return json.dumps(
+        {"generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "event": event, "fights": fights}, indent=1
+    )
+
+
+def build(
+    out: Path, tables: dict, bt: Backtest, lm: LiveModel, log: pd.DataFrame, now: pd.Timestamp
+) -> list[Path]:
+    """Write every page; returns the files written."""
+    fights = tables["fights"]
+    card = current_card(log, now)
+    default = (
+        (lm.resolve(card.iloc[0].fighter_1), lm.resolve(card.iloc[0].fighter_2))
+        if len(card)
+        else ("Islam Makhachev", "Arman Tsarukyan")
+    )
+    stamp = now.tz_convert("UTC").tz_localize(None).to_pydatetime()
+    pages = {
+        "index.html": ("UFC fight predictions: the next card", index_page(log, bt, lm, now), ""),
+        "record.html": ("Record: every UFC pick, graded", record_page(log, bt), CHART_JS),
+        "rankings.html": ("UFC Elo rankings by division", rankings_page(fights, lm), ""),
+        "matchup.html": ("UFC matchup predictor", matchup_page(fights, lm, default), MATCHUP_JS),
+        "timemachine.html": ("UFC time machine: every card since 2010", timemachine_page(bt), TIMEMACHINE_JS),
+        "about.html": ("Case study: predicting UFC fights", about_page(bt), ""),
+    }
+    out.mkdir(parents=True, exist_ok=True)
+    written = []
+    for name, (title, body, js) in pages.items():
+        (out / name).write_text(page(title, body, name, now=stamp, scripts=js), encoding="utf-8")
+        written.append(out / name)
+    (out / "api").mkdir(exist_ok=True)
+    (out / "api" / "next.json").write_text(next_json(log, now), encoding="utf-8")
+    (out / ".nojekyll").touch()
+    return [*written, out / "api" / "next.json"]
