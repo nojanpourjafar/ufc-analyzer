@@ -1,28 +1,68 @@
-"""Download UFC fight results and turn them into one clean row per fight.
+"""Download UFC data and turn it into tidy tables.
 
-Source: github.com/Greco1899/scrape_ufc_stats, a public scrape of ufcstats.com that is updated daily.
+Sources:
+- github.com/Greco1899/scrape_ufc_stats: a public scrape of ufcstats.com, updated daily
+  (results, event dates, per-round fight stats, fighter height/reach/date of birth).
+- OpenML dataset 43464 (CC BY 4.0): betting odds for UFC fights from March 2010 to March 2020.
 """
 
 from __future__ import annotations
 
+import csv
 import io
+import re
 import urllib.request
+from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 BASE_URL = "https://raw.githubusercontent.com/Greco1899/scrape_ufc_stats/main/"
 RESULTS_URL = BASE_URL + "ufc_fight_results.csv"
 EVENTS_URL = BASE_URL + "ufc_event_details.csv"
+STATS_URL = BASE_URL + "ufc_fight_stats.csv"
+FIGHTERS_URL = BASE_URL + "ufc_fighter_tott.csv"
+ODDS_URL = "https://openml.org/data/v1/download/22102289/UFC-Fights-(2010---2020)-with-Betting-Odds.arff"
 
 OUTCOME_SCORE = {"W/L": 1.0, "L/W": 0.0, "D/D": 0.5}  # score for the fighter named first in BOUT
 NO_CONTEST = "NC/NC"
-COLUMNS = ["date", "event", "fighter_a", "fighter_b", "result", "method", "weight_class"]
+COLUMNS = [
+    "date",
+    "event",
+    "bout",
+    "fighter_a",
+    "fighter_b",
+    "result",
+    "method",
+    "round",
+    "minutes",
+    "weight_class",
+]
 
 
-def download_csv(url: str, timeout: float = 60) -> pd.DataFrame:
+def download(url: str, timeout: float = 120) -> bytes:
     req = urllib.request.Request(url, headers={"User-Agent": "ufc-analyzer"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return pd.read_csv(io.BytesIO(resp.read()))
+        return resp.read()
+
+
+def download_csv(url: str) -> pd.DataFrame:
+    return pd.read_csv(io.BytesIO(download(url)))
+
+
+def fight_minutes(rnd: float, time: str, time_format: str) -> float:
+    """Minutes fought: the full length of every finished round plus the clock in the last one.
+
+    Round lengths come from the format, e.g. "3 Rnd (5-5-5)" or "1 Rnd + OT (12-3)"; unknown
+    formats count earlier rounds as 5 minutes.
+    """
+    if pd.isna(rnd) or not isinstance(time, str) or ":" not in time:
+        return float("nan")
+    mins, secs = time.split(":")
+    inside = re.search(r"\(([\d-]+)\)", time_format if isinstance(time_format, str) else "")
+    lengths = [int(x) for x in inside.group(1).split("-")] if inside else []
+    rnd = int(rnd)
+    return float(sum((lengths + [5] * rnd)[: rnd - 1]) + int(mins) + int(secs) / 60)
 
 
 def to_fights(results: pd.DataFrame, events: pd.DataFrame) -> tuple[pd.DataFrame, int]:
@@ -32,7 +72,8 @@ def to_fights(results: pd.DataFrame, events: pd.DataFrame) -> tuple[pd.DataFrame
     Fighters are put in alphabetical order: the source lists the winner first most of the time,
     so keeping its order would leak the result into the model.
     """
-    res = results[["EVENT", "BOUT", "OUTCOME", "WEIGHTCLASS", "METHOD"]].apply(lambda col: col.str.strip())
+    text = ["EVENT", "BOUT", "OUTCOME", "WEIGHTCLASS", "METHOD", "TIME", "TIME FORMAT"]
+    res = results[text].apply(lambda col: col.str.strip()).assign(ROUND=results["ROUND"])
     unknown = set(res["OUTCOME"]) - set(OUTCOME_SCORE) - {NO_CONTEST}
     if unknown:
         raise ValueError(f"unexpected OUTCOME values: {sorted(unknown)}")
@@ -56,11 +97,111 @@ def to_fights(results: pd.DataFrame, events: pd.DataFrame) -> tuple[pd.DataFrame
         {
             "date": df["date"],
             "event": df["EVENT"],
+            "bout": df["BOUT"],
             "fighter_a": df["second"].where(swap, df["first"]),
             "fighter_b": df["first"].where(swap, df["second"]),
             "result": (1 - score).where(swap, score),
             "method": df["METHOD"],
+            "round": df["ROUND"],
+            "minutes": [fight_minutes(*r) for r in zip(df["ROUND"], df["TIME"], df["TIME FORMAT"])],
             "weight_class": df["WEIGHTCLASS"],
         }
     )
     return fights.sort_values("date", kind="stable").reset_index(drop=True)[COLUMNS], unmatched
+
+
+def _landed_attempted(col: pd.Series) -> tuple[pd.Series, pd.Series]:
+    parts = col.str.extract(r"(\d+)\s+of\s+(\d+)").astype(float)
+    return parts[0], parts[1]
+
+
+def to_fight_stats(stats: pd.DataFrame) -> pd.DataFrame:
+    """Sum per-round stats into one row per fighter per fight, keyed by (event, bout, fighter)."""
+    s = stats.dropna(subset=["FIGHTER"])
+    s = s[["EVENT", "BOUT", "FIGHTER", "KD", "SIG.STR.", "TD", "SUB.ATT", "CTRL"]].apply(
+        lambda col: col.astype(str).str.strip()
+    )
+    sig_l, sig_a = _landed_attempted(s["SIG.STR."])
+    td_l, td_a = _landed_attempted(s["TD"])
+    ctrl = s["CTRL"].str.extract(r"^(\d+):(\d+)$").astype(float)
+    per_round = pd.DataFrame(
+        {
+            "event": s["EVENT"],
+            "bout": s["BOUT"],
+            "fighter": s["FIGHTER"],
+            "kd": pd.to_numeric(s["KD"], errors="coerce"),
+            "sig_landed": sig_l,
+            "sig_attempted": sig_a,
+            "td_landed": td_l,
+            "td_attempted": td_a,
+            "sub_att": pd.to_numeric(s["SUB.ATT"], errors="coerce"),
+            "ctrl_sec": ctrl[0] * 60 + ctrl[1],
+        }
+    )
+    return per_round.groupby(["event", "bout", "fighter"], as_index=False).sum(min_count=1)
+
+
+def _inches(col: pd.Series) -> pd.Series:
+    """'5\\' 11"' -> 71, '72"' -> 72, '--' -> NaN."""
+    feet_in = col.str.extract(r"(\d+)'\s*(\d+)")
+    plain = col.str.extract(r'^(\d+(?:\.\d+)?)"$')[0].astype(float)
+    return (feet_in[0].astype(float) * 12 + feet_in[1].astype(float)).fillna(plain)
+
+
+def to_fighters(tott: pd.DataFrame) -> pd.DataFrame:
+    """One row per fighter name: height and reach in inches, stance, date of birth.
+
+    shortcut: names shared by several fighters are dropped (their features stay unknown); key by
+    ufcstats fighter URL if that ever matters.
+    """
+    t = tott[["FIGHTER", "HEIGHT", "REACH", "STANCE", "DOB"]].apply(lambda col: col.astype(str).str.strip())
+    t = t[~t["FIGHTER"].duplicated(keep=False)]
+    return pd.DataFrame(
+        {
+            "name": t["FIGHTER"],
+            "height_in": _inches(t["HEIGHT"]),
+            "reach_in": _inches(t["REACH"]),
+            "stance": t["STANCE"].replace({"nan": np.nan, "": np.nan}),
+            "dob": pd.to_datetime(t["DOB"], format="%b %d, %Y", errors="coerce"),
+        }
+    ).reset_index(drop=True)
+
+
+def load_tables(data_dir: str = "data") -> dict[str, pd.DataFrame]:
+    """Read what scripts/ufc_fetch.py wrote: fights, fight_stats, fighters, odds."""
+    d = Path(data_dir)
+    missing = [n for n in ("fights", "fight_stats", "fighters", "odds") if not (d / f"{n}.csv").exists()]
+    if missing:
+        raise FileNotFoundError(
+            f"missing {', '.join(missing)} in {d}/; run python scripts/ufc_fetch.py first"
+        )
+    return {
+        "fights": pd.read_csv(d / "fights.csv", parse_dates=["date"]),
+        "fight_stats": pd.read_csv(d / "fight_stats.csv"),
+        "fighters": pd.read_csv(d / "fighters.csv", parse_dates=["dob"]),
+        "odds": pd.read_csv(d / "odds.csv", parse_dates=["date"]),
+    }
+
+
+def parse_odds_arff(text: str) -> pd.DataFrame:
+    """Parse the OpenML odds file: one row per fight with American odds for each corner."""
+    attrs, rows, in_data = [], [], False
+    for line in text.splitlines():
+        if not in_data:
+            if line.upper().startswith("@ATTRIBUTE"):
+                attrs.append(line.split()[1])
+            in_data = line.upper().startswith("@DATA")
+        elif line.strip() and not line.startswith("%"):
+            rows.append(next(csv.reader([line], quotechar="'", escapechar="\\")))
+    df = pd.DataFrame(rows, columns=attrs).replace("?", np.nan)
+    out = pd.DataFrame(
+        {
+            "date": pd.to_datetime(df["date"], format="%m/%d/%Y"),
+            "red": df["R_fighter"],
+            "blue": df["B_fighter"],
+            "red_odds": pd.to_numeric(df["R_odds"], errors="coerce"),
+            "blue_odds": pd.to_numeric(df["B_odds"], errors="coerce"),
+            "winner": df["Winner"],
+        }
+    )
+    return out.dropna(subset=["red_odds", "blue_odds"]).reset_index(drop=True)

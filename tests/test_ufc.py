@@ -18,6 +18,9 @@ def _raw():
             "OUTCOME": ["W/L", "D/D", "L/W", "NC/NC", "W/L"],
             "WEIGHTCLASS": ["Open"] * 5,
             "METHOD": ["KO/TKO"] * 5,
+            "ROUND": [2, 3, 1, 1, 1],
+            "TIME": ["1:30", "5:00", "4:00", "0:10", "1:00"],
+            "TIME FORMAT": ["3 Rnd (5-5-5)"] * 5,
         }
     )
     events = pd.DataFrame({"EVENT": ["UFC 1", "UFC 2 "], "DATE": ["March 11, 1994", "  June 01, 1994"]})
