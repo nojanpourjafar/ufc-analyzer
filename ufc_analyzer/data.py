@@ -205,3 +205,33 @@ def parse_odds_arff(text: str) -> pd.DataFrame:
         }
     )
     return out.dropna(subset=["red_odds", "blue_odds"]).reset_index(drop=True)
+
+
+def fetch_all(data_dir: str = "data") -> dict:
+    """Download every source, write the four tables to data_dir and return a summary for printing.
+
+    Raises urllib.error.URLError (or TimeoutError) when a download fails; nothing is written then.
+    """
+    results = download_csv(RESULTS_URL)
+    events = download_csv(EVENTS_URL)
+    stats = download_csv(STATS_URL)
+    tott = download_csv(FIGHTERS_URL)
+    odds_text = download(ODDS_URL).decode("utf-8")
+
+    fights, unmatched = to_fights(results, events)
+    tables = {
+        "fights.csv": fights,
+        "fight_stats.csv": to_fight_stats(stats),
+        "fighters.csv": to_fighters(tott),
+        "odds.csv": parse_odds_arff(odds_text),
+    }
+    out = Path(data_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    for name, df in tables.items():
+        df.to_csv(out / name, index=False)
+    return {
+        "tables": tables,
+        "no_contests": int((results["OUTCOME"].str.strip() == NO_CONTEST).sum()),
+        "unmatched": unmatched,
+        "out": out,
+    }
