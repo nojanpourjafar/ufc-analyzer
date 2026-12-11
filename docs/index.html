@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UFC fight predictions: the next card</title>
+<meta name="description" content="Every UFC fight predicted before it happens from public fight data, with the reasoning, the betting market&#x27;s price and a public record.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="UFC fight predictions: the next card">
+<meta property="og:description" content="Every UFC fight predicted before it happens from public fight data, with the reasoning, the betting market&#x27;s price and a public record.">
+<meta property="og:url" content="https://nojanpourjafar.github.io/ufc-analyzer/">
+<meta property="og:image" content="https://nojanpourjafar.github.io/ufc-analyzer/figures/scoreboard-light.png">
+<meta name="twitter:card" content="summary_large_image">
+<script>try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f6f7f9; --surface-1: #ffffff; --surface-2: #f2f4f7; --text-primary: #191919; --text-secondary: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
+  --series-1: #257de0; --series-3: #00b894; --track: #cce3fd; --accent-soft: #e8f1fc;
+  --good: #006c10; --bad: #dc3c3d;
+}
+/* Dark: the system setting, unless the visitor chose light with the toggle; or the toggle's dark. */
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface-1: #161718; --surface-2: #1f2123; --text-primary: #efefef; --text-secondary: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+    --series-1: #338ced; --series-3: #00a888; --track: #0f4a96; --accent-soft: #14253b;
+    --good: #53c556; --bad: #eb6263;
+  }
+}
+:root[data-theme="dark"] .viz-root {
+  color-scheme: dark;
+  --page: #0b0b0b; --surface-1: #161718; --surface-2: #1f2123; --text-primary: #efefef; --text-secondary: #9c9c9c;
+  --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+  --series-1: #338ced; --series-3: #00a888; --track: #0f4a96; --accent-soft: #14253b;
+  --good: #53c556; --bad: #eb6263;
+}
+.theme-toggle { margin-left: auto; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-secondary);
+  border-radius: 8px; padding: 5px 9px; font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.theme-toggle:hover { color: var(--text-primary); }
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root { background: var(--page); color: var(--text-primary); min-height: 100vh;
+  font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1040px; margin: 0 auto; padding: 28px 20px 48px; }
+a { color: var(--series-1); }
+p { margin: 0 0 8px; }
+h1 { font-size: 34px; line-height: 1.15; margin: 0 0 10px; font-weight: 700; letter-spacing: -0.01em; }
+h2 { font-size: 19px; margin: 0; font-weight: 650; }
+h3.sub-h { font-size: 15px; font-weight: 600; margin: 20px 0 8px; }
+.sub, .note, th { color: var(--text-secondary); }
+.sub { font-size: 16px; max-width: 760px; }
+.note { font-size: 13px; }
+
+/* navigation */
+.topbar { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--surface-1) 88%, transparent);
+  backdrop-filter: blur(10px); border-bottom: 1px solid var(--border); }
+.topbar-inner { max-width: 1040px; margin: 0 auto; padding: 0 20px; display: flex; align-items: center; gap: 20px; height: 54px; }
+.brand { font-weight: 700; color: var(--text-primary); text-decoration: none; white-space: nowrap; display: flex; gap: 8px; align-items: center; }
+.brand-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--series-1); box-shadow: 0 0 0 3px var(--accent-soft); }
+.nav { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+.nav::-webkit-scrollbar { display: none; }
+.nav a { color: var(--text-secondary); text-decoration: none; font-size: 14px; padding: 6px 10px; border-radius: 8px; white-space: nowrap; }
+.nav a:hover { background: var(--surface-2); color: var(--text-primary); }
+.nav a.active { color: var(--text-primary); background: var(--accent-soft); font-weight: 600; }
+
+/* sections and cards */
+.hero { padding: 18px 0 8px; }
+.kicker { text-transform: uppercase; letter-spacing: 0.08em; font-size: 12px; font-weight: 650; color: var(--series-1); margin-bottom: 8px; }
+.section { margin-top: 34px; }
+.section-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+.section-head a { font-size: 14px; text-decoration: none; }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 14px; padding: 20px; margin-top: 16px; }
+.card > h2 { margin-bottom: 10px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-top: 18px; }
+.tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; }
+.tile .label { color: var(--text-secondary); font-size: 13px; }
+.tile .value { font-size: 28px; font-weight: 650; margin: 2px 0; }
+.tile .delta { font-size: 13px; color: var(--text-secondary); }
+.tile .headline { font-size: 18px; font-weight: 650; margin: 2px 0; }
+
+/* tonight's game cards */
+.games { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 12px; }
+.game { background: var(--surface-1); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px;
+  display: flex; flex-direction: column; gap: 8px; }
+.game-top { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--text-secondary); }
+.matchup { font-size: 17px; font-weight: 650; }
+.matchup .at { color: var(--text-secondary); font-weight: 400; margin: 0 4px; }
+.pick { display: flex; align-items: baseline; gap: 8px; }
+.pick .team-name { font-size: 15px; font-weight: 600; }
+.pick .big { font-size: 26px; font-weight: 700; }
+.pick .label { font-size: 13px; color: var(--text-secondary); }
+.odds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 2px 0 0; padding: 0; }
+.odds div { background: var(--surface-2); border-radius: 8px; padding: 6px 8px; }
+.odds dt { font-size: 11px; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.04em; }
+.odds dd { margin: 0; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.why-text { font-size: 13px; color: var(--text-secondary); margin: 0; }
+.game .track { flex: none; height: 8px; }
+.result { font-size: 14px; font-weight: 600; }
+
+/* tables */
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--grid); font-size: 14px; }
+th { font-weight: 500; font-size: 13px; }
+td.num, th.num { text-align: right; }
+.scroll { overflow-x: auto; }
+a.team { color: inherit; text-decoration: none; border-bottom: 1px dotted var(--axis); }
+.meter { display: flex; align-items: center; gap: 8px; min-width: 150px; }
+.track { flex: 1; height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; }
+.fill { height: 100%; border-radius: 4px; background: var(--series-1); }
+.ok { color: var(--good); font-weight: 600; }
+.miss { color: var(--bad); font-weight: 600; }
+.pill { font-size: 11px; border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; color: var(--text-secondary); white-space: nowrap; background: var(--surface-1); }
+.pill.accent { border-color: transparent; background: var(--accent-soft); color: var(--series-1); font-weight: 600; }
+
+/* charts */
+.legend { display: flex; gap: 16px; font-size: 13px; color: var(--text-secondary); margin-bottom: 8px; }
+.key { display: inline-block; width: 16px; height: 2px; vertical-align: middle; margin-right: 6px; }
+.chart { position: relative; }
+.chart svg { width: 100%; height: auto; display: block; overflow: visible; }
+.chart text { fill: var(--text-secondary); font-size: 12px; }
+.tip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border);
+  border-radius: 8px; padding: 6px 10px; font-size: 13px; box-shadow: 0 2px 8px rgba(0,0,0,0.12); white-space: nowrap; display: none; }
+.tip b { font-weight: 600; }
+details { margin-top: 12px; }
+summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; }
+
+/* teams grid */
+.team-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.team-card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px;
+  text-decoration: none; color: inherit; display: block; }
+.team-card:hover { border-color: var(--series-1); }
+.team-card .abbr { font-size: 20px; font-weight: 700; }
+.team-card .rank { float: right; font-size: 13px; color: var(--text-secondary); }
+.team-card .line { font-size: 13px; color: var(--text-secondary); }
+
+/* matchup tool */
+.mu-controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 8px 0 12px; }
+.mu-controls select { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border);
+  background: var(--surface-1); color: var(--text-primary); }
+.mu-track { height: 12px; border-radius: 6px; }
+.mu-headline { font-size: 24px; font-weight: 700; margin: 10px 0 2px; }
+.mu-rosters { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 14px; }
+.mu-head { font-weight: 600; margin-bottom: 4px; }
+.mu-player { display: flex; gap: 8px; align-items: baseline; font-size: 14px; padding: 2px 0; cursor: pointer; }
+
+/* case study */
+.prose { max-width: 720px; font-size: 16px; line-height: 1.7; }
+.prose h2 { font-size: 22px; margin: 32px 0 10px; }
+.prose p { margin: 0 0 14px; }
+.prose ul { padding-left: 20px; }
+.prose li { margin-bottom: 6px; }
+.prose .callout { background: var(--accent-soft); border-radius: 12px; padding: 14px 18px; margin: 18px 0; }
+
+.vs { color: var(--text-secondary); font-weight: 400; margin: 0 6px; }
+.edge { font-size: 13px; color: var(--text-secondary); margin: 0; }
+.edge b { color: var(--text-primary); font-weight: 600; }
+.division { margin-top: 28px; }
+.mu-controls input { font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border);
+  background: var(--surface-1); color: var(--text-primary); min-width: 240px; }
+.figure img { width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--border); }
+
+footer { border-top: 1px solid var(--border); margin-top: 48px; }
+.footer-inner { max-width: 1040px; margin: 0 auto; padding: 20px; font-size: 13px; color: var(--text-secondary); }
+.footer-inner a { color: var(--text-secondary); }
+
+@media (max-width: 640px) {
+  main { padding: 18px 14px 40px; }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .tile { padding: 12px 14px; }
+  .tile .value { font-size: 22px; }
+  .tile .headline { font-size: 16px; }
+  h1 { font-size: 27px; }
+  .topbar-inner { gap: 10px; padding: 0 12px; }
+  .brand-text { display: none; }
+  .card { padding: 14px; }
+  th, td { padding: 8px 4px; font-size: 13px; }
+  .meter { min-width: 0; }
+  .meter .track { display: none; }
+  .chart { overflow-x: auto; }
+  .chart svg { min-width: 560px; }
+}
+</style>
+</head>
+<body>
+<div class="viz-root">
+<header class="topbar"><div class="topbar-inner">
+<a class="brand" href="index.html"><span class="brand-dot"></span><span class="brand-text">UFC fight predictions</span></a>
+<nav class="nav" aria-label="Site"><a href="index.html" class="active" aria-current="page">Next card</a><a href="record.html">Record</a><a href="rankings.html">Rankings</a><a href="matchup.html">Matchup</a><a href="timemachine.html">Time machine</a><a href="about.html">Case study</a></nav>
+<button class="theme-toggle" type="button" id="theme-toggle" aria-label="Switch between light and dark">Theme</button>
+</div></header>
+<main>
+<section class="hero"><div class="kicker">Next card</div><h1>UFC 335: Oliveira vs. Lopes</h1><p class="sub">Sat Dec 12, 5:00 PM ET &middot; 13 fights &middot; picks made 2026-12-11 02:59:08 UTC, before the first bell</p>
+<div class="tiles">
+<div class="tile"><div class="label">Backtest accuracy, 7,620 fights</div><div class="value">60.6%</div>
+<div class="delta">Elo alone 56.1% &middot; bookmakers 65.5%</div></div>
+<div class="tile"><div class="label">Live record</div><div class="value">0–0</div><div class="delta">The first card is still to be graded</div></div>
+<div class="tile"><div class="label">Biggest disagreement with the market</div><div class="headline">Jacqueline Cavalcanti</div><div class="delta">model 68%, market 41%</div></div>
+</div></section>
+<section class="section"><div class="games"><article class="game">
+<div class="game-top"><span>Lightweight</span><span class=pill>Main event</span></div>
+<div class="matchup">Charles Oliveira<span class="vs">vs</span>Diego Lopes</div>
+<div class="pick"><span class="team-name">Charles Oliveira</span><span class="big">59%</span><span class="label">to win</span></div>
+<div class="track"><div class="fill" style="width:58.5%"></div></div>
+<dl class="odds"><div><dt>Model</dt><dd>59%</dd></div><div><dt>Elo only</dt><dd>70%</dd></div>
+<div><dt>Market</dt><dd>58%</dd></div></dl>
+<p class="edge"><b>Charles Oliveira</b>: higher Elo; absorbs fewer strikes</p><p class="edge"><b>Diego Lopes</b>: younger; better takedown defence</p>
+</article><article class="game">
+<div class="game-top"><span>Heavyweight</span><span class=pill>Co-main</span></div>
+<div class="matchup">Alex Pereira<span class="vs">vs</span>Sergei Pavlovich</div>
+<div class="pick"><span class="team-name">Alex Pereira</span><span class="big">53%</span><span class="label">to win</span></div>
+<div class="track"><div class="fill" style="width:53.3%"></div></div>
+<dl class="odds"><div><dt>Model</dt><dd>53%</dd></div><div><dt>Elo only</dt><dd>55%</dd></div>
+<div><dt>Market</dt><dd>38%</dd></div></dl>
+<p class="edge"><b>Alex Pereira</b>: higher Elo; more accurate striking</p><p class="edge"><b>Sergei Pavlovich</b>: younger; longer reach</p>
+</article><article class="game">
+<div class="game-top"><span>Flyweight</span></div>
+<div class="matchup">Brandon Moreno<span class="vs">vs</span>Charles Johnson</div>
+<div class="pick"><span class="team-name">Brandon Moreno</span><span class="big">67%</span><span class="label">to win</span></div>
+<div class="track"><div class="fill" style="width:66.6%"></div></div>
+<dl class="odds"><div><dt>Model</dt><dd>67%</dd></div><div><dt>Elo only</dt><dd>60%</dd></div>
+<div><dt>Market</dt><dd>68%</dd></div></dl>
+<p class="edge"><b>Brandon Moreno</b>: higher Elo; younger</p><p class="edge"><b>Charles Johnson</b>: lands more strikes; more accurate striking</p>
+</article><article class="game">
+<div class="game-top"><span>Catch Weight</span></div>
+<div class="matchup">King Green<span class="vs">vs</span>Jared Gordon</div>
+<div class="pick"><span class="team-name">King Green</span><span class="big">55%</span><span class="label">to win</span></div>
+<div class="track"><div class="fill" style="width:54.9%"></div></div>
+<dl class="odds"><div><dt>Model</dt><dd>55%</dd></div><div><dt>Elo only</dt><dd>64%</dd></div>
+<div><dt>Market</dt><dd>67%</dd></div></dl>
+<p class="edge"><b>King Green</b>: higher Elo; longer reach</p><p class="edge"><b>Jared Gordon</b>: younger; more takedowns</p>
+</article><article class="game">
+<div class="game-top"><span>Light Heavyweight</span></div>
+<div class="matchup">Damian Pinas<span class="vs">vs</span>Chris Ewert</div>
+<div class="pick"><span class="team-name">Damian Pinas</span><span class="big">75%</span><span class="label">to win</span></div>
+<div class="track"><div class="fill" style="width:75.2%"></div></div>
+<dl class="odds"><div><dt>Model</dt><dd>75%</dd></div><div><dt>Elo only</dt><dd>62%</dd></div>
+<div><dt>Market</dt><dd>89%</dd></div></dl>
+<p class="edge"><b>Damian Pinas</b>: younger; higher Elo</p><div style="display:flex;gap:6px;flex-wrap:wrap"><span class="pill">Ewert: UFC debut</span></div>
+</article><article class="game">
+<div class="game-top"><span>Bantamweight</span></div>
+<div class="matchup">Kyler Phillips<span class="vs">vs</span>Ethyn Ewing</div>
+<div class="pick"><span class="team-name">Ethyn Ewing</span><span class="big">55%</span><span class="label">to win</span></div>
+<div class="track"><div class="fill" style="width:55.0%"></div></div>
+<dl class="odds"><div><dt>Model</dt><dd>55%</dd></div><div><dt>Elo only</dt><dd>54%</dd></div>
+<div><dt>Market</dt><dd>71%</dd></div></dl>
+<p class="edge"><b>Kyler Phillips</b>: more takedowns; absorbs fewer strikes</p><p class="edge"><b>Ethyn Ewing</b>: younger; higher Elo</p>
+</article><article class="game">
+<div class="game-top"><span>Lightweight</span></div>
+<div class="matchup">Chase Hooper<span class="vs">vs</span>Chris Padilla</div>
+<div class="pick"><span class="team-name">Chris Padilla</span><span class="big">54%</span><span class="label">to win</span></div>
+<div class="track"><div class="fill" style="width:53.6%"></div></div>
+<dl class="odds"><div><dt>Model</dt><dd>54%</dd></div><div><dt>Elo only</dt><dd>59%</dd></div>
+<div><dt>Market</dt><dd>62%</dd></div></dl>
+<p class="edge"><b>Chase Hooper</b>: younger; absorbs fewer strikes</p><p class="edge"><b>Chris Padilla</b>: higher Elo; lands more strikes</p>
+</article><article class="game">
+<div class="game-top"><span>Bantamweight</span></div>
+<div class="matchup">Chris Gutierrez<span class="vs">vs</span>Cody Haddon</div>
+<div class="pick"><span class="team-name">Cody Haddon</span><span class="big">62%</span><span class="label">to win</span></div>
+<div class="track"><div class="fill" style="width:61.8%"></div></div>
+<dl class="odds"><div><dt>Model</dt><dd>62%</dd></div><div><dt>Elo only</dt><dd>39%</dd></div>
+<div><dt>Market</dt><dd>75%</dd></div></dl>
+<p class="edge"><b>Chris Gutierrez</b>: higher Elo; better strike defence</p><p class="edge"><b>Cody Haddon</b>: younger; lands more strikes</p>
+</article><article class="game">
+<div class="game-top"><span>Light Heavyweight</span></div>
+<div class="matchup">Quentin Pasley<span class="vs">vs</span>Junior Tafa</div>
+<div class="pick"><span class="team-name">Quentin Pasley</span><span class="big">61%</span><span class="label">to win</span></div>
+<div class="track"><div class="fill" style="width:61.4%"></div></div>
+<dl class="odds"><div><dt>Model</dt><dd>61%</dd></div><div><dt>Elo only</dt><dd>59%</dd></div>
+<div><dt>Market</dt><dd>74%</dd></div></dl>
+<p class="edge"><b>Quentin Pasley</b>: higher Elo</p><div style="display:flex;gap:6px;flex-wrap:wrap"><span class="pill">Pasley: UFC debut</span></div>
+</article><article class="game">
+<div class="game-top"><span>W Bantamweight</span></div>
+<div class="matchup">Jacqueline Cavalcanti<span class="vs">vs</span>Michelle Montague</div>
+<div class="pick"><span class="team-name">Jacqueline Cavalcanti</span><span class="big">68%</span><span class="label">to win</span></div>
+<div class="track"><div class="fill" style="width:67.8%"></div></div>
+<dl class="odds"><div><dt>Model</dt><dd>68%</dd></div><div><dt>Elo only</dt><dd>55%</dd></div>
+<div><dt>Market</dt><dd>41%</dd></div></dl>
+<p class="edge"><b>Jacqueline Cavalcanti</b>: younger; better strike defence</p><p class="edge"><b>Michelle Montague</b>: more takedowns; absorbs fewer strikes</p>
+</article><article class="game">
+<div class="game-top"><span>Featherweight</span></div>
+<div class="matchup">Malcolm Wellmaker<span class="vs">vs</span>John Yannis</div>
+<div class="pick"><span class="team-name">John Yannis</span><span class="big">53%</span><span class="label">to win</span></div>
+<div class="track"><div class="fill" style="width:53.1%"></div></div>
+<dl class="odds"><div><dt>Model</dt><dd>53%</dd></div><div><dt>Elo only</dt><dd>54%</dd></div>
+<div><dt>Market</dt><dd>41%</dd></div></dl>
+<p class="edge"><b>Malcolm Wellmaker</b>: taller; more active</p><p class="edge"><b>John Yannis</b>: higher Elo; better strike defence</p>
+</article><article class="game">
+<div class="game-top"><span>W Strawweight</span></div>
+<div class="matchup">Angela Hill<span class="vs">vs</span>Shanelle Dyer</div>
+<div class="pick"><span class="team-name">Shanelle Dyer</span><span class="big">85%</span><span class="label">to win</span></div>
+<div class="track"><div class="fill" style="width:85.4%"></div></div>
+<dl class="odds"><div><dt>Model</dt><dd>85%</dd></div><div><dt>Elo only</dt><dd>53%</dd></div>
+<div><dt>Market</dt><dd>70%</dd></div></dl>
+<p class="edge"><b>Shanelle Dyer</b>: younger; lands more strikes</p>
+</article><article class="game">
+<div class="game-top"><span>Flyweight</span></div>
+<div class="matchup">Roque Conceição<span class="vs">vs</span>Nilson Rojas</div>
+<div class="pick"><span class="team-name">Roque Conceição</span><span class="big">56%</span><span class="label">to win</span></div>
+<div class="track"><div class="fill" style="width:56.0%"></div></div>
+<dl class="odds"><div><dt>Model</dt><dd>56%</dd></div><div><dt>Elo only</dt><dd>55%</dd></div>
+<div><dt>Market</dt><dd>66%</dd></div></dl>
+<p class="edge"><b>Roque Conceição</b>: higher Elo; younger</p><div style="display:flex;gap:6px;flex-wrap:wrap"><span class="pill">Conceição: UFC debut</span></div>
+</article></div>
+<p class="note" style="margin-top:12px">Model: logistic regression on Elo, age, reach and striking and grappling rates from
+earlier UFC fights, refit on all 8,878 fights through Dec 5, 2026. Market: DraftKings moneyline via ESPN
+when the pick was made, bookmaker margin removed. <a href="about.html">How it works</a>.</p></section>
+</main>
+<footer><div class="footer-inner">
+Updated 2026-12-11 03:01 UTC &middot; Paper trading only, not betting advice. Every pick is committed to
+<a href="https://github.com/nojanpourjafar/ufc-analyzer">the repository</a> before its fight. Data: ufcstats.com via Greco1899/scrape_ufc_stats;
+historical odds from OpenML (CC BY 4.0); the next card and DraftKings lines via ESPN.
+JSON: <a href="api/next.json">next card</a>. Also by the same author: <a href="https://nojanpourjafar.github.io/nba-analyzer/">NBA win probabilities</a>.
+</div></footer>
+</div>
+<script>
+(() => {
+  const button = document.getElementById("theme-toggle");
+  if (!button) return;
+  const root = document.documentElement;
+  const dark = () => root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  const label = () => { button.textContent = dark() ? "Light mode" : "Dark mode"; };
+  button.addEventListener("click", () => {
+    root.dataset.theme = dark() ? "light" : "dark";
+    try { localStorage.setItem("theme", root.dataset.theme); } catch (e) {}
+    label();
+  });
+  label();
+})();
+</script>
+
+</body>
+</html>

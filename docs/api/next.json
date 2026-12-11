@@ -1,0 +1,149 @@
+{
+ "generated_at": "2026-12-11T03:01:11Z",
+ "event": "UFC 335: Oliveira vs. Lopes",
+ "fights": [
+  {
+   "fighter_1": "Charles Oliveira",
+   "fighter_2": "Diego Lopes",
+   "weight_class": "Lightweight",
+   "start": "2026-12-13T02:00:00Z",
+   "p_1": 0.5854,
+   "p_elo_1": 0.7017,
+   "p_market_1": 0.583,
+   "predicted_at": "2026-12-11T02:59:08Z",
+   "status": "pending"
+  },
+  {
+   "fighter_1": "Alex Pereira",
+   "fighter_2": "Sergei Pavlovich",
+   "weight_class": "Heavyweight",
+   "start": "2026-12-13T02:00:00Z",
+   "p_1": 0.533,
+   "p_elo_1": 0.5544,
+   "p_market_1": 0.3775,
+   "predicted_at": "2026-12-11T02:59:08Z",
+   "status": "pending"
+  },
+  {
+   "fighter_1": "Brandon Moreno",
+   "fighter_2": "Charles Johnson",
+   "weight_class": "Flyweight",
+   "start": "2026-12-13T02:00:00Z",
+   "p_1": 0.6656,
+   "p_elo_1": 0.6027,
+   "p_market_1": 0.675,
+   "predicted_at": "2026-12-11T02:59:08Z",
+   "status": "pending"
+  },
+  {
+   "fighter_1": "King Green",
+   "fighter_2": "Jared Gordon",
+   "weight_class": "Catch Weight",
+   "start": "2026-12-13T02:00:00Z",
+   "p_1": 0.549,
+   "p_elo_1": 0.6448,
+   "p_market_1": 0.669,
+   "predicted_at": "2026-12-11T02:59:08Z",
+   "status": "pending"
+  },
+  {
+   "fighter_1": "Damian Pinas",
+   "fighter_2": "Chris Ewert",
+   "weight_class": "Light Heavyweight",
+   "start": "2026-12-13T02:00:00Z",
+   "p_1": 0.7525,
+   "p_elo_1": 0.6206,
+   "p_market_1": 0.8934,
+   "predicted_at": "2026-12-11T02:59:08Z",
+   "status": "pending"
+  },
+  {
+   "fighter_1": "Kyler Phillips",
+   "fighter_2": "Ethyn Ewing",
+   "weight_class": "Bantamweight",
+   "start": "2026-12-13T00:00:00Z",
+   "p_1": 0.4504,
+   "p_elo_1": 0.4578,
+   "p_market_1": 0.2905,
+   "predicted_at": "2026-12-11T02:59:08Z",
+   "status": "pending"
+  },
+  {
+   "fighter_1": "Chase Hooper",
+   "fighter_2": "Chris Padilla",
+   "weight_class": "Lightweight",
+   "start": "2026-12-13T00:00:00Z",
+   "p_1": 0.4637,
+   "p_elo_1": 0.4068,
+   "p_market_1": 0.3775,
+   "predicted_at": "2026-12-11T02:59:08Z",
+   "status": "pending"
+  },
+  {
+   "fighter_1": "Chris Gutierrez",
+   "fighter_2": "Cody Haddon",
+   "weight_class": "Bantamweight",
+   "start": "2026-12-13T00:00:00Z",
+   "p_1": 0.3816,
+   "p_elo_1": 0.6127,
+   "p_market_1": 0.2522,
+   "predicted_at": "2026-12-11T02:59:08Z",
+   "status": "pending"
+  },
+  {
+   "fighter_1": "Quentin Pasley",
+   "fighter_2": "Junior Tafa",
+   "weight_class": "Light Heavyweight",
+   "start": "2026-12-13T00:00:00Z",
+   "p_1": 0.6137,
+   "p_elo_1": 0.5895,
+   "p_market_1": 0.7441,
+   "predicted_at": "2026-12-11T02:59:08Z",
+   "status": "pending"
+  },
+  {
+   "fighter_1": "Jacqueline Cavalcanti",
+   "fighter_2": "Michelle Montague",
+   "weight_class": "W Bantamweight",
+   "start": "2026-12-12T22:00:00Z",
+   "p_1": 0.6781,
+   "p_elo_1": 0.5547,
+   "p_market_1": 0.4066,
+   "predicted_at": "2026-12-11T02:59:08Z",
+   "status": "pending"
+  },
+  {
+   "fighter_1": "Malcolm Wellmaker",
+   "fighter_2": "John Yannis",
+   "weight_class": "Featherweight",
+   "start": "2026-12-12T22:00:00Z",
+   "p_1": 0.4692,
+   "p_elo_1": 0.4645,
+   "p_market_1": 0.5934,
+   "predicted_at": "2026-12-11T02:59:08Z",
+   "status": "pending"
+  },
+  {
+   "fighter_1": "Angela Hill",
+   "fighter_2": "Shanelle Dyer",
+   "weight_class": "W Strawweight",
+   "start": "2026-12-12T22:00:00Z",
+   "p_1": 0.1461,
+   "p_elo_1": 0.4709,
+   "p_market_1": 0.2998,
+   "predicted_at": "2026-12-11T02:59:08Z",
+   "status": "pending"
+  },
+  {
+   "fighter_1": "Roque Concei\u00e7\u00e3o",
+   "fighter_2": "Nilson Rojas",
+   "weight_class": "Flyweight",
+   "start": "2026-12-12T22:00:00Z",
+   "p_1": 0.5601,
+   "p_elo_1": 0.5459,
+   "p_market_1": 0.6575,
+   "predicted_at": "2026-12-11T02:59:08Z",
+   "status": "pending"
+  }
+ ]
+}

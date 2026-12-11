@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UFC Elo rankings by division</title>
+<meta name="description" content="Every UFC fight predicted before it happens from public fight data, with the reasoning, the betting market&#x27;s price and a public record.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="UFC Elo rankings by division">
+<meta property="og:description" content="Every UFC fight predicted before it happens from public fight data, with the reasoning, the betting market&#x27;s price and a public record.">
+<meta property="og:url" content="https://nojanpourjafar.github.io/ufc-analyzer/">
+<meta property="og:image" content="https://nojanpourjafar.github.io/ufc-analyzer/figures/scoreboard-light.png">
+<meta name="twitter:card" content="summary_large_image">
+<script>try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f6f7f9; --surface-1: #ffffff; --surface-2: #f2f4f7; --text-primary: #191919; --text-secondary: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
+  --series-1: #257de0; --series-3: #00b894; --track: #cce3fd; --accent-soft: #e8f1fc;
+  --good: #006c10; --bad: #dc3c3d;
+}
+/* Dark: the system setting, unless the visitor chose light with the toggle; or the toggle's dark. */
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface-1: #161718; --surface-2: #1f2123; --text-primary: #efefef; --text-secondary: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+    --series-1: #338ced; --series-3: #00a888; --track: #0f4a96; --accent-soft: #14253b;
+    --good: #53c556; --bad: #eb6263;
+  }
+}
+:root[data-theme="dark"] .viz-root {
+  color-scheme: dark;
+  --page: #0b0b0b; --surface-1: #161718; --surface-2: #1f2123; --text-primary: #efefef; --text-secondary: #9c9c9c;
+  --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+  --series-1: #338ced; --series-3: #00a888; --track: #0f4a96; --accent-soft: #14253b;
+  --good: #53c556; --bad: #eb6263;
+}
+.theme-toggle { margin-left: auto; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-secondary);
+  border-radius: 8px; padding: 5px 9px; font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.theme-toggle:hover { color: var(--text-primary); }
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root { background: var(--page); color: var(--text-primary); min-height: 100vh;
+  font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1040px; margin: 0 auto; padding: 28px 20px 48px; }
+a { color: var(--series-1); }
+p { margin: 0 0 8px; }
+h1 { font-size: 34px; line-height: 1.15; margin: 0 0 10px; font-weight: 700; letter-spacing: -0.01em; }
+h2 { font-size: 19px; margin: 0; font-weight: 650; }
+h3.sub-h { font-size: 15px; font-weight: 600; margin: 20px 0 8px; }
+.sub, .note, th { color: var(--text-secondary); }
+.sub { font-size: 16px; max-width: 760px; }
+.note { font-size: 13px; }
+
+/* navigation */
+.topbar { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--surface-1) 88%, transparent);
+  backdrop-filter: blur(10px); border-bottom: 1px solid var(--border); }
+.topbar-inner { max-width: 1040px; margin: 0 auto; padding: 0 20px; display: flex; align-items: center; gap: 20px; height: 54px; }
+.brand { font-weight: 700; color: var(--text-primary); text-decoration: none; white-space: nowrap; display: flex; gap: 8px; align-items: center; }
+.brand-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--series-1); box-shadow: 0 0 0 3px var(--accent-soft); }
+.nav { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+.nav::-webkit-scrollbar { display: none; }
+.nav a { color: var(--text-secondary); text-decoration: none; font-size: 14px; padding: 6px 10px; border-radius: 8px; white-space: nowrap; }
+.nav a:hover { background: var(--surface-2); color: var(--text-primary); }
+.nav a.active { color: var(--text-primary); background: var(--accent-soft); font-weight: 600; }
+
+/* sections and cards */
+.hero { padding: 18px 0 8px; }
+.kicker { text-transform: uppercase; letter-spacing: 0.08em; font-size: 12px; font-weight: 650; color: var(--series-1); margin-bottom: 8px; }
+.section { margin-top: 34px; }
+.section-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+.section-head a { font-size: 14px; text-decoration: none; }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 14px; padding: 20px; margin-top: 16px; }
+.card > h2 { margin-bottom: 10px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-top: 18px; }
+.tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; }
+.tile .label { color: var(--text-secondary); font-size: 13px; }
+.tile .value { font-size: 28px; font-weight: 650; margin: 2px 0; }
+.tile .delta { font-size: 13px; color: var(--text-secondary); }
+.tile .headline { font-size: 18px; font-weight: 650; margin: 2px 0; }
+
+/* tonight's game cards */
+.games { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 12px; }
+.game { background: var(--surface-1); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px;
+  display: flex; flex-direction: column; gap: 8px; }
+.game-top { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--text-secondary); }
+.matchup { font-size: 17px; font-weight: 650; }
+.matchup .at { color: var(--text-secondary); font-weight: 400; margin: 0 4px; }
+.pick { display: flex; align-items: baseline; gap: 8px; }
+.pick .team-name { font-size: 15px; font-weight: 600; }
+.pick .big { font-size: 26px; font-weight: 700; }
+.pick .label { font-size: 13px; color: var(--text-secondary); }
+.odds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 2px 0 0; padding: 0; }
+.odds div { background: var(--surface-2); border-radius: 8px; padding: 6px 8px; }
+.odds dt { font-size: 11px; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.04em; }
+.odds dd { margin: 0; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.why-text { font-size: 13px; color: var(--text-secondary); margin: 0; }
+.game .track { flex: none; height: 8px; }
+.result { font-size: 14px; font-weight: 600; }
+
+/* tables */
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--grid); font-size: 14px; }
+th { font-weight: 500; font-size: 13px; }
+td.num, th.num { text-align: right; }
+.scroll { overflow-x: auto; }
+a.team { color: inherit; text-decoration: none; border-bottom: 1px dotted var(--axis); }
+.meter { display: flex; align-items: center; gap: 8px; min-width: 150px; }
+.track { flex: 1; height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; }
+.fill { height: 100%; border-radius: 4px; background: var(--series-1); }
+.ok { color: var(--good); font-weight: 600; }
+.miss { color: var(--bad); font-weight: 600; }
+.pill { font-size: 11px; border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; color: var(--text-secondary); white-space: nowrap; background: var(--surface-1); }
+.pill.accent { border-color: transparent; background: var(--accent-soft); color: var(--series-1); font-weight: 600; }
+
+/* charts */
+.legend { display: flex; gap: 16px; font-size: 13px; color: var(--text-secondary); margin-bottom: 8px; }
+.key { display: inline-block; width: 16px; height: 2px; vertical-align: middle; margin-right: 6px; }
+.chart { position: relative; }
+.chart svg { width: 100%; height: auto; display: block; overflow: visible; }
+.chart text { fill: var(--text-secondary); font-size: 12px; }
+.tip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border);
+  border-radius: 8px; padding: 6px 10px; font-size: 13px; box-shadow: 0 2px 8px rgba(0,0,0,0.12); white-space: nowrap; display: none; }
+.tip b { font-weight: 600; }
+details { margin-top: 12px; }
+summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; }
+
+/* teams grid */
+.team-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.team-card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px;
+  text-decoration: none; color: inherit; display: block; }
+.team-card:hover { border-color: var(--series-1); }
+.team-card .abbr { font-size: 20px; font-weight: 700; }
+.team-card .rank { float: right; font-size: 13px; color: var(--text-secondary); }
+.team-card .line { font-size: 13px; color: var(--text-secondary); }
+
+/* matchup tool */
+.mu-controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 8px 0 12px; }
+.mu-controls select { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border);
+  background: var(--surface-1); color: var(--text-primary); }
+.mu-track { height: 12px; border-radius: 6px; }
+.mu-headline { font-size: 24px; font-weight: 700; margin: 10px 0 2px; }
+.mu-rosters { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 14px; }
+.mu-head { font-weight: 600; margin-bottom: 4px; }
+.mu-player { display: flex; gap: 8px; align-items: baseline; font-size: 14px; padding: 2px 0; cursor: pointer; }
+
+/* case study */
+.prose { max-width: 720px; font-size: 16px; line-height: 1.7; }
+.prose h2 { font-size: 22px; margin: 32px 0 10px; }
+.prose p { margin: 0 0 14px; }
+.prose ul { padding-left: 20px; }
+.prose li { margin-bottom: 6px; }
+.prose .callout { background: var(--accent-soft); border-radius: 12px; padding: 14px 18px; margin: 18px 0; }
+
+.vs { color: var(--text-secondary); font-weight: 400; margin: 0 6px; }
+.edge { font-size: 13px; color: var(--text-secondary); margin: 0; }
+.edge b { color: var(--text-primary); font-weight: 600; }
+.division { margin-top: 28px; }
+.mu-controls input { font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border);
+  background: var(--surface-1); color: var(--text-primary); min-width: 240px; }
+.figure img { width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--border); }
+
+footer { border-top: 1px solid var(--border); margin-top: 48px; }
+.footer-inner { max-width: 1040px; margin: 0 auto; padding: 20px; font-size: 13px; color: var(--text-secondary); }
+.footer-inner a { color: var(--text-secondary); }
+
+@media (max-width: 640px) {
+  main { padding: 18px 14px 40px; }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .tile { padding: 12px 14px; }
+  .tile .value { font-size: 22px; }
+  .tile .headline { font-size: 16px; }
+  h1 { font-size: 27px; }
+  .topbar-inner { gap: 10px; padding: 0 12px; }
+  .brand-text { display: none; }
+  .card { padding: 14px; }
+  th, td { padding: 8px 4px; font-size: 13px; }
+  .meter { min-width: 0; }
+  .meter .track { display: none; }
+  .chart { overflow-x: auto; }
+  .chart svg { min-width: 560px; }
+}
+</style>
+</head>
+<body>
+<div class="viz-root">
+<header class="topbar"><div class="topbar-inner">
+<a class="brand" href="index.html"><span class="brand-dot"></span><span class="brand-text">UFC fight predictions</span></a>
+<nav class="nav" aria-label="Site"><a href="index.html">Next card</a><a href="record.html">Record</a><a href="rankings.html" class="active" aria-current="page">Rankings</a><a href="matchup.html">Matchup</a><a href="timemachine.html">Time machine</a><a href="about.html">Case study</a></nav>
+<button class="theme-toggle" type="button" id="theme-toggle" aria-label="Switch between light and dark">Theme</button>
+</div></header>
+<main>
+<section class="hero"><div class="kicker">Rankings</div><h1>Elo rankings by division</h1>
+<p class="sub">Fighters with a UFC fight in the past two years, placed in the division of their latest fight. Elo only
+looks at who beat whom, so it rewards strength of schedule but knows nothing about styles.</p>
+<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:14px"><a class="pill" href="#heavyweight">Heavyweight</a> <a class="pill" href="#light-heavyweight">Light Heavyweight</a> <a class="pill" href="#middleweight">Middleweight</a> <a class="pill" href="#welterweight">Welterweight</a> <a class="pill" href="#lightweight">Lightweight</a> <a class="pill" href="#featherweight">Featherweight</a> <a class="pill" href="#bantamweight">Bantamweight</a> <a class="pill" href="#flyweight">Flyweight</a> <a class="pill" href="#womens-featherweight">Women's Featherweight</a> <a class="pill" href="#womens-bantamweight">Women's Bantamweight</a> <a class="pill" href="#womens-flyweight">Women's Flyweight</a> <a class="pill" href="#womens-strawweight">Women's Strawweight</a></div></section><section class="card division" id="heavyweight"><h2>Heavyweight</h2><div class="scroll"><table><tr><th>#</th><th>Fighter</th><th>Elo</th><th class=num>UFC record</th><th>Last fight</th></tr><tr><td>1</td><td>Ciryl Gane</td><td><div class='meter'><div class="track"><div class="fill" style="width:70.6%"></div></div><span>1829</span></div></td><td class=num>12–2</td><td>Nov 2026</td></tr><tr><td>2</td><td>Alexander Volkov</td><td><div class='meter'><div class="track"><div class="fill" style="width:62.3%"></div></div><span>1790</span></div></td><td class=num>15–5</td><td>Oct 2026</td></tr><tr><td>3</td><td>Alex Pereira</td><td><div class='meter'><div class="track"><div class="fill" style="width:55.4%"></div></div><span>1758</span></div></td><td class=num>10–3</td><td>Jun 2026</td></tr><tr><td>4</td><td>Curtis Blaydes</td><td><div class='meter'><div class="track"><div class="fill" style="width:47.6%"></div></div><span>1722</span></div></td><td class=num>15–6</td><td>Sep 2026</td></tr><tr><td>5</td><td>Sergei Pavlovich</td><td><div class='meter'><div class="track"><div class="fill" style="width:47.3%"></div></div><span>1720</span></div></td><td class=num>9–3</td><td>May 2026</td></tr><tr><td>6</td><td>Vitor Petrino</td><td><div class='meter'><div class="track"><div class="fill" style="width:32.6%"></div></div><span>1652</span></div></td><td class=num>8–2</td><td>Aug 2026</td></tr><tr><td>7</td><td>Johnny Walker</td><td><div class='meter'><div class="track"><div class="fill" style="width:31.5%"></div></div><span>1647</span></div></td><td class=num>10–7</td><td>Nov 2026</td></tr><tr><td>8</td><td>Martin Buday</td><td><div class='meter'><div class="track"><div class="fill" style="width:29.4%"></div></div><span>1637</span></div></td><td class=num>7–1</td><td>Jul 2025</td></tr><tr><td>9</td><td>Jailton Almeida</td><td><div class='meter'><div class="track"><div class="fill" style="width:28.3%"></div></div><span>1632</span></div></td><td class=num>8–3</td><td>Feb 2026</td></tr><tr><td>10</td><td>Josh Hokit</td><td><div class='meter'><div class="track"><div class="fill" style="width:27.5%"></div></div><span>1628</span></div></td><td class=num>4–1</td><td>Nov 2026</td></tr></table></div></section><section class="card division" id="light-heavyweight"><h2>Light Heavyweight</h2><div class="scroll"><table><tr><th>#</th><th>Fighter</th><th>Elo</th><th class=num>UFC record</th><th>Last fight</th></tr><tr><td>1</td><td>Magomed Ankalaev</td><td><div class='meter'><div class="track"><div class="fill" style="width:62.8%"></div></div><span>1793</span></div></td><td class=num>13–2–1</td><td>Jul 2026</td></tr><tr><td>2</td><td>Carlos Ulberg</td><td><div class='meter'><div class="track"><div class="fill" style="width:58.2%"></div></div><span>1771</span></div></td><td class=num>10–1</td><td>Apr 2026</td></tr><tr><td>3</td><td>Robert Whittaker</td><td><div class='meter'><div class="track"><div class="fill" style="width:51.5%"></div></div><span>1740</span></div></td><td class=num>18–7</td><td>Jul 2026</td></tr><tr><td>4</td><td>Navajo Stirling</td><td><div class='meter'><div class="track"><div class="fill" style="width:43.2%"></div></div><span>1701</span></div></td><td class=num>7–0</td><td>Nov 2026</td></tr><tr><td>5</td><td>Dominick Reyes</td><td><div class='meter'><div class="track"><div class="fill" style="width:42.7%"></div></div><span>1699</span></div></td><td class=num>11–5</td><td>Oct 2026</td></tr><tr><td>6</td><td>Paulo Costa</td><td><div class='meter'><div class="track"><div class="fill" style="width:35.9%"></div></div><span>1667</span></div></td><td class=num>8–4</td><td>Apr 2026</td></tr><tr><td>7</td><td>Alonzo Menifield</td><td><div class='meter'><div class="track"><div class="fill" style="width:32.0%"></div></div><span>1649</span></div></td><td class=num>12–6–1</td><td>Sep 2026</td></tr><tr><td>8</td><td>Reinier de Ridder</td><td><div class='meter'><div class="track"><div class="fill" style="width:29.2%"></div></div><span>1636</span></div></td><td class=num>5–2</td><td>Aug 2026</td></tr><tr><td>9</td><td>Jan Blachowicz</td><td><div class='meter'><div class="track"><div class="fill" style="width:28.9%"></div></div><span>1635</span></div></td><td class=num>12–9–2</td><td>Aug 2026</td></tr><tr><td>10</td><td>Jiri Prochazka</td><td><div class='meter'><div class="track"><div class="fill" style="width:27.3%"></div></div><span>1627</span></div></td><td class=num>6–4</td><td>Nov 2026</td></tr></table></div></section><section class="card division" id="middleweight"><h2>Middleweight</h2><div class="scroll"><table><tr><th>#</th><th>Fighter</th><th>Elo</th><th class=num>UFC record</th><th>Last fight</th></tr><tr><td>1</td><td>Dricus Du Plessis</td><td><div class='meter'><div class="track"><div class="fill" style="width:68.3%"></div></div><span>1818</span></div></td><td class=num>10–1</td><td>Jul 2026</td></tr><tr><td>2</td><td>Sean Strickland</td><td><div class='meter'><div class="track"><div class="fill" style="width:61.2%"></div></div><span>1785</span></div></td><td class=num>18–7</td><td>May 2026</td></tr><tr><td>3</td><td>Brendan Allen</td><td><div class='meter'><div class="track"><div class="fill" style="width:61.1%"></div></div><span>1785</span></div></td><td class=num>16–4</td><td>Oct 2026</td></tr><tr><td>4</td><td>Kamaru Usman</td><td><div class='meter'><div class="track"><div class="fill" style="width:61.1%"></div></div><span>1785</span></div></td><td class=num>16–4</td><td>Jul 2026</td></tr><tr><td>5</td><td>Khamzat Chimaev</td><td><div class='meter'><div class="track"><div class="fill" style="width:59.7%"></div></div><span>1778</span></div></td><td class=num>9–1</td><td>May 2026</td></tr><tr><td>6</td><td>Nassourdine Imavov</td><td><div class='meter'><div class="track"><div class="fill" style="width:56.3%"></div></div><span>1763</span></div></td><td class=num>9–2</td><td>Sep 2025</td></tr><tr><td>7</td><td>Gregory Rodrigues</td><td><div class='meter'><div class="track"><div class="fill" style="width:49.5%"></div></div><span>1731</span></div></td><td class=num>11–3</td><td>Aug 2026</td></tr><tr><td>8</td><td>Caio Borralho</td><td><div class='meter'><div class="track"><div class="fill" style="width:48.8%"></div></div><span>1727</span></div></td><td class=num>9–1</td><td>Nov 2026</td></tr><tr><td>9</td><td>Joe Pyfer</td><td><div class='meter'><div class="track"><div class="fill" style="width:40.8%"></div></div><span>1690</span></div></td><td class=num>7–1</td><td>Mar 2026</td></tr><tr><td>10</td><td>Ikram Aliskerov</td><td><div class='meter'><div class="track"><div class="fill" style="width:39.8%"></div></div><span>1685</span></div></td><td class=num>6–1</td><td>Nov 2026</td></tr></table></div></section><section class="card division" id="welterweight"><h2>Welterweight</h2><div class="scroll"><table><tr><th>#</th><th>Fighter</th><th>Elo</th><th class=num>UFC record</th><th>Last fight</th></tr><tr><td>1</td><td>Islam Makhachev</td><td><div class='meter'><div class="track"><div class="fill" style="width:100.0%"></div></div><span>1966</span></div></td><td class=num>18–1</td><td>Aug 2026</td></tr><tr><td>2</td><td>Max Holloway</td><td><div class='meter'><div class="track"><div class="fill" style="width:70.1%"></div></div><span>1827</span></div></td><td class=num>24–9</td><td>Jul 2026</td></tr><tr><td>3</td><td>Ian Machado Garry</td><td><div class='meter'><div class="track"><div class="fill" style="width:57.8%"></div></div><span>1770</span></div></td><td class=num>11–2</td><td>Dec 2026</td></tr><tr><td>4</td><td>Leon Edwards</td><td><div class='meter'><div class="track"><div class="fill" style="width:55.8%"></div></div><span>1760</span></div></td><td class=num>14–5</td><td>Nov 2025</td></tr><tr><td>5</td><td>Shavkat Rakhmonov</td><td><div class='meter'><div class="track"><div class="fill" style="width:55.1%"></div></div><span>1757</span></div></td><td class=num>7–0</td><td>Dec 2024</td></tr><tr><td>6</td><td>Sean Brady</td><td><div class='meter'><div class="track"><div class="fill" style="width:53.8%"></div></div><span>1751</span></div></td><td class=num>9–2</td><td>May 2026</td></tr><tr><td>7</td><td>Michael Morales</td><td><div class='meter'><div class="track"><div class="fill" style="width:52.1%"></div></div><span>1743</span></div></td><td class=num>7–0</td><td>Nov 2025</td></tr><tr><td>8</td><td>Belal Muhammad</td><td><div class='meter'><div class="track"><div class="fill" style="width:51.9%"></div></div><span>1742</span></div></td><td class=num>15–6</td><td>Jun 2026</td></tr><tr><td>9</td><td>Carlos Prates</td><td><div class='meter'><div class="track"><div class="fill" style="width:50.6%"></div></div><span>1736</span></div></td><td class=num>7–1</td><td>May 2026</td></tr><tr><td>10</td><td>Gabriel Bonfim</td><td><div class='meter'><div class="track"><div class="fill" style="width:48.1%"></div></div><span>1724</span></div></td><td class=num>7–1</td><td>Jun 2026</td></tr></table></div></section><section class="card division" id="lightweight"><h2>Lightweight</h2><div class="scroll"><table><tr><th>#</th><th>Fighter</th><th>Elo</th><th class=num>UFC record</th><th>Last fight</th></tr><tr><td>1</td><td>Charles Oliveira</td><td><div class='meter'><div class="track"><div class="fill" style="width:74.0%"></div></div><span>1845</span></div></td><td class=num>25–11</td><td>Mar 2026</td></tr><tr><td>2</td><td>Justin Gaethje</td><td><div class='meter'><div class="track"><div class="fill" style="width:66.4%"></div></div><span>1809</span></div></td><td class=num>11–5</td><td>Jun 2026</td></tr><tr><td>3</td><td>Arman Tsarukyan</td><td><div class='meter'><div class="track"><div class="fill" style="width:64.3%"></div></div><span>1800</span></div></td><td class=num>11–2</td><td>Sep 2026</td></tr><tr><td>4</td><td>Ilia Topuria</td><td><div class='meter'><div class="track"><div class="fill" style="width:60.9%"></div></div><span>1784</span></div></td><td class=num>9–1</td><td>Jun 2026</td></tr><tr><td>5</td><td>Dustin Poirier</td><td><div class='meter'><div class="track"><div class="fill" style="width:53.3%"></div></div><span>1749</span></div></td><td class=num>22–9</td><td>Jul 2025</td></tr><tr><td>6</td><td>Grant Dawson</td><td><div class='meter'><div class="track"><div class="fill" style="width:52.5%"></div></div><span>1745</span></div></td><td class=num>13–2–1</td><td>Oct 2026</td></tr><tr><td>7</td><td>Paddy Pimblett</td><td><div class='meter'><div class="track"><div class="fill" style="width:45.4%"></div></div><span>1712</span></div></td><td class=num>8–1</td><td>Jul 2026</td></tr><tr><td>8</td><td>Quillan Salkilld</td><td><div class='meter'><div class="track"><div class="fill" style="width:43.8%"></div></div><span>1704</span></div></td><td class=num>6–0</td><td>Aug 2026</td></tr><tr><td>9</td><td>Beneil Dariush</td><td><div class='meter'><div class="track"><div class="fill" style="width:39.3%"></div></div><span>1683</span></div></td><td class=num>17–8–1</td><td>May 2026</td></tr><tr><td>10</td><td>Benoit Saint Denis</td><td><div class='meter'><div class="track"><div class="fill" style="width:38.5%"></div></div><span>1679</span></div></td><td class=num>9–4</td><td>Jul 2026</td></tr></table></div></section><section class="card division" id="featherweight"><h2>Featherweight</h2><div class="scroll"><table><tr><th>#</th><th>Fighter</th><th>Elo</th><th class=num>UFC record</th><th>Last fight</th></tr><tr><td>1</td><td>Alexander Volkanovski</td><td><div class='meter'><div class="track"><div class="fill" style="width:77.0%"></div></div><span>1859</span></div></td><td class=num>16–3</td><td>Oct 2026</td></tr><tr><td>2</td><td>Movsar Evloev</td><td><div class='meter'><div class="track"><div class="fill" style="width:59.5%"></div></div><span>1777</span></div></td><td class=num>10–1</td><td>Oct 2026</td></tr><tr><td>3</td><td>Aljamain Sterling</td><td><div class='meter'><div class="track"><div class="fill" style="width:59.4%"></div></div><span>1777</span></div></td><td class=num>18–6</td><td>Nov 2026</td></tr><tr><td>4</td><td>Lerone Murphy</td><td><div class='meter'><div class="track"><div class="fill" style="width:47.9%"></div></div><span>1724</span></div></td><td class=num>9–1–1</td><td>Mar 2026</td></tr><tr><td>5</td><td>Arnold Allen</td><td><div class='meter'><div class="track"><div class="fill" style="width:46.3%"></div></div><span>1716</span></div></td><td class=num>12–3</td><td>May 2026</td></tr><tr><td>6</td><td>Yair Rodriguez</td><td><div class='meter'><div class="track"><div class="fill" style="width:42.6%"></div></div><span>1699</span></div></td><td class=num>11–4</td><td>Apr 2025</td></tr><tr><td>7</td><td>Diego Lopes</td><td><div class='meter'><div class="track"><div class="fill" style="width:42.2%"></div></div><span>1697</span></div></td><td class=num>7–3</td><td>Jun 2026</td></tr><tr><td>8</td><td>Jean Silva</td><td><div class='meter'><div class="track"><div class="fill" style="width:41.7%"></div></div><span>1694</span></div></td><td class=num>7–1</td><td>Sep 2026</td></tr><tr><td>9</td><td>Pat Sabatini</td><td><div class='meter'><div class="track"><div class="fill" style="width:41.1%"></div></div><span>1692</span></div></td><td class=num>9–2</td><td>May 2026</td></tr><tr><td>10</td><td>Kevin Vallejos</td><td><div class='meter'><div class="track"><div class="fill" style="width:39.3%"></div></div><span>1683</span></div></td><td class=num>5–0</td><td>Nov 2026</td></tr></table></div></section><section class="card division" id="bantamweight"><h2>Bantamweight</h2><div class="scroll"><table><tr><th>#</th><th>Fighter</th><th>Elo</th><th class=num>UFC record</th><th>Last fight</th></tr><tr><td>1</td><td>Petr Yan</td><td><div class='meter'><div class="track"><div class="fill" style="width:67.4%"></div></div><span>1814</span></div></td><td class=num>13–4</td><td>Oct 2026</td></tr><tr><td>2</td><td>Merab Dvalishvili</td><td><div class='meter'><div class="track"><div class="fill" style="width:62.0%"></div></div><span>1789</span></div></td><td class=num>14–4</td><td>Oct 2026</td></tr><tr><td>3</td><td>Sean O&#x27;Malley</td><td><div class='meter'><div class="track"><div class="fill" style="width:58.4%"></div></div><span>1772</span></div></td><td class=num>12–3</td><td>Jun 2026</td></tr><tr><td>4</td><td>Mario Bautista</td><td><div class='meter'><div class="track"><div class="fill" style="width:53.9%"></div></div><span>1751</span></div></td><td class=num>12–3</td><td>Jul 2026</td></tr><tr><td>5</td><td>Song Yadong</td><td><div class='meter'><div class="track"><div class="fill" style="width:53.9%"></div></div><span>1751</span></div></td><td class=num>13–4–1</td><td>Aug 2026</td></tr><tr><td>6</td><td>Umar Nurmagomedov</td><td><div class='meter'><div class="track"><div class="fill" style="width:44.8%"></div></div><span>1709</span></div></td><td class=num>8–2</td><td>Aug 2026</td></tr><tr><td>7</td><td>Farid Basharat</td><td><div class='meter'><div class="track"><div class="fill" style="width:42.7%"></div></div><span>1699</span></div></td><td class=num>7–0</td><td>Jul 2026</td></tr><tr><td>8</td><td>Cory Sandhagen</td><td><div class='meter'><div class="track"><div class="fill" style="width:40.6%"></div></div><span>1689</span></div></td><td class=num>11–6</td><td>Jul 2026</td></tr><tr><td>9</td><td>Bryce Mitchell</td><td><div class='meter'><div class="track"><div class="fill" style="width:37.2%"></div></div><span>1673</span></div></td><td class=num>10–3</td><td>Jun 2026</td></tr><tr><td>10</td><td>Raul Rosas Jr.</td><td><div class='meter'><div class="track"><div class="fill" style="width:36.7%"></div></div><span>1671</span></div></td><td class=num>7–1</td><td>Sep 2026</td></tr></table></div></section><section class="card division" id="flyweight"><h2>Flyweight</h2><div class="scroll"><table><tr><th>#</th><th>Fighter</th><th>Elo</th><th class=num>UFC record</th><th>Last fight</th></tr><tr><td>1</td><td>Joshua Van</td><td><div class='meter'><div class="track"><div class="fill" style="width:59.7%"></div></div><span>1778</span></div></td><td class=num>11–1</td><td>Sep 2026</td></tr><tr><td>2</td><td>Kyoji Horiguchi</td><td><div class='meter'><div class="track"><div class="fill" style="width:44.1%"></div></div><span>1706</span></div></td><td class=num>10–2</td><td>Nov 2026</td></tr><tr><td>3</td><td>Alexandre Pantoja</td><td><div class='meter'><div class="track"><div class="fill" style="width:43.7%"></div></div><span>1704</span></div></td><td class=num>14–5</td><td>Sep 2026</td></tr><tr><td>4</td><td>Manel Kape</td><td><div class='meter'><div class="track"><div class="fill" style="width:40.8%"></div></div><span>1690</span></div></td><td class=num>8–3</td><td>Jun 2026</td></tr><tr><td>5</td><td>Tatsuro Taira</td><td><div class='meter'><div class="track"><div class="fill" style="width:35.0%"></div></div><span>1663</span></div></td><td class=num>8–2</td><td>May 2026</td></tr><tr><td>6</td><td>Brandon Moreno</td><td><div class='meter'><div class="track"><div class="fill" style="width:30.4%"></div></div><span>1642</span></div></td><td class=num>12–7–2</td><td>Sep 2026</td></tr><tr><td>7</td><td>Asu Almabayev</td><td><div class='meter'><div class="track"><div class="fill" style="width:28.9%"></div></div><span>1635</span></div></td><td class=num>7–2</td><td>Nov 2026</td></tr><tr><td>8</td><td>Brandon Royval</td><td><div class='meter'><div class="track"><div class="fill" style="width:27.6%"></div></div><span>1629</span></div></td><td class=num>8–5</td><td>Jul 2026</td></tr><tr><td>9</td><td>Amir Albazi</td><td><div class='meter'><div class="track"><div class="fill" style="width:24.7%"></div></div><span>1615</span></div></td><td class=num>6–2</td><td>Nov 2026</td></tr><tr><td>10</td><td>Tagir Ulanbekov</td><td><div class='meter'><div class="track"><div class="fill" style="width:23.3%"></div></div><span>1609</span></div></td><td class=num>6–2</td><td>Nov 2025</td></tr></table></div></section><section class="card division" id="womens-bantamweight"><h2>Women's Bantamweight</h2><div class="scroll"><table><tr><th>#</th><th>Fighter</th><th>Elo</th><th class=num>UFC record</th><th>Last fight</th></tr><tr><td>1</td><td>Amanda Nunes</td><td><div class='meter'><div class="track"><div class="fill" style="width:54.0%"></div></div><span>1752</span></div></td><td class=num>16–3</td><td>Nov 2026</td></tr><tr><td>2</td><td>Ailin Perez</td><td><div class='meter'><div class="track"><div class="fill" style="width:38.1%"></div></div><span>1677</span></div></td><td class=num>7–1</td><td>Sep 2026</td></tr><tr><td>3</td><td>Kayla Harrison</td><td><div class='meter'><div class="track"><div class="fill" style="width:36.1%"></div></div><span>1668</span></div></td><td class=num>4–0</td><td>Nov 2026</td></tr><tr><td>4</td><td>Luana Santos</td><td><div class='meter'><div class="track"><div class="fill" style="width:35.6%"></div></div><span>1666</span></div></td><td class=num>7–1</td><td>Oct 2026</td></tr><tr><td>5</td><td>Joselyne Edwards</td><td><div class='meter'><div class="track"><div class="fill" style="width:30.6%"></div></div><span>1643</span></div></td><td class=num>9–4</td><td>Apr 2026</td></tr><tr><td>6</td><td>Norma Dumont</td><td><div class='meter'><div class="track"><div class="fill" style="width:30.0%"></div></div><span>1640</span></div></td><td class=num>9–4</td><td>Sep 2026</td></tr><tr><td>7</td><td>Ketlen Vieira</td><td><div class='meter'><div class="track"><div class="fill" style="width:29.7%"></div></div><span>1638</span></div></td><td class=num>10–5</td><td>May 2026</td></tr><tr><td>8</td><td>Julianna Pena</td><td><div class='meter'><div class="track"><div class="fill" style="width:27.9%"></div></div><span>1630</span></div></td><td class=num>8–4</td><td>Jun 2025</td></tr><tr><td>9</td><td>Bia Mesquita</td><td><div class='meter'><div class="track"><div class="fill" style="width:24.5%"></div></div><span>1614</span></div></td><td class=num>4–0</td><td>Nov 2026</td></tr><tr><td>10</td><td>Jacqueline Cavalcanti</td><td><div class='meter'><div class="track"><div class="fill" style="width:22.1%"></div></div><span>1603</span></div></td><td class=num>5–1</td><td>May 2026</td></tr></table></div></section><section class="card division" id="womens-flyweight"><h2>Women's Flyweight</h2><div class="scroll"><table><tr><th>#</th><th>Fighter</th><th>Elo</th><th class=num>UFC record</th><th>Last fight</th></tr><tr><td>1</td><td>Valentina Shevchenko</td><td><div class='meter'><div class="track"><div class="fill" style="width:68.0%"></div></div><span>1817</span></div></td><td class=num>15–3–1</td><td>Nov 2025</td></tr><tr><td>2</td><td>Natalia Silva</td><td><div class='meter'><div class="track"><div class="fill" style="width:55.4%"></div></div><span>1758</span></div></td><td class=num>9–0</td><td>Oct 2026</td></tr><tr><td>3</td><td>Zhang Weili</td><td><div class='meter'><div class="track"><div class="fill" style="width:50.7%"></div></div><span>1736</span></div></td><td class=num>10–3</td><td>Nov 2025</td></tr><tr><td>4</td><td>Jasmine Jasudavicius</td><td><div class='meter'><div class="track"><div class="fill" style="width:44.4%"></div></div><span>1707</span></div></td><td class=num>10–3</td><td>Oct 2026</td></tr><tr><td>5</td><td>Alexa Grasso</td><td><div class='meter'><div class="track"><div class="fill" style="width:43.4%"></div></div><span>1702</span></div></td><td class=num>10–5–1</td><td>Sep 2026</td></tr><tr><td>6</td><td>Manon Fiorot</td><td><div class='meter'><div class="track"><div class="fill" style="width:40.1%"></div></div><span>1687</span></div></td><td class=num>8–2</td><td>Sep 2026</td></tr><tr><td>7</td><td>Erin Blanchfield</td><td><div class='meter'><div class="track"><div class="fill" style="width:40.0%"></div></div><span>1686</span></div></td><td class=num>8–2</td><td>Oct 2026</td></tr><tr><td>8</td><td>Maycee Barber</td><td><div class='meter'><div class="track"><div class="fill" style="width:38.6%"></div></div><span>1680</span></div></td><td class=num>10–3</td><td>Mar 2026</td></tr><tr><td>9</td><td>Rose Namajunas</td><td><div class='meter'><div class="track"><div class="fill" style="width:36.3%"></div></div><span>1669</span></div></td><td class=num>12–7</td><td>Jan 2026</td></tr><tr><td>10</td><td>Katlyn Cerminara</td><td><div class='meter'><div class="track"><div class="fill" style="width:31.5%"></div></div><span>1647</span></div></td><td class=num>12–6</td><td>Oct 2026</td></tr></table></div></section><section class="card division" id="womens-strawweight"><h2>Women's Strawweight</h2><div class="scroll"><table><tr><th>#</th><th>Fighter</th><th>Elo</th><th class=num>UFC record</th><th>Last fight</th></tr><tr><td>1</td><td>Tatiana Suarez</td><td><div class='meter'><div class="track"><div class="fill" style="width:54.5%"></div></div><span>1754</span></div></td><td class=num>10–1</td><td>Nov 2026</td></tr><tr><td>2</td><td>Mackenzie Dern</td><td><div class='meter'><div class="track"><div class="fill" style="width:41.9%"></div></div><span>1695</span></div></td><td class=num>12–5</td><td>Aug 2026</td></tr><tr><td>3</td><td>Denise Gomes</td><td><div class='meter'><div class="track"><div class="fill" style="width:34.7%"></div></div><span>1662</span></div></td><td class=num>7–2</td><td>Aug 2026</td></tr><tr><td>4</td><td>Virna Jandiroba</td><td><div class='meter'><div class="track"><div class="fill" style="width:32.6%"></div></div><span>1652</span></div></td><td class=num>9–5</td><td>Nov 2026</td></tr><tr><td>5</td><td>Gillian Robertson</td><td><div class='meter'><div class="track"><div class="fill" style="width:30.9%"></div></div><span>1644</span></div></td><td class=num>14–7</td><td>Aug 2026</td></tr><tr><td>6</td><td>Piera Rodriguez</td><td><div class='meter'><div class="track"><div class="fill" style="width:26.6%"></div></div><span>1624</span></div></td><td class=num>6–2</td><td>Oct 2026</td></tr><tr><td>7</td><td>Iasmin Lucindo</td><td><div class='meter'><div class="track"><div class="fill" style="width:26.6%"></div></div><span>1624</span></div></td><td class=num>6–2</td><td>Oct 2026</td></tr><tr><td>8</td><td>Alexia Thainara</td><td><div class='meter'><div class="track"><div class="fill" style="width:26.5%"></div></div><span>1624</span></div></td><td class=num>4–0</td><td>Aug 2026</td></tr><tr><td>9</td><td>Loopy Godinez</td><td><div class='meter'><div class="track"><div class="fill" style="width:25.1%"></div></div><span>1617</span></div></td><td class=num>10–6</td><td>Oct 2026</td></tr><tr><td>10</td><td>Fatima Kline</td><td><div class='meter'><div class="track"><div class="fill" style="width:22.6%"></div></div><span>1605</span></div></td><td class=num>4–1</td><td>Jul 2026</td></tr></table></div></section>
+</main>
+<footer><div class="footer-inner">
+Updated 2026-12-11 03:01 UTC &middot; Paper trading only, not betting advice. Every pick is committed to
+<a href="https://github.com/nojanpourjafar/ufc-analyzer">the repository</a> before its fight. Data: ufcstats.com via Greco1899/scrape_ufc_stats;
+historical odds from OpenML (CC BY 4.0); the next card and DraftKings lines via ESPN.
+JSON: <a href="api/next.json">next card</a>. Also by the same author: <a href="https://nojanpourjafar.github.io/nba-analyzer/">NBA win probabilities</a>.
+</div></footer>
+</div>
+<script>
+(() => {
+  const button = document.getElementById("theme-toggle");
+  if (!button) return;
+  const root = document.documentElement;
+  const dark = () => root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  const label = () => { button.textContent = dark() ? "Light mode" : "Dark mode"; };
+  button.addEventListener("click", () => {
+    root.dataset.theme = dark() ? "light" : "dark";
+    try { localStorage.setItem("theme", root.dataset.theme); } catch (e) {}
+    label();
+  });
+  label();
+})();
+</script>
+
+</body>
+</html>

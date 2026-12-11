@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Record: every UFC pick, graded</title>
+<meta name="description" content="Every UFC fight predicted before it happens from public fight data, with the reasoning, the betting market&#x27;s price and a public record.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Record: every UFC pick, graded">
+<meta property="og:description" content="Every UFC fight predicted before it happens from public fight data, with the reasoning, the betting market&#x27;s price and a public record.">
+<meta property="og:url" content="https://nojanpourjafar.github.io/ufc-analyzer/">
+<meta property="og:image" content="https://nojanpourjafar.github.io/ufc-analyzer/figures/scoreboard-light.png">
+<meta name="twitter:card" content="summary_large_image">
+<script>try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f6f7f9; --surface-1: #ffffff; --surface-2: #f2f4f7; --text-primary: #191919; --text-secondary: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
+  --series-1: #257de0; --series-3: #00b894; --track: #cce3fd; --accent-soft: #e8f1fc;
+  --good: #006c10; --bad: #dc3c3d;
+}
+/* Dark: the system setting, unless the visitor chose light with the toggle; or the toggle's dark. */
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface-1: #161718; --surface-2: #1f2123; --text-primary: #efefef; --text-secondary: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+    --series-1: #338ced; --series-3: #00a888; --track: #0f4a96; --accent-soft: #14253b;
+    --good: #53c556; --bad: #eb6263;
+  }
+}
+:root[data-theme="dark"] .viz-root {
+  color-scheme: dark;
+  --page: #0b0b0b; --surface-1: #161718; --surface-2: #1f2123; --text-primary: #efefef; --text-secondary: #9c9c9c;
+  --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+  --series-1: #338ced; --series-3: #00a888; --track: #0f4a96; --accent-soft: #14253b;
+  --good: #53c556; --bad: #eb6263;
+}
+.theme-toggle { margin-left: auto; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-secondary);
+  border-radius: 8px; padding: 5px 9px; font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.theme-toggle:hover { color: var(--text-primary); }
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root { background: var(--page); color: var(--text-primary); min-height: 100vh;
+  font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1040px; margin: 0 auto; padding: 28px 20px 48px; }
+a { color: var(--series-1); }
+p { margin: 0 0 8px; }
+h1 { font-size: 34px; line-height: 1.15; margin: 0 0 10px; font-weight: 700; letter-spacing: -0.01em; }
+h2 { font-size: 19px; margin: 0; font-weight: 650; }
+h3.sub-h { font-size: 15px; font-weight: 600; margin: 20px 0 8px; }
+.sub, .note, th { color: var(--text-secondary); }
+.sub { font-size: 16px; max-width: 760px; }
+.note { font-size: 13px; }
+
+/* navigation */
+.topbar { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--surface-1) 88%, transparent);
+  backdrop-filter: blur(10px); border-bottom: 1px solid var(--border); }
+.topbar-inner { max-width: 1040px; margin: 0 auto; padding: 0 20px; display: flex; align-items: center; gap: 20px; height: 54px; }
+.brand { font-weight: 700; color: var(--text-primary); text-decoration: none; white-space: nowrap; display: flex; gap: 8px; align-items: center; }
+.brand-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--series-1); box-shadow: 0 0 0 3px var(--accent-soft); }
+.nav { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+.nav::-webkit-scrollbar { display: none; }
+.nav a { color: var(--text-secondary); text-decoration: none; font-size: 14px; padding: 6px 10px; border-radius: 8px; white-space: nowrap; }
+.nav a:hover { background: var(--surface-2); color: var(--text-primary); }
+.nav a.active { color: var(--text-primary); background: var(--accent-soft); font-weight: 600; }
+
+/* sections and cards */
+.hero { padding: 18px 0 8px; }
+.kicker { text-transform: uppercase; letter-spacing: 0.08em; font-size: 12px; font-weight: 650; color: var(--series-1); margin-bottom: 8px; }
+.section { margin-top: 34px; }
+.section-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+.section-head a { font-size: 14px; text-decoration: none; }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 14px; padding: 20px; margin-top: 16px; }
+.card > h2 { margin-bottom: 10px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-top: 18px; }
+.tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; }
+.tile .label { color: var(--text-secondary); font-size: 13px; }
+.tile .value { font-size: 28px; font-weight: 650; margin: 2px 0; }
+.tile .delta { font-size: 13px; color: var(--text-secondary); }
+.tile .headline { font-size: 18px; font-weight: 650; margin: 2px 0; }
+
+/* tonight's game cards */
+.games { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 12px; }
+.game { background: var(--surface-1); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px;
+  display: flex; flex-direction: column; gap: 8px; }
+.game-top { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--text-secondary); }
+.matchup { font-size: 17px; font-weight: 650; }
+.matchup .at { color: var(--text-secondary); font-weight: 400; margin: 0 4px; }
+.pick { display: flex; align-items: baseline; gap: 8px; }
+.pick .team-name { font-size: 15px; font-weight: 600; }
+.pick .big { font-size: 26px; font-weight: 700; }
+.pick .label { font-size: 13px; color: var(--text-secondary); }
+.odds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 2px 0 0; padding: 0; }
+.odds div { background: var(--surface-2); border-radius: 8px; padding: 6px 8px; }
+.odds dt { font-size: 11px; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.04em; }
+.odds dd { margin: 0; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.why-text { font-size: 13px; color: var(--text-secondary); margin: 0; }
+.game .track { flex: none; height: 8px; }
+.result { font-size: 14px; font-weight: 600; }
+
+/* tables */
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--grid); font-size: 14px; }
+th { font-weight: 500; font-size: 13px; }
+td.num, th.num { text-align: right; }
+.scroll { overflow-x: auto; }
+a.team { color: inherit; text-decoration: none; border-bottom: 1px dotted var(--axis); }
+.meter { display: flex; align-items: center; gap: 8px; min-width: 150px; }
+.track { flex: 1; height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; }
+.fill { height: 100%; border-radius: 4px; background: var(--series-1); }
+.ok { color: var(--good); font-weight: 600; }
+.miss { color: var(--bad); font-weight: 600; }
+.pill { font-size: 11px; border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; color: var(--text-secondary); white-space: nowrap; background: var(--surface-1); }
+.pill.accent { border-color: transparent; background: var(--accent-soft); color: var(--series-1); font-weight: 600; }
+
+/* charts */
+.legend { display: flex; gap: 16px; font-size: 13px; color: var(--text-secondary); margin-bottom: 8px; }
+.key { display: inline-block; width: 16px; height: 2px; vertical-align: middle; margin-right: 6px; }
+.chart { position: relative; }
+.chart svg { width: 100%; height: auto; display: block; overflow: visible; }
+.chart text { fill: var(--text-secondary); font-size: 12px; }
+.tip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border);
+  border-radius: 8px; padding: 6px 10px; font-size: 13px; box-shadow: 0 2px 8px rgba(0,0,0,0.12); white-space: nowrap; display: none; }
+.tip b { font-weight: 600; }
+details { margin-top: 12px; }
+summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; }
+
+/* teams grid */
+.team-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.team-card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px;
+  text-decoration: none; color: inherit; display: block; }
+.team-card:hover { border-color: var(--series-1); }
+.team-card .abbr { font-size: 20px; font-weight: 700; }
+.team-card .rank { float: right; font-size: 13px; color: var(--text-secondary); }
+.team-card .line { font-size: 13px; color: var(--text-secondary); }
+
+/* matchup tool */
+.mu-controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 8px 0 12px; }
+.mu-controls select { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border);
+  background: var(--surface-1); color: var(--text-primary); }
+.mu-track { height: 12px; border-radius: 6px; }
+.mu-headline { font-size: 24px; font-weight: 700; margin: 10px 0 2px; }
+.mu-rosters { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 14px; }
+.mu-head { font-weight: 600; margin-bottom: 4px; }
+.mu-player { display: flex; gap: 8px; align-items: baseline; font-size: 14px; padding: 2px 0; cursor: pointer; }
+
+/* case study */
+.prose { max-width: 720px; font-size: 16px; line-height: 1.7; }
+.prose h2 { font-size: 22px; margin: 32px 0 10px; }
+.prose p { margin: 0 0 14px; }
+.prose ul { padding-left: 20px; }
+.prose li { margin-bottom: 6px; }
+.prose .callout { background: var(--accent-soft); border-radius: 12px; padding: 14px 18px; margin: 18px 0; }
+
+.vs { color: var(--text-secondary); font-weight: 400; margin: 0 6px; }
+.edge { font-size: 13px; color: var(--text-secondary); margin: 0; }
+.edge b { color: var(--text-primary); font-weight: 600; }
+.division { margin-top: 28px; }
+.mu-controls input { font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border);
+  background: var(--surface-1); color: var(--text-primary); min-width: 240px; }
+.figure img { width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--border); }
+
+footer { border-top: 1px solid var(--border); margin-top: 48px; }
+.footer-inner { max-width: 1040px; margin: 0 auto; padding: 20px; font-size: 13px; color: var(--text-secondary); }
+.footer-inner a { color: var(--text-secondary); }
+
+@media (max-width: 640px) {
+  main { padding: 18px 14px 40px; }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .tile { padding: 12px 14px; }
+  .tile .value { font-size: 22px; }
+  .tile .headline { font-size: 16px; }
+  h1 { font-size: 27px; }
+  .topbar-inner { gap: 10px; padding: 0 12px; }
+  .brand-text { display: none; }
+  .card { padding: 14px; }
+  th, td { padding: 8px 4px; font-size: 13px; }
+  .meter { min-width: 0; }
+  .meter .track { display: none; }
+  .chart { overflow-x: auto; }
+  .chart svg { min-width: 560px; }
+}
+</style>
+</head>
+<body>
+<div class="viz-root">
+<header class="topbar"><div class="topbar-inner">
+<a class="brand" href="index.html"><span class="brand-dot"></span><span class="brand-text">UFC fight predictions</span></a>
+<nav class="nav" aria-label="Site"><a href="index.html">Next card</a><a href="record.html" class="active" aria-current="page">Record</a><a href="rankings.html">Rankings</a><a href="matchup.html">Matchup</a><a href="timemachine.html">Time machine</a><a href="about.html">Case study</a></nav>
+<button class="theme-toggle" type="button" id="theme-toggle" aria-label="Switch between light and dark">Theme</button>
+</div></header>
+<main>
+<section class="hero"><div class="kicker">Record</div><h1>Every pick, graded</h1>
+<p class="sub">Picks are made before each card, committed to the repository and never changed. Results come from
+ufcstats.com the day after.</p></section>
+<section class="section card"><h2>Live picks</h2><p class="note">No fights graded yet. Results arrive the day after each card.</p></section>
+<section class="section card"><h2>The backtest, year by year</h2>
+<p class="note">Each year predicted by a model fitted only on earlier years. Odds data covers 2010 to early 2020.</p>
+<div class="legend"><span><span class="key" style="background:var(--series-1)"></span>Model</span><span><span class="key" style="background:var(--series-3)"></span>Elo only</span><span><span class="key" style="background:#f47230"></span>Market</span></div>
+<div class="chart" data-series='{&quot;labels&quot;: [&quot;2010&quot;, &quot;2011&quot;, &quot;2012&quot;, &quot;2013&quot;, &quot;2014&quot;, &quot;2015&quot;, &quot;2016&quot;, &quot;2017&quot;, &quot;2018&quot;, &quot;2019&quot;, &quot;2020&quot;, &quot;2021&quot;, &quot;2022&quot;, &quot;2023&quot;, &quot;2024&quot;, &quot;2025&quot;, &quot;2026&quot;], &quot;counts&quot;: [&quot;250 fights, 206 with odds&quot;, &quot;295 fights, 284 with odds&quot;, &quot;333 fights, 324 with odds&quot;, &quot;376 fights, 356 with odds&quot;, &quot;494 fights, 463 with odds&quot;, &quot;464 fights, 433 with odds&quot;, &quot;483 fights, 450 with odds&quot;, &quot;446 fights, 409 with odds&quot;, &quot;469 fights, 438 with odds&quot;, &quot;506 fights, 460 with odds&quot;, &quot;444 fights, 82 with odds&quot;, &quot;497 fights&quot;, &quot;506 fights&quot;, &quot;504 fights&quot;, &quot;513 fights&quot;, &quot;513 fights&quot;, &quot;527 fights&quot;], &quot;series&quot;: [{&quot;name&quot;: &quot;Model&quot;, &quot;color&quot;: &quot;var(--series-1)&quot;, &quot;values&quot;: [&quot;58.8%&quot;, &quot;53.9%&quot;, &quot;62.5%&quot;, &quot;60.6%&quot;, &quot;57.5%&quot;, &quot;60.6%&quot;, &quot;60.7%&quot;, &quot;62.1%&quot;, &quot;65.0%&quot;, &quot;55.9%&quot;, &quot;62.8%&quot;, &quot;59.0%&quot;, &quot;60.1%&quot;, &quot;59.5%&quot;, &quot;60.4%&quot;, &quot;65.9%&quot;, &quot;63.0%&quot;]}, {&quot;name&quot;: &quot;Elo only&quot;, &quot;color&quot;: &quot;var(--series-3)&quot;, &quot;values&quot;: [&quot;62.8%&quot;, &quot;52.9%&quot;, &quot;58.0%&quot;, &quot;56.4%&quot;, &quot;57.9%&quot;, &quot;57.1%&quot;, &quot;57.6%&quot;, &quot;55.6%&quot;, &quot;53.9%&quot;, &quot;51.0%&quot;, &quot;57.7%&quot;, &quot;56.5%&quot;, &quot;56.5%&quot;, &quot;55.4%&quot;, &quot;55.6%&quot;, &quot;56.3%&quot;, &quot;55.6%&quot;]}, {&quot;name&quot;: &quot;Market&quot;, &quot;color&quot;: &quot;#f47230&quot;, &quot;values&quot;: [&quot;62.6%&quot;, &quot;69.0%&quot;, &quot;67.0%&quot;, &quot;69.7%&quot;, &quot;68.3%&quot;, &quot;61.0%&quot;, &quot;62.7%&quot;, &quot;67.2%&quot;, &quot;65.3%&quot;, &quot;64.1%&quot;, &quot;62.2%&quot;, null, null, null, null, null, null]}]}'>
+<svg viewBox="0 0 900 300" role="img" aria-label="Accuracy by year for the model, Elo and the market">
+<line x1="44" x2="830" y1="229.0" y2="229.0" stroke="var(--grid)"/><text x="36" y="233.0" text-anchor="end">50%</text><line x1="44" x2="830" y1="186.0" y2="186.0" stroke="var(--grid)"/><text x="36" y="190.0" text-anchor="end">55%</text><line x1="44" x2="830" y1="143.0" y2="143.0" stroke="var(--grid)"/><text x="36" y="147.0" text-anchor="end">60%</text><line x1="44" x2="830" y1="100.0" y2="100.0" stroke="var(--grid)"/><text x="36" y="104.0" text-anchor="end">65%</text><line x1="44" x2="830" y1="57.0" y2="57.0" stroke="var(--grid)"/><text x="36" y="61.0" text-anchor="end">70%</text><text x="44.0" y="292" text-anchor="middle">2010</text><text x="142.2" y="292" text-anchor="middle">2012</text><text x="240.5" y="292" text-anchor="middle">2014</text><text x="338.8" y="292" text-anchor="middle">2016</text><text x="437.0" y="292" text-anchor="middle">2018</text><text x="535.2" y="292" text-anchor="middle">2020</text><text x="633.5" y="292" text-anchor="middle">2022</text><text x="731.8" y="292" text-anchor="middle">2024</text><text x="830.0" y="292" text-anchor="middle">2026</text><line class="cross" y1="14" y2="272" stroke="var(--axis)" style="display:none"/><path d="M44.0,153.3 L93.1,195.5 L142.2,121.8 L191.4,137.5 L240.5,164.6 L289.6,138.2 L338.8,137.3 L387.9,124.9 L437.0,99.7 L486.1,178.0 L535.2,118.6 L584.4,152.0 L633.5,142.3 L682.6,147.1 L731.8,139.3 L780.9,92.4 L830.0,117.2" fill="none" stroke="var(--series-1)" stroke-width="2"/><circle cx="44.0" cy="153.3" r="4" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"/><circle cx="93.1" cy="195.5" r="4" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"/><circle cx="142.2" cy="121.8" r="4" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"/><circle cx="191.4" cy="137.5" r="4" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"/><circle cx="240.5" cy="164.6" r="4" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"/><circle cx="289.6" cy="138.2" r="4" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"/><circle cx="338.8" cy="137.3" r="4" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"/><circle cx="387.9" cy="124.9" r="4" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"/><circle cx="437.0" cy="99.7" r="4" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"/><circle cx="486.1" cy="178.0" r="4" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"/><circle cx="535.2" cy="118.6" r="4" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"/><circle cx="584.4" cy="152.0" r="4" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"/><circle cx="633.5" cy="142.3" r="4" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"/><circle cx="682.6" cy="147.1" r="4" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"/><circle cx="731.8" cy="139.3" r="4" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"/><circle cx="780.9" cy="92.4" r="4" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"/><circle cx="830.0" cy="117.2" r="4" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"/><text x="840.0" y="121.2" style="fill:var(--text-primary);font-weight:600">Model</text><path d="M44.0,118.9 L93.1,204.2 L142.2,160.6 L191.4,174.1 L240.5,161.1 L289.6,167.8 L338.8,164.0 L387.9,180.8 L437.0,195.1 L486.1,220.5 L535.2,163.1 L584.4,172.8 L633.5,172.9 L682.6,182.9 L731.8,181.2 L780.9,174.5 L830.0,180.9" fill="none" stroke="var(--series-3)" stroke-width="2"/><circle cx="44.0" cy="118.9" r="4" fill="var(--series-3)" stroke="var(--surface-1)" stroke-width="2"/><circle cx="93.1" cy="204.2" r="4" fill="var(--series-3)" stroke="var(--surface-1)" stroke-width="2"/><circle cx="142.2" cy="160.6" r="4" fill="var(--series-3)" stroke="var(--surface-1)" stroke-width="2"/><circle cx="191.4" cy="174.1" r="4" fill="var(--series-3)" stroke="var(--surface-1)" stroke-width="2"/><circle cx="240.5" cy="161.1" r="4" fill="var(--series-3)" stroke="var(--surface-1)" stroke-width="2"/><circle cx="289.6" cy="167.8" r="4" fill="var(--series-3)" stroke="var(--surface-1)" stroke-width="2"/><circle cx="338.8" cy="164.0" r="4" fill="var(--series-3)" stroke="var(--surface-1)" stroke-width="2"/><circle cx="387.9" cy="180.8" r="4" fill="var(--series-3)" stroke="var(--surface-1)" stroke-width="2"/><circle cx="437.0" cy="195.1" r="4" fill="var(--series-3)" stroke="var(--surface-1)" stroke-width="2"/><circle cx="486.1" cy="220.5" r="4" fill="var(--series-3)" stroke="var(--surface-1)" stroke-width="2"/><circle cx="535.2" cy="163.1" r="4" fill="var(--series-3)" stroke="var(--surface-1)" stroke-width="2"/><circle cx="584.4" cy="172.8" r="4" fill="var(--series-3)" stroke="var(--surface-1)" stroke-width="2"/><circle cx="633.5" cy="172.9" r="4" fill="var(--series-3)" stroke="var(--surface-1)" stroke-width="2"/><circle cx="682.6" cy="182.9" r="4" fill="var(--series-3)" stroke="var(--surface-1)" stroke-width="2"/><circle cx="731.8" cy="181.2" r="4" fill="var(--series-3)" stroke="var(--surface-1)" stroke-width="2"/><circle cx="780.9" cy="174.5" r="4" fill="var(--series-3)" stroke="var(--surface-1)" stroke-width="2"/><circle cx="830.0" cy="180.9" r="4" fill="var(--series-3)" stroke="var(--surface-1)" stroke-width="2"/><text x="840.0" y="184.9" style="fill:var(--text-primary);font-weight:600">Elo only</text><path d="M44.0,120.5 L93.1,65.5 L142.2,83.0 L191.4,59.9 L240.5,72.0 L289.6,134.7 L338.8,120.1 L387.9,80.8 L437.0,97.4 L486.1,107.5 L535.2,124.1" fill="none" stroke="#f47230" stroke-width="2"/><circle cx="44.0" cy="120.5" r="4" fill="#f47230" stroke="var(--surface-1)" stroke-width="2"/><circle cx="93.1" cy="65.5" r="4" fill="#f47230" stroke="var(--surface-1)" stroke-width="2"/><circle cx="142.2" cy="83.0" r="4" fill="#f47230" stroke="var(--surface-1)" stroke-width="2"/><circle cx="191.4" cy="59.9" r="4" fill="#f47230" stroke="var(--surface-1)" stroke-width="2"/><circle cx="240.5" cy="72.0" r="4" fill="#f47230" stroke="var(--surface-1)" stroke-width="2"/><circle cx="289.6" cy="134.7" r="4" fill="#f47230" stroke="var(--surface-1)" stroke-width="2"/><circle cx="338.8" cy="120.1" r="4" fill="#f47230" stroke="var(--surface-1)" stroke-width="2"/><circle cx="387.9" cy="80.8" r="4" fill="#f47230" stroke="var(--surface-1)" stroke-width="2"/><circle cx="437.0" cy="97.4" r="4" fill="#f47230" stroke="var(--surface-1)" stroke-width="2"/><circle cx="486.1" cy="107.5" r="4" fill="#f47230" stroke="var(--surface-1)" stroke-width="2"/><circle cx="535.2" cy="124.1" r="4" fill="#f47230" stroke="var(--surface-1)" stroke-width="2"/><text x="545.2" y="114.1" style="fill:var(--text-primary);font-weight:600">Market</text><rect class="hit" data-x="44.0" x="19.4" y="14" width="49.1" height="258" fill="transparent" tabindex="0"/><rect class="hit" data-x="93.1" x="68.6" y="14" width="49.1" height="258" fill="transparent" tabindex="0"/><rect class="hit" data-x="142.2" x="117.7" y="14" width="49.1" height="258" fill="transparent" tabindex="0"/><rect class="hit" data-x="191.4" x="166.8" y="14" width="49.1" height="258" fill="transparent" tabindex="0"/><rect class="hit" data-x="240.5" x="215.9" y="14" width="49.1" height="258" fill="transparent" tabindex="0"/><rect class="hit" data-x="289.6" x="265.1" y="14" width="49.1" height="258" fill="transparent" tabindex="0"/><rect class="hit" data-x="338.8" x="314.2" y="14" width="49.1" height="258" fill="transparent" tabindex="0"/><rect class="hit" data-x="387.9" x="363.3" y="14" width="49.1" height="258" fill="transparent" tabindex="0"/><rect class="hit" data-x="437.0" x="412.4" y="14" width="49.1" height="258" fill="transparent" tabindex="0"/><rect class="hit" data-x="486.1" x="461.6" y="14" width="49.1" height="258" fill="transparent" tabindex="0"/><rect class="hit" data-x="535.2" x="510.7" y="14" width="49.1" height="258" fill="transparent" tabindex="0"/><rect class="hit" data-x="584.4" x="559.8" y="14" width="49.1" height="258" fill="transparent" tabindex="0"/><rect class="hit" data-x="633.5" x="608.9" y="14" width="49.1" height="258" fill="transparent" tabindex="0"/><rect class="hit" data-x="682.6" x="658.1" y="14" width="49.1" height="258" fill="transparent" tabindex="0"/><rect class="hit" data-x="731.8" x="707.2" y="14" width="49.1" height="258" fill="transparent" tabindex="0"/><rect class="hit" data-x="780.9" x="756.3" y="14" width="49.1" height="258" fill="transparent" tabindex="0"/><rect class="hit" data-x="830.0" x="805.4" y="14" width="49.1" height="258" fill="transparent" tabindex="0"/></svg>
+<div class="tip"></div></div>
+<details><summary>Table</summary><div class="scroll"><table><tr><th>Year</th><th class=num>Fights</th>
+<th class=num>Model</th><th class=num>Elo only</th><th class=num>Market</th></tr><tr><td>2010</td><td class=num>250 fights, 206 with odds</td><td class=num>58.8%</td><td class=num>62.8%</td><td class=num>62.6%</td></tr><tr><td>2011</td><td class=num>295 fights, 284 with odds</td><td class=num>53.9%</td><td class=num>52.9%</td><td class=num>69.0%</td></tr><tr><td>2012</td><td class=num>333 fights, 324 with odds</td><td class=num>62.5%</td><td class=num>58.0%</td><td class=num>67.0%</td></tr><tr><td>2013</td><td class=num>376 fights, 356 with odds</td><td class=num>60.6%</td><td class=num>56.4%</td><td class=num>69.7%</td></tr><tr><td>2014</td><td class=num>494 fights, 463 with odds</td><td class=num>57.5%</td><td class=num>57.9%</td><td class=num>68.3%</td></tr><tr><td>2015</td><td class=num>464 fights, 433 with odds</td><td class=num>60.6%</td><td class=num>57.1%</td><td class=num>61.0%</td></tr><tr><td>2016</td><td class=num>483 fights, 450 with odds</td><td class=num>60.7%</td><td class=num>57.6%</td><td class=num>62.7%</td></tr><tr><td>2017</td><td class=num>446 fights, 409 with odds</td><td class=num>62.1%</td><td class=num>55.6%</td><td class=num>67.2%</td></tr><tr><td>2018</td><td class=num>469 fights, 438 with odds</td><td class=num>65.0%</td><td class=num>53.9%</td><td class=num>65.3%</td></tr><tr><td>2019</td><td class=num>506 fights, 460 with odds</td><td class=num>55.9%</td><td class=num>51.0%</td><td class=num>64.1%</td></tr><tr><td>2020</td><td class=num>444 fights, 82 with odds</td><td class=num>62.8%</td><td class=num>57.7%</td><td class=num>62.2%</td></tr><tr><td>2021</td><td class=num>497 fights</td><td class=num>59.0%</td><td class=num>56.5%</td><td class=num>–</td></tr><tr><td>2022</td><td class=num>506 fights</td><td class=num>60.1%</td><td class=num>56.5%</td><td class=num>–</td></tr><tr><td>2023</td><td class=num>504 fights</td><td class=num>59.5%</td><td class=num>55.4%</td><td class=num>–</td></tr><tr><td>2024</td><td class=num>513 fights</td><td class=num>60.4%</td><td class=num>55.6%</td><td class=num>–</td></tr><tr><td>2025</td><td class=num>513 fights</td><td class=num>65.9%</td><td class=num>56.3%</td><td class=num>–</td></tr><tr><td>2026</td><td class=num>527 fights</td><td class=num>63.0%</td><td class=num>55.6%</td><td class=num>–</td></tr></table></div></details></section>
+<section class="section card"><h2>Calibration</h2><picture class="figure"><source media="(prefers-color-scheme: dark)" srcset="figures/calibration-dark.png"><img src="figures/calibration-light.png" alt="Model and market calibration curves" loading="lazy"></picture></section>
+</main>
+<footer><div class="footer-inner">
+Updated 2026-12-11 03:01 UTC &middot; Paper trading only, not betting advice. Every pick is committed to
+<a href="https://github.com/nojanpourjafar/ufc-analyzer">the repository</a> before its fight. Data: ufcstats.com via Greco1899/scrape_ufc_stats;
+historical odds from OpenML (CC BY 4.0); the next card and DraftKings lines via ESPN.
+JSON: <a href="api/next.json">next card</a>. Also by the same author: <a href="https://nojanpourjafar.github.io/nba-analyzer/">NBA win probabilities</a>.
+</div></footer>
+</div>
+<script>
+(() => {
+  const button = document.getElementById("theme-toggle");
+  if (!button) return;
+  const root = document.documentElement;
+  const dark = () => root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  const label = () => { button.textContent = dark() ? "Light mode" : "Dark mode"; };
+  button.addEventListener("click", () => {
+    root.dataset.theme = dark() ? "light" : "dark";
+    try { localStorage.setItem("theme", root.dataset.theme); } catch (e) {}
+    label();
+  });
+  label();
+})();
+</script>
+<script>
+document.querySelectorAll(".chart[data-series]").forEach(chart => {
+  const svg = chart.querySelector("svg"), tip = chart.querySelector(".tip"), cross = svg.querySelector(".cross");
+  const data = JSON.parse(chart.dataset.series);
+  const show = (i, evt) => {
+    const x = +svg.querySelectorAll(".hit")[i].dataset.x;
+    cross.setAttribute("x1", x); cross.setAttribute("x2", x); cross.style.display = "";
+    tip.innerHTML = `<b>${data.labels[i]}</b>` + data.series.filter(s => s.values[i] !== null)
+      .map(s => `<br><span class="key" style="background:${s.color}"></span>${s.name}: ${s.values[i]}`).join("") +
+      `<br><span style="opacity:.7">${data.counts[i]}</span>`;
+    tip.style.display = "block";
+    const box = chart.getBoundingClientRect(), r = evt.target.getBoundingClientRect();
+    tip.style.left = Math.min(r.left - box.left + 12, box.width - tip.offsetWidth - 4) + "px";
+    tip.style.top = "8px";
+  };
+  svg.querySelectorAll(".hit").forEach((h, i) => {
+    h.addEventListener("mouseenter", e => show(i, e));
+    h.addEventListener("focus", e => show(i, e));
+  });
+  svg.addEventListener("mouseleave", () => { tip.style.display = "none"; cross.style.display = "none"; });
+});
+</script>
+</body>
+</html>
