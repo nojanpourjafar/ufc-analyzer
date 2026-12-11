@@ -1,0 +1,172 @@
+"""Pre-fight features for each fighter, built only from fights that already happened.
+
+`FighterHistory` walks fights in date order. `features(a, b, date)` describes a matchup using only
+what has been applied so far; `update(...)` then adds a finished fight. The backtest and live
+predictions both go through these two calls, so they see the same features.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict, deque
+
+import numpy as np
+import pandas as pd
+
+from ufc_analyzer.elo import EloModel
+
+# Each is computed per fighter; the model sees fighter_a minus fighter_b.
+SIDE_FEATURES = [
+    "ufc_fights",
+    "win_rate",
+    "form_last3",
+    "finish_rate",
+    "finished_rate",
+    "days_since_last",
+    "age",
+    "height_in",
+    "reach_in",
+    "sig_landed_pm",
+    "sig_absorbed_pm",
+    "sig_accuracy",
+    "sig_defence",
+    "td_per15",
+    "td_accuracy",
+    "td_defence",
+    "sub_att_per15",
+    "kd_per15",
+    "ctrl_share",
+]
+FEATURES = ["elo_logit"] + [f"{f}_diff" for f in SIDE_FEATURES]
+FINISHES = ("KO", "TKO", "Submission")
+TOTALS = [
+    "minutes",
+    "sig_landed",
+    "sig_attempted",
+    "sig_absorbed",
+    "sig_faced",
+    "td_landed",
+    "td_attempted",
+    "td_allowed",
+    "td_faced",
+    "sub_att",
+    "kd",
+    "ctrl_sec",
+]
+
+
+def _ratio(num: float, den: float, scale: float = 1.0) -> float:
+    return num / den * scale if den > 0 else np.nan
+
+
+class FighterHistory:
+    def __init__(self, fighters: pd.DataFrame, k: float):
+        self.elo = EloModel(k=k)
+        self.profile = fighters.set_index("name")[["height_in", "reach_in", "dob"]].to_dict("index")
+        self.totals: dict[str, dict[str, float]] = defaultdict(lambda: dict.fromkeys(TOTALS, 0.0))
+        self.record: dict[str, dict[str, float]] = defaultdict(
+            lambda: {"fights": 0, "wins": 0.0, "finish_wins": 0, "finished": 0}
+        )
+        self.recent: dict[str, deque] = defaultdict(lambda: deque(maxlen=3))
+        self.last_date: dict[str, pd.Timestamp] = {}
+
+    def side(self, f: str, date: pd.Timestamp) -> dict[str, float]:
+        rec, tot, prof = self.record[f], self.totals[f], self.profile.get(f, {})
+        n, mins = rec["fights"], tot["minutes"]
+        dob = prof.get("dob")
+        return {
+            "ufc_fights": n,
+            "win_rate": (rec["wins"] + 1) / (n + 2),  # shrunk toward 50% for short records
+            "form_last3": np.mean(self.recent[f]) if self.recent[f] else np.nan,
+            "finish_rate": _ratio(rec["finish_wins"], n),
+            "finished_rate": _ratio(rec["finished"], n),
+            "days_since_last": (date - self.last_date[f]).days if f in self.last_date else np.nan,
+            "age": (date - dob).days / 365.25 if isinstance(dob, pd.Timestamp) else np.nan,
+            "height_in": prof.get("height_in", np.nan),
+            "reach_in": prof.get("reach_in", np.nan),
+            "sig_landed_pm": _ratio(tot["sig_landed"], mins),
+            "sig_absorbed_pm": _ratio(tot["sig_absorbed"], mins),
+            "sig_accuracy": _ratio(tot["sig_landed"], tot["sig_attempted"]),
+            "sig_defence": 1 - _ratio(tot["sig_absorbed"], tot["sig_faced"]),
+            "td_per15": _ratio(tot["td_landed"], mins, 15),
+            "td_accuracy": _ratio(tot["td_landed"], tot["td_attempted"]),
+            "td_defence": 1 - _ratio(tot["td_allowed"], tot["td_faced"]),
+            "sub_att_per15": _ratio(tot["sub_att"], mins, 15),
+            "kd_per15": _ratio(tot["kd"], mins, 15),
+            "ctrl_share": _ratio(tot["ctrl_sec"], mins * 60),
+        }
+
+    def features(self, a: str, b: str, date: pd.Timestamp) -> dict[str, float]:
+        sa, sb = self.side(a, date), self.side(b, date)
+        p = self.elo.win_prob(a, b)
+        out = {"elo_logit": float(np.log(p / (1 - p)))}
+        out.update({f"{f}_diff": sa[f] - sb[f] for f in SIDE_FEATURES})
+        return out
+
+    def update(
+        self,
+        a: str,
+        b: str,
+        result: float,
+        date: pd.Timestamp,
+        method: str,
+        minutes: float,
+        stats_a: dict | None,
+        stats_b: dict | None,
+    ) -> None:
+        self.elo.update(a, b, result)
+        finish = isinstance(method, str) and method.startswith(FINISHES)
+        for me, score, mine, theirs in ((a, result, stats_a, stats_b), (b, 1 - result, stats_b, stats_a)):
+            rec = self.record[me]
+            rec["fights"] += 1
+            rec["wins"] += score
+            rec["finish_wins"] += int(finish and score == 1)
+            rec["finished"] += int(finish and score == 0)
+            self.recent[me].append(score)
+            self.last_date[me] = date
+            if mine is None or theirs is None or not minutes > 0:
+                continue  # no stats for this fight: leave the per-minute totals alone
+            tot = self.totals[me]
+            tot["minutes"] += minutes
+            for key, value in (
+                ("sig_landed", mine["sig_landed"]),
+                ("sig_attempted", mine["sig_attempted"]),
+                ("sig_absorbed", theirs["sig_landed"]),
+                ("sig_faced", theirs["sig_attempted"]),
+                ("td_landed", mine["td_landed"]),
+                ("td_attempted", mine["td_attempted"]),
+                ("td_allowed", theirs["td_landed"]),
+                ("td_faced", theirs["td_attempted"]),
+                ("sub_att", mine["sub_att"]),
+                ("kd", mine["kd"]),
+                ("ctrl_sec", mine["ctrl_sec"]),
+            ):
+                tot[key] += 0.0 if pd.isna(value) else value
+
+
+def build_features(
+    fights: pd.DataFrame, fight_stats: pd.DataFrame, fighters: pd.DataFrame, k: float
+) -> tuple[pd.DataFrame, FighterHistory]:
+    """Return one row of pre-fight FEATURES per fight (same order as `fights`) and the final history.
+
+    Fights must be sorted by date. All fights on a date get their features before any of them is
+    applied, so nothing from a card leaks into the same card.
+    """
+    if not fights["date"].is_monotonic_increasing:
+        raise ValueError("fights must be sorted by date")
+    stats = fight_stats.set_index(["event", "bout", "fighter"]).to_dict("index")
+    hist = FighterHistory(fighters, k)
+    rows: list[dict] = []
+    for _, day in fights.groupby("date", sort=True):
+        rows.extend(hist.features(f.fighter_a, f.fighter_b, f.date) for f in day.itertuples())
+        for f in day.itertuples():
+            hist.update(
+                f.fighter_a,
+                f.fighter_b,
+                f.result,
+                f.date,
+                f.method,
+                f.minutes,
+                stats.get((f.event, f.bout, f.fighter_a)),
+                stats.get((f.event, f.bout, f.fighter_b)),
+            )
+    return pd.DataFrame(rows, index=fights.index, columns=FEATURES), hist
