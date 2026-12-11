@@ -1,0 +1,76 @@
+"""The next UFC card and its betting lines, from ESPN's public JSON API."""
+
+from __future__ import annotations
+
+import json
+import urllib.request
+
+import pandas as pd
+
+SCOREBOARD_URL = "https://site.api.espn.com/apis/site/v2/sports/mma/ufc/scoreboard"
+ODDS_URL = (
+    "https://sports.core.api.espn.com/v2/sports/mma/leagues/ufc/events/{event}/competitions/{fight}/odds"
+)
+CARD_COLUMNS = ["event_id", "event", "fight_id", "start", "weight_class", "fighter_1", "fighter_2", "id_1", "id_2",
+                "state", "bout_order"]  # fmt: skip
+
+
+def get_json(url: str, timeout: float = 30) -> dict:
+    req = urllib.request.Request(url, headers={"User-Agent": "ufc-analyzer"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.load(resp)
+
+
+def parse_card(scoreboard: dict) -> pd.DataFrame:
+    """One row per fight on the events in the scoreboard. bout_order counts up to the main event."""
+    rows = []
+    for event in scoreboard.get("events", []):
+        for order, comp in enumerate(event.get("competitions", [])):
+            fighters = sorted(comp.get("competitors", []), key=lambda c: c.get("order", 0))
+            if len(fighters) != 2:
+                continue
+            rows.append(
+                {
+                    "event_id": str(event["id"]),
+                    "event": event.get("name", ""),
+                    "fight_id": str(comp["id"]),
+                    "start": pd.Timestamp(comp.get("date") or event["date"]),
+                    "weight_class": comp.get("type", {}).get("abbreviation", ""),
+                    "fighter_1": fighters[0]["athlete"]["displayName"],
+                    "fighter_2": fighters[1]["athlete"]["displayName"],
+                    "id_1": str(fighters[0]["id"]),
+                    "id_2": str(fighters[1]["id"]),
+                    "state": comp.get("status", {}).get("type", {}).get("state", ""),
+                    "bout_order": order,
+                }
+            )
+    return pd.DataFrame(rows, columns=CARD_COLUMNS)
+
+
+def parse_moneylines(odds: dict) -> dict[str, float]:
+    """{ESPN athlete id: American moneyline} from the first bookmaker listed (DraftKings when present)."""
+    for item in odds.get("items", []):
+        lines = {}
+        for side in ("homeAthleteOdds", "awayAthleteOdds"):
+            o = item.get(side) or {}
+            ref = (o.get("athlete") or {}).get("$ref", "")
+            athlete = ref.rsplit("/athletes/", 1)[-1].split("?")[0] if "/athletes/" in ref else ""
+            if athlete and o.get("moneyLine") is not None:
+                lines[athlete] = float(o["moneyLine"])
+        if len(lines) == 2:
+            return lines
+    return {}
+
+
+def fetch_card() -> pd.DataFrame:
+    """The scoreboard's card plus ml_1 / ml_2 moneylines where ESPN has them (NaN otherwise)."""
+    card = parse_card(get_json(SCOREBOARD_URL))
+    ml1, ml2 = [], []
+    for f in card.itertuples():
+        try:
+            lines = parse_moneylines(get_json(ODDS_URL.format(event=f.event_id, fight=f.fight_id)))
+        except (OSError, ValueError):
+            lines = {}  # odds are optional: the picks don't depend on them
+        ml1.append(lines.get(f.id_1, float("nan")))
+        ml2.append(lines.get(f.id_2, float("nan")))
+    return card.assign(ml_1=ml1, ml_2=ml2)
