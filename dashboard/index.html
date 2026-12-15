@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src blob:">
+<title>Ringside · UFC in-play research</title>
+<style>/*STYLE*/</style>
+</head>
+<body>
+<main>
+<header class="row">
+  <h1><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><path d="M10 2H22L30 10V22L22 30H10L2 22V10Z M7 18H12L15 11L18 21L21 16H25" fill="none" stroke="currentColor" stroke-width="3"/></svg>Ringside</h1>
+  <span>Offline · Paper only</span>
+</header>
+<section class="row controls">
+  <select id="mode" aria-label="Source"><option>Historical replay</option><option>Synthetic demo</option></select>
+  <select id="bout" aria-label="Select fight"></select>
+  <button id="previous">Back</button><button id="play">Play</button><button id="next">Next</button>
+</section>
+<div class="layout">
+  <article>
+    <div class="row"><span id="event"></span><strong id="clock"></strong></div>
+    <div class="row fighters"><h2 id="nameA"></h2><h2 id="nameB"></h2></div>
+    <div class="row scores"><b id="winA"></b><b id="winB"></b></div>
+    <div class="distribution"><div id="share"></div></div>
+    <table aria-label="Probability of winning by method"><tbody id="methods"></tbody></table>
+    <div id="finish"></div>
+    <div class="row"><h3>Win probability</h3><span id="delta"></span></div>
+    <svg id="timeline" viewBox="0 0 500 152" role="img" aria-label="Round by round win probabilities"></svg>
+    <p id="source"></p>
+  </article>
+  <aside>
+    <h3>2026 model check</h3>
+    <p id="cohort"></p><div id="metrics"></div>
+    <svg id="calibration" viewBox="0 0 300 160" role="img" aria-label="Predicted versus observed win frequency"></svg>
+    <p id="caption"></p>
+    <h3>Paper ledger</h3>
+    <p id="market"></p>
+    <div class="row" id="choices"><select id="group" aria-label="Market"></select><select id="lag" aria-label="Delay"></select></div>
+    <div id="ledger"></div>
+  </aside>
+</div>
+<section class="snapshot" aria-label="Independent market snapshot">
+  <div class="row">
+    <h2>Kalshi snapshot</h2>
+    <span id="age"></span>
+  </div>
+  <p>Read-only capture. This quote is independent of the selected replay and stays fixed until you load another file.</p>
+  <div class="layout">
+    <div id="price"></div><div id="receipt"></div>
+  </div>
+  <label>Load snapshot.json <input type="file" id="snapshotFile" accept=".json"></label>
+  <p id="snapshotStatus" role="status"></p>
+</section>
+<section class="video">
+  <h2>Footage review</h2>
+  <p>Use authorized local video. Tracking and annotations stay separate from predictions.</p>
+  <div class="layout">
+    <div>
+      <label>Video <input id="videoFile" type="file" accept="video/*"></label>
+      <div class="stage"><video id="clip" controls playsinline></video><canvas id="overlay"></canvas></div>
+      <div class="row"><span id="time">0.000 s</span><button id="prevFrame">−1 frame</button><button id="nextFrame">+1 frame</button></div>
+    </div>
+    <div>
+      <label>Tracking JSON <input id="tracks" type="file" accept=".json"></label>
+      <p id="trackStatus" role="status">Optional · Load tracks from ufc_vision.py</p>
+      <label>Frames per second <input type="number" required min="1" max="1000" step="any" id="fps" value="30"></label>
+      <label>Position or event <select id="label"></select></label>
+      <label>Subject <select id="subject"><option>Both</option><option>A</option><option>B</option><option>Unknown</option></select></label>
+      <div class="row"><button id="tag">Mark frame</button><button id="undo">Undo</button><button id="save">Export JSON</button></div>
+      <p id="labelStatus" role="status">No annotations</p>
+    </div>
+  </div>
+</section>
+</main>
+<script id="data" type="application/json">/*PAYLOAD*/</script>
+<script>/*SCRIPT*/</script>
+</body>
+</html>
