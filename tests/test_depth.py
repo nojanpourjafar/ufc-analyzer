@@ -47,3 +47,17 @@ def test_cli_clock():
     p = predict({"prior_a": a, "prior_b": a, "total": 3, "seconds": 30})
     assert p["source"] == "clock_and_priors"
     assert 0 < p["finish30"] < p["finish60"] < 1
+
+
+def test_isolated_clip_evaluation():
+    import numpy as np
+    import pytest
+
+    from scripts.ufc_clip import normalized, report
+
+    r = report(["guard", "guard", "clinch"], ["guard", "mount", "clinch"])
+    assert r["macro_recall"] == 0.75
+    assert r["accuracy"] == pytest.approx(2 / 3)
+    np.testing.assert_allclose(normalized(np.array([[3, 4]])), [[0.6, 0.8]])
+    with pytest.raises(ValueError):
+        normalized(np.zeros((2, 3)))
