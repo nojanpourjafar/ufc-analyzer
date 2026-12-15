@@ -2,9 +2,11 @@
 
 from bisect import bisect_right
 from collections import defaultdict
-from decimal import Decimal, ROUND_CEILING
+from decimal import ROUND_CEILING, Decimal
 from math import isfinite
+
 import numpy as np
+
 from .inplay import metrics
 
 DELAYS = (0, 5, 10, 15, 20, 30, 45, 60, 90)
