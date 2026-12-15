@@ -46,11 +46,12 @@
     <h2>Kalshi snapshot</h2>
     <span id="age"></span>
   </div>
-  <p>Read-only capture. This quote is independent of the selected replay and stays fixed until you load another file.</p>
+  <p>Read-only capture. This quote is independent of the selected replay and stays fixed unless file monitoring is enabled.</p>
   <div class="layout">
     <div id="price"></div><div id="receipt"></div>
   </div>
   <label>Load snapshot.json <input type="file" id="snapshotFile" accept=".json"></label>
+  <button id="watch" hidden>Monitor local snapshot file</button>
   <p id="snapshotStatus" role="status"></p>
 </section>
 <section class="video">

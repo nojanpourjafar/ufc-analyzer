@@ -16,7 +16,9 @@ def build(root=ROOT):
     def read(path, default):
         return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else default
 
-    rows = read(data / "rounds.json", [])
+    rows = read(data / "rounds.json", None)
+    if rows is None:
+        rows = read(assets / "forecasts.json", [])
     # Results are excluded. Reveal only the available forecast at each playback step.
     fields = ("date", "event", "a", "b", "n", "total", "prob", "finish_mass")
     snapshot = read(data / "snapshot.json", {}) or {}

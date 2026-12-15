@@ -316,3 +316,41 @@ $("snapshotFile").onchange=async e=>{
   }
 };
 showSnapshot(snapshot);
+
+// File System Access is optional. The user chooses a single local JSON file.
+if(typeof globalThis.showOpenFilePicker === "function"){
+  const button=$("watch");
+  button.hidden=false;
+  let monitor, busy=false;
+  function stop(){
+    clearInterval(monitor);
+    monitor=null;
+    button.textContent="Monitor local snapshot file";
+    $("snapshotFile").disabled=false;
+  }
+  button.onclick=async()=>{
+    if(monitor){stop();return;}
+    try{
+      const [handle]=await globalThis.showOpenFilePicker({types:[{description:"Quote",accept:{"application/json":[".json"]}}]});
+      async function update(){
+        if(busy)return;
+        busy=true;
+        try{
+          const file=await handle.getFile();
+          const data=JSON.parse(await file.text());
+          if(monitor)showSnapshot(data);
+        }catch{
+          stop();
+          showSnapshot(null);
+          put("snapshotStatus","File monitoring paused. Select the latest snapshot again.");
+        }finally{busy=false;}
+      }
+      button.textContent="Stop monitoring";
+      $("snapshotFile").disabled=true;
+      monitor=setInterval(update,2000);
+      await update();
+    }catch(error){
+      if(error.name!=="AbortError")put("snapshotStatus","File monitoring unavailable. Load a snapshot manually.");
+    }
+  };
+}

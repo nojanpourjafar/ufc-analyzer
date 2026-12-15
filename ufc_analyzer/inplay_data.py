@@ -13,7 +13,8 @@ from .data import EVENTS_URL, RESULTS_URL, STATS_URL
 from .inplay import ROOT
 from .market import name_key
 
-API = "https://api.elections.kalshi.com/trade-api/v2"
+REVISION = "32a944381ee622963a979cc40fa6a9c12d401f4e"
+API = "https://external-api.kalshi.com/trade-api/v2"
 SERIES = ("KXUFCFIGHT", "KXUFCMOV", "KXUFCMOF", "KXUFCVICROUND", "KXUFCDISTANCE", "KXUFCROUNDS")
 SCHEDULE = "https://site.api.espn.com/apis/site/v2/sports/mma/ufc/scoreboard"
 ESPN = "https://sports.core.api.espn.com/v2/sports/mma/leagues/ufc/events/"
@@ -71,6 +72,7 @@ def get(c, url, refresh=False, **params):
 def fetch():
     c = db()
     for url in (RESULTS_URL, EVENTS_URL, STATS_URL):
+        url = url.replace("/main/", f"/{REVISION}/")
         file = ROOT / url.rsplit("/", 1)[1]
         raw = get(c, url, True)
         if not raw.startswith(b"EVENT,"):
