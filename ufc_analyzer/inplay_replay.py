@@ -34,7 +34,7 @@ class Book:
 
     def at(self, now, ttl):
         i = bisect_right(self.times, now)
-        if not i or now - self.times[i - 1] > ttl:
+        if not isfinite(now) or not i or now - self.times[i - 1] > ttl:
             return None
         q = self.quotes[self.times[i - 1]]
         if not q or q.get("status") != "active":
@@ -71,7 +71,7 @@ def summary(trades, eligible_days=()):
 
 
 def run(signals, books, delay, order=0, ttl=5):
-    if not 0 <= order <= delay or ttl < 0:
+    if not all(isfinite(t) for t in (delay, order, ttl)) or not 0 <= order <= delay or ttl < 0:
         raise ValueError("invalid clock settings")
     indices = {k: Book(v) for k, v in books.items()}
     entered = set()
@@ -79,7 +79,8 @@ def run(signals, books, delay, order=0, ttl=5):
     trades = []
     days = set()
     refused = 0
-    for s in sorted(signals, key=lambda item: (item["ts"], item["ticker"])):
+    valid = (s for s in signals if isfinite(s["ts"]) and isfinite(s["stop"]))
+    for s in sorted(valid, key=lambda item: (item["ts"], item["ticker"])):
         fight, ticker = s["fight"], s["ticker"]
         book = indices.get(ticker)
         if not book or not 0 <= s["p"] <= 1 or s["y"] not in (0, 1):
