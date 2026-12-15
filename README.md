@@ -148,3 +148,9 @@ Downloaded data goes into `data/` and is not committed.
 - Live picks are graded from ufcstats.com, which updates the day after a card. A pick whose fight is cancelled or whose names the two sources spell differently is marked "no result".
 - Debuts are guesses: a fighter's first UFC fight has no UFC history, and fights outside the UFC are not in the data.
 - The source updates daily, so numbers drift slightly between runs.
+
+## In-play research
+
+Open the separate offline dashboard with `python3 scripts/ufc_dashboard.py --open`.
+See [Ringside research and reproducibility](INPLAY.md) for the round models, receipt-time replay,
+authorized video review, benchmark results and evidence still needed to evaluate a trading edge.
