@@ -1,0 +1,49 @@
+import json
+
+from scripts.ufc_inplay import predict
+from ufc_analyzer import inplay_data as feed
+from ufc_analyzer.inplay_replay import Book
+
+
+def test_depth_timestamps(tmp_path, monkeypatch):
+    monkeypatch.setattr(feed, "ROOT", tmp_path)
+    c = feed.db()
+    ticker = "KXUFCFIGHT-TEST"
+    market = feed.API + "/markets/" + ticker
+    book = market + "/orderbook"
+
+    def state(status):
+        return json.dumps({"market": {"ticker": ticker, "status": status}})
+
+    snapshot = json.dumps(
+        {
+            "orderbook_fp": {
+                "yes_dollars": [["0.38", "5"], ["0.4", "2"]],
+                "no_dollars": [["0.54", "3"], ["0.3", "7"]],
+            }
+        }
+    )
+    with c:
+        c.executemany(
+            "insert into snapshots values(?,?,?)",
+            [
+                (0, book, snapshot),
+                (1, market, state("active")),
+                (2, book, snapshot),
+                (3, market, state("inactive")),
+                (4, market, state("active")),
+                (12, book, snapshot),
+            ],
+        )
+    index = Book(feed.depth_history(c, ticker))
+    assert index.at(1, 5) is None
+    assert index.at(2, 5) == {"ts": 2, "bid": 0.4, "ask": 0.46, "size": 3, "status": "active"}
+    assert index.at(3, 5) is None
+    assert index.at(12, 5) is None
+
+
+def test_cli_clock():
+    a = [1500, 0.5, 0.16, 0.16, 0.16, 0.16]
+    p = predict({"prior_a": a, "prior_b": a, "total": 3, "seconds": 30})
+    assert p["source"] == "clock_and_priors"
+    assert 0 < p["finish30"] < p["finish60"] < 1

@@ -237,5 +237,41 @@ def snapshot(ticker, ids=None):
                 for k in ("ticker", "status", "yes_bid_dollars", "yes_ask_dollars", "updated_time")
             }
             view.update(received=time.time(), request_ms=round((time.monotonic() - start) * 1000))
-            (ROOT / "snapshot.json").write_text(json.dumps(view))
+            tmp = ROOT / "snapshot.tmp"
+            tmp.write_text(json.dumps(view))
+            tmp.replace(ROOT / "snapshot.json")
         print("recorded", resource)
+
+
+def depth_history(c, ticker, max_gap=5):
+    """Pair book receipts with preceding market states. No interpolation or lookahead."""
+    url = API + "/markets/" + quote(ticker, safe="")
+    snapshots = c.execute(
+        "select received,url,payload from snapshots where url in (?,?) order by received,rowid",
+        (url, url + "/orderbook"),
+    )
+    status = "unknown"
+    state_ts = None
+    rows = []
+    for ts, source, body in snapshots:
+        raw = json.loads(body)
+        invalid = {"ts": ts, "status": "unavailable"}
+        if source == url:
+            state_ts = ts
+            market = raw["market"]
+            status = market["status"] if market["ticker"] == ticker else "unknown"
+            if status != "active":
+                rows.append(invalid)
+            continue
+        book = raw.get("orderbook_fp") or {}
+        yes = book.get("yes_dollars") or []
+        no = book.get("no_dollars") or []
+        if not yes or not no or status != "active" or state_ts is None or ts - state_ts > max_gap:
+            rows.append(invalid)
+            continue
+        bid = (
+            max(float(p) for p, size in yes if float(size) > 0) if any(float(s) > 0 for _, s in yes) else None
+        )
+        no_price, qty = max(((float(p), float(q)) for p, q in no), default=(0, 0))
+        rows.append({"ts": ts, "status": status, "size": qty, "bid": bid, "ask": round(1 - no_price, 6)})
+    return rows

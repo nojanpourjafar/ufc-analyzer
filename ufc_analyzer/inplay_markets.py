@@ -7,7 +7,7 @@ from collections import defaultdict
 from datetime import date, datetime, timezone
 
 from .inplay import ROOT
-from .inplay_data import SERIES, collect, db, match, stamp, timeline
+from .inplay_data import SERIES, collect, db, depth_history, match, stamp, timeline
 from .inplay_replay import DELAYS, run, summary
 from .market import name_key
 
@@ -122,7 +122,7 @@ def read_books(c, ticker):
     return [{"ts": ts, "bid": b, "ask": a, "size": vol, "status": "active"} for ts, b, a, vol in rows]
 
 
-def replay(download=False, prints=False, order=0, strict=False):
+def replay(download=False, prints=False, order=0, strict=False, depth=False):
     c = db()
     groups = defaultdict(list)
     by_fight = defaultdict(list)
@@ -143,8 +143,8 @@ def replay(download=False, prints=False, order=0, strict=False):
             series, m, key, starts, end = binding(c, r)
             if download:
                 collect(c, ticker, starts[1], end, prints)
-            books[ticker] = read_books(c, ticker)
-            audit.append({"ticker": ticker, "fight": key, "bars": len(books[ticker]), "predictions": 0})
+            books[ticker] = depth_history(c, ticker) if depth else read_books(c, ticker)
+            audit.append({"ticker": ticker, "fight": key, "quotes": len(books[ticker]), "predictions": 0})
             if m.get("result") not in ("yes", "no"):
                 audit[-1]["excluded"] = "unsettled or void"
                 continue
@@ -178,13 +178,19 @@ def replay(download=False, prints=False, order=0, strict=False):
                 audit[-1]["predictions"] += 1
     (ROOT / "coverage.json").write_text(json.dumps(audit, indent=2))
     if not groups or not any(books.values()):
-        raise ValueError("missing signals or candle data, inspect coverage.json")
+        raise ValueError("missing signals or quote data, inspect coverage.json")
     result = {
-        "warning": "Minute-close scenarios only. Volume proxies depth. No intraminute suspension or execution evidence. "
+        "warning": (
+            "Recorded top-of-book scenarios. Fills remain hypothetical. "
+            if depth
+            else "Minute-close scenarios only. Volume proxies depth. No intraminute suspension or execution evidence. "
+        )
         + ("Receipt times required." if strict else "Next round start and event clocks proxy publication."),
         "no_trade": summary([]),
     }
     for group, signals in groups.items():
-        result[group] = {d: run(signals, books, d, order=min(order, d), ttl=59) for d in DELAYS}
+        result[group] = {
+            d: run(signals, books, d, order=min(order, d), ttl=5 if depth else 59) for d in DELAYS
+        }
     (ROOT / "scenarios.json").write_text(json.dumps(result, allow_nan=False, indent=2))
     return result
