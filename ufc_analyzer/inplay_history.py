@@ -1,0 +1,108 @@
+"""Time-ordered historical feature store with event-day barriers."""
+
+from collections import defaultdict
+from hashlib import sha256
+import pandas as pd
+import numpy as np
+from .data import to_fights, to_fight_stats
+from .elo import EloModel
+from .inplay import ROOT, features
+
+FILES = ["ufc_fight_results.csv", "ufc_event_details.csv", "ufc_fight_stats.csv"]
+
+
+def hashes():
+    return {f: sha256((ROOT / f).read_bytes()).hexdigest() for f in FILES}
+
+
+def method(label):
+    if label == "Submission":
+        return 0
+    if label.startswith(("KO/TKO", "TKO")):
+        return 1
+    if label.startswith("Decision"):
+        return 2
+    return -1
+
+
+def history():
+    raw, events = (pd.read_csv(ROOT / file) for file in FILES[:2])
+    fights, missing = to_fights(raw, events)
+    if missing:
+        print("Unmatched events", missing)
+    schedule = {"3 Rnd (5-5-5)": 3, "5 Rnd (5-5-5-5-5)": 5}
+    durations = {
+        (e.strip(), b.strip()): schedule.get(str(t).strip())
+        for e, b, t in zip(raw.EVENT, raw.BOUT, raw["TIME FORMAT"])
+    }
+    counts = defaultdict(lambda: np.zeros(6))
+    ratings = EloModel()
+
+    def prior(name):
+        row = counts[name]
+        return np.r_[ratings.rating(name), (row[1] + 2) / (row[0] + 4), (row[2:] + 1) / (row[0] + 6)]
+
+    for date, day in fights.groupby("date", sort=True):
+        if date.year >= 2027:
+            break
+        changes = []
+        for fight in day.itertuples():
+            a, b, y = fight.fighter_a, fight.fighter_b, fight.result
+            m = method(fight.method)
+            total = durations.get((fight.event, fight.bout))
+            changes.append((a, b, y, m))
+            if m >= 0 and total and y in (0, 1) and 1 <= fight.round <= total:
+                yield fight, total, m, prior(a), prior(b)
+        for a, b, y, m in changes:
+            ratings.update(a, b, y)
+            for fighter, won in ((a, y), (b, 1 - y)):
+                counts[fighter] += np.array(
+                    [1, won, won * (m == 0), (1 - won) * (m == 0), won * (m == 1), (1 - won) * (m == 1)]
+                )
+
+
+def round_index():
+    table = pd.read_csv(ROOT / FILES[2])
+    keys = ["EVENT", "BOUT", "FIGHTER"]
+    for k in keys:
+        table[k] = table[k].str.strip()
+    out = {}
+    for n, rows in table.groupby(table.ROUND.str.extract(r"Round\s+(\d+)", expand=False)):
+        rows = rows.dropna(subset=keys).drop_duplicates(keys, keep=False)
+        for event, bout, name, *v in to_fight_stats(rows).itertuples(index=False, name=None):
+            if np.isfinite(v).all():
+                out[event, bout, name, int(n)] = np.asarray(v)
+    return out
+
+
+def dataset():
+    index = round_index()
+    samples = []
+    for f, total, m, a, b in history():
+        rounds = []
+        for n in range(1, f.round):
+            try:
+                row = index[f.event, f.bout, f.fighter_a, n] - index[f.event, f.bout, f.fighter_b, n]
+            except KeyError:
+                break
+            rounds.append(row)
+            x, c = features(a, b, rounds, total)
+            samples.append(
+                dict(
+                    date=str(f.date.date()),
+                    event=f.event,
+                    a=f.fighter_a,
+                    b=f.fighter_b,
+                    n=n,
+                    total=total,
+                    x=x,
+                    c=c,
+                    y=f.result,
+                    m=m,
+                    finish=f.round,
+                )
+            )
+    df = pd.DataFrame(samples)
+    if df.duplicated(["date", "a", "b", "n"]).any():
+        raise ValueError("ambiguous bout identity")
+    return df
