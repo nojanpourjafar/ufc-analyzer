@@ -2,10 +2,12 @@
 
 import json
 from pathlib import Path
+
 import numpy as np
-from .inplay import ROOT, WEIGHTS, METHODS, beta, metrics, train, score
-from .inplay_history import dataset, hashes
+
+from .inplay import METHODS, ROOT, WEIGHTS, beta, metrics, score, train
 from .inplay_calibration import compare
+from .inplay_history import dataset, hashes
 from .model import _sigmoid
 
 
@@ -58,7 +60,7 @@ def experiment():
     past = d[d.date < "2026"]
     w = train(past, chosen)
     w.update(cutoff="2026", l2=chosen, timing=fit_timing(past))
-    report["training"] = dict(fights=int((past.n == 1).sum()), rows=len(past), l2=chosen)
+    report["training"] = {"fights": int((past.n == 1).sum()), "rows": len(past), "l2": chosen}
     out = d[d.date.str.startswith("2026")].copy()
     out["prob"] = [score(w, r.x, r.c) for r in out.itertuples()]
     if w["timing"]:

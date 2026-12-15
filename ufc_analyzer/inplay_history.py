@@ -2,9 +2,11 @@
 
 from collections import defaultdict
 from hashlib import sha256
-import pandas as pd
+
 import numpy as np
-from .data import to_fights, to_fight_stats
+import pandas as pd
+
+from .data import to_fight_stats, to_fights
 from .elo import EloModel
 from .inplay import ROOT, features
 
@@ -88,19 +90,19 @@ def dataset():
             rounds.append(row)
             x, c = features(a, b, rounds, total)
             samples.append(
-                dict(
-                    date=str(f.date.date()),
-                    event=f.event,
-                    a=f.fighter_a,
-                    b=f.fighter_b,
-                    n=n,
-                    total=total,
-                    x=x,
-                    c=c,
-                    y=f.result,
-                    m=m,
-                    finish=f.round,
-                )
+                {
+                    "date": str(f.date.date()),
+                    "event": f.event,
+                    "a": f.fighter_a,
+                    "b": f.fighter_b,
+                    "n": n,
+                    "total": total,
+                    "x": x,
+                    "c": c,
+                    "y": f.result,
+                    "m": m,
+                    "finish": f.round,
+                }
             )
     df = pd.DataFrame(samples)
     if df.duplicated(["date", "a", "b", "n"]).any():

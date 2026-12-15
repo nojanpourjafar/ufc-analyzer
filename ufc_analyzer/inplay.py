@@ -1,9 +1,11 @@
 """Pure forecasting functions. The score API never accepts a fight result or duration."""
 
 from pathlib import Path
+
 import numpy as np
-from .model import fit, _sigmoid
+
 from .evaluate import accuracy, brier, log_loss
+from .model import _sigmoid, fit
 
 ROOT = Path("data")
 WEIGHTS = Path(__file__).with_name("inplay_weights.json")
@@ -13,7 +15,7 @@ ROUND_FIELDS = ("kd", "sig_landed", "sig_attempted", "td_landed", "td_attempted"
 
 def features(a, b, rounds, total):
     """Priors and signed A-minus-B round rows, ending at a confirmed break."""
-    a, b, d = map(lambda v: np.asarray(v, dtype=float), (a, b, rounds))
+    a, b, d = (np.asarray(v, dtype=float) for v in (a, b, rounds))
     n = len(d)
     if total not in (3, 5) or not 0 < n < total or d.shape != (n, 7) or a.shape != (6,) or b.shape != (6,):
         raise ValueError("invalid scheduled fight, prior or round dimensions")
@@ -64,4 +66,10 @@ def metrics(y, p):
     for i in np.unique(bins):
         use = bins == i
         points.append([int(use.sum()), float(p[use].mean()), float(y[use].mean())])
-    return dict(n=len(y), accuracy=accuracy(p, y), brier=brier(p, y), loss=log_loss(p, y), reliability=points)
+    return {
+        "n": len(y),
+        "accuracy": accuracy(p, y),
+        "brier": brier(p, y),
+        "loss": log_loss(p, y),
+        "reliability": points,
+    }

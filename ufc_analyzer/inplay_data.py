@@ -180,7 +180,11 @@ def candle(row):
         if side.get("close_dollars") is not None:
             return float(side["close_dollars"])
         if side.get("close") is not None:
-            return int(side["close"]) / 100
+            raw = side["close"]
+            # Historical fixed-point dollar strings coexist with legacy integer cents.
+            if isinstance(raw, float) and raw <= 1 or isinstance(raw, str) and "." in raw:
+                return float(raw)
+            return int(raw) / 100
 
     return (
         int(row["end_period_ts"]),

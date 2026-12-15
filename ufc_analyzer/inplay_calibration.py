@@ -1,8 +1,9 @@
 """Model comparison on a separate, forward validation card sequence."""
 
 import numpy as np
-from .model import _sigmoid
+
 from .inplay import beta, metrics
+from .model import _sigmoid
 
 
 def pav(p, y):
@@ -39,11 +40,11 @@ def compare(frame):
 
     raw = test @ base
     p = _sigmoid(raw)
-    forecasts = dict(
-        elo=_sigmoid(test[:, 0] * np.log(10) / 400),
-        ridge=p,
-        platt=_sigmoid(slope * raw),
-        isotonic=(isotonic(raw) + 1 - isotonic(-raw)) / 2,
-        ensemble=(p + _sigmoid(test @ beta(x, y, 200))) / 2,
-    )
+    forecasts = {
+        "elo": _sigmoid(test[:, 0] * np.log(10) / 400),
+        "ridge": p,
+        "platt": _sigmoid(slope * raw),
+        "isotonic": (isotonic(raw) + 1 - isotonic(-raw)) / 2,
+        "ensemble": (p + _sigmoid(test @ beta(x, y, 200))) / 2,
+    }
     return {name: metrics(truth, values) for name, values in forecasts.items()}

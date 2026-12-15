@@ -1,0 +1,132 @@
+"""Research-only binary replay. A forecast and its hypothetical fill have different clocks."""
+
+from bisect import bisect_right
+from collections import defaultdict
+from decimal import Decimal, ROUND_CEILING
+from math import isfinite
+import numpy as np
+from .inplay import metrics
+
+DELAYS = (0, 5, 10, 15, 20, 30, 45, 60, 90)
+
+
+def fee(price):
+    price = Decimal(str(price))
+    if not 0 < price < 1:
+        raise ValueError("invalid contract price")
+    return float((price * (1 - price) * Decimal("0.07")).quantize(Decimal("0.01"), rounding=ROUND_CEILING))
+
+
+class Book:
+    """Last observable quote, including invalidations. Conflicting timestamps fail closed."""
+
+    def __init__(self, rows):
+        self.quotes = {}
+        for quote in rows:
+            ts = quote["ts"]
+            if not isfinite(ts):
+                continue
+            if ts in self.quotes and self.quotes[ts] != quote:
+                self.quotes[ts] = None
+            else:
+                self.quotes[ts] = quote
+        self.times = sorted(self.quotes)
+
+    def at(self, now, ttl):
+        i = bisect_right(self.times, now)
+        if not i or now - self.times[i - 1] > ttl:
+            return None
+        q = self.quotes[self.times[i - 1]]
+        if not q or q.get("status") != "active":
+            return None
+        size, bid, ask = (q.get(k) for k in ("size", "bid", "ask"))
+        if any(v is None or not isfinite(v) for v in (size, bid, ask)):
+            return None
+        if size >= 1 and 0 < bid <= ask < 1:
+            return q
+        return None
+
+
+def summary(trades, eligible_days=()):
+    pnl = np.array([r["pnl"] for r in trades], dtype=float)
+    equity = np.r_[0, pnl.cumsum()]
+    stake = sum(r["cost"] for r in trades)
+    days = defaultdict(float, dict.fromkeys(sorted(set(eligible_days)), 0.0))
+    for row in trades:
+        days[row["day"]] += row["pnl"]
+    interval = None
+    if len(days) > 1:
+        blocks = np.random.default_rng(42).choice(list(days.values()), size=(3000, len(days)))
+        interval = np.quantile(blocks.sum(axis=1), [0.025, 0.975]).tolist()
+    losses = -pnl[pnl < 0].sum()
+    return {
+        "count": len(trades),
+        "net": float(pnl.sum()),
+        "roi": float(pnl.sum() / stake) if stake else None,
+        "profit_factor": float(pnl[pnl > 0].sum() / losses) if losses else None,
+        "drawdown": float((np.maximum.accumulate(equity) - equity).max()),
+        "day_pnl": dict(days),
+        "net_ci": interval,
+    }
+
+
+def run(signals, books, delay, order=0, ttl=5):
+    if not 0 <= order <= delay or ttl < 0:
+        raise ValueError("invalid clock settings")
+    indices = {k: Book(v) for k, v in books.items()}
+    entered = set()
+    first = {}
+    trades = []
+    days = set()
+    refused = 0
+    for s in sorted(signals, key=lambda item: (item["ts"], item["ticker"])):
+        fight, ticker = s["fight"], s["ticker"]
+        book = indices.get(ticker)
+        if not book or not 0 <= s["p"] <= 1 or s["y"] not in (0, 1):
+            continue
+        arrival = s["ts"] + delay
+        decision = arrival - order
+        if decision >= s["stop"]:
+            continue
+        quote = book.at(decision, ttl)
+        if quote is None:
+            continue
+        mid = (quote["bid"] + quote["ask"]) / 2
+        # Freeze the scoring sample before applying any entry/settlement rules.
+        first.setdefault((fight, ticker), (s["y"], s["p"], mid))
+        days.add(s["day"])
+        if fight in entered:
+            continue
+        limit = round(quote["ask"] + 0.01, 6)
+        if limit >= 1:
+            continue
+        debit = round(limit + fee(limit), 6)
+        if s["p"] < round(debit + 0.05, 6):
+            continue
+        fill = book.at(arrival, ttl)
+        if arrival >= s["stop"] or not fill or fill.get("rejected") or fill["ask"] > limit:
+            refused += 1
+            continue
+        entered.add(fight)
+        trades.append(
+            {
+                "fight": fight,
+                "day": s["day"],
+                "ticker": ticker,
+                "ts": arrival,
+                "cost": debit,
+                "pnl": round(s["y"] - debit, 6),
+                "p": s["p"],
+                "mid": mid,
+                "fee": fee(limit),
+                "quote_ts": quote["ts"],
+            }
+        )
+    result = summary(trades, days)
+    result.update(
+        trades=trades, eligible=len({f for f, _ in first}), signals=len(signals), rejections=refused
+    )
+    if first:
+        y, p, m = np.array(list(first.values())).T
+        result.update(model=metrics(y, p), market=metrics(y, m), informed=metrics(y, (p + m) / 2))
+    return result
