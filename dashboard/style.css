@@ -57,3 +57,20 @@ td:last-child i{margin-left:auto}
 .snapshot .stat{overflow-wrap:anywhere}
 .snapshot #age{color:var(--accent)}
 @media(max-width:850px){.snapshot{padding:16px}}
+
+.motion{margin-top:16px;padding:24px;background:var(--panel);border-radius:var(--radius)}
+.motion .layout{align-items:start;margin-top:12px}
+.motion .stage{margin-top:0}
+.motion .layout>div{min-width:0}
+.motion .stat strong:first-child{font-size:var(--sub)}
+.motion .stat:first-of-type strong,#speedA,.motion .stat:has(#speedA) strong{color:var(--accent)}
+.motionControls{padding:12px 0;border-top:1px solid var(--line)}
+.motionControls label{min-width:0;flex:1 1 320px}
+.motionControls input{flex:1}
+#regions{cursor:crosshair;touch-action:none;pointer-events:auto}
+#motionPlot{width:100%;display:block;margin:16px 0}
+#scrub{flex:1;min-width:56px;accent-color:var(--accent);padding:0}
+#runMotion,#camera{border-color:var(--accent)}
+#sourceName{overflow-wrap:anywhere}
+#guide{color:var(--ink)}
+@media(max-width:850px){.motion{padding:16px}.motion button{font-size:var(--small)}}

@@ -105,6 +105,15 @@ python scripts/ufc_dashboard.py --open
 
 Replace both x y width height regions with the actual first-frame boxes. Use camera:0 with --max-frames for a bounded authorized camera capture. The OpenCV tracker uses local optical flow. Reinitialize on a new clip after camera cuts or identity loss. Camera motion can contaminate activity. No automatic fatigue estimate is validated. Optional --pose expects a local raw YOLO COCO pose ONNX model with shape [1,56,N] and 640-square input. Optional --model expects a 224-square RGB classifier returning 14 probabilities in [LABELS order](scripts/ufc_vision.py). Smoothed predictions below threshold default to unknown. Only synthetic tracking and camera cuts were verified.
 
+To review a clip beside each fighter's pre-fight history and the clock model, export the context and then a new annotated AVI. The boxes are the same two first-frame regions and `--seconds` is the active fight time at the first frame.
+
+```sh
+python scripts/ufc_context.py --date 2026-01-24 --a 'Justin Gaethje' --b 'Paddy Pimblett'
+python scripts/ufc_monitor.py data/clip.mp4 --boxes 20 40 100 200 400 50 100 200 --context data/context.json --seconds 60 --output data/review.avi
+```
+
+Leave out --output for an interactive window. Only the AVI export has been run, on a synthetic clip. The dashboard has a similar motion panel for a camera or local video. Motion is measured in the two regions and never changes a probability.
+
 Select a constant-rate local clip and the matching data/tracks.json, step frames and export reviewed annotations. The separate command `python -m scripts.ufc_clip data/clip-model data/clip.mp4 data/annotations.json` needs the clip extra and licensed local [Xenova CLIP files](https://huggingface.co/Xenova/clip-vit-base-patch32/tree/main/onnx), including tokenizer.json and onnx/{text,vision}_model_quantized.onnx. It scores one reviewed label per frame and reports class support and recall. Neither CLIP inference nor a UFC classifier was validated. The [BJJ dataset](https://huggingface.co/datasets/carlosj934/BJJ_Positions_Submissions) lists one sample. It was excluded. No third-party grappling weights were imported. Additional models need licensing review and held-out fights, not random adjacent frames. MediaPipe and ByteTrack remain alternative pose and association approaches. Temporal convolutions, VideoMAE and other video transformers require adequate labeled clips. No vision output influences the forecast.
 
 ```sh

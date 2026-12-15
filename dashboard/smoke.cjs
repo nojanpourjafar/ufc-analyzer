@@ -61,3 +61,85 @@ assert.equal(quote.receipt.children[2].children[1],"120 ms");
 assert.match(quote.age.text,/Captured/);
 assert.equal(quote.ledger.children[2].children[1],"$-0.24");
 console.log("Snapshot and scenario controls passed");
+
+// Exercise integer block tracking under a known common camera translation.
+const tracker={};
+vm.runInNewContext(script.slice(script.indexOf("function overlapRatio("),script.indexOf("function mountMotion(")),tracker);
+const W=240,H=140;
+let seed=10;
+function texture(w,h){
+  return Uint8Array.from({length:w*h},()=>{seed=(seed*1664525+1013904223)>>>0;return seed>>>24;});
+}
+const bg=texture(W,H);
+const boxes=[{x:32,y:35,w:34,h:50},{x:146,y:42,w:32,h:40}];
+const images=boxes.map(b=>texture(b.w,b.h));
+function frame(dx,dy,moveA,moveB,hide=false){
+  const a=new Uint8Array(W*H);
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++)a[y*W+x]=bg[((y-dy+H)%H)*W+(x-dx+W)%W];
+  boxes.forEach((b,i)=>{
+    if(hide&&i===1)return;
+    for(let y=0;y<b.h;y++)for(let x=0;x<b.w;x++){
+      a[(b.y+y+dy)*W+b.x+x+dx+(i?moveB:moveA)]=images[i][y*b.w+x];
+    }
+  });
+  return a;
+}
+const first=frame(0,0,0,0);
+const measure=(next,dt=.1)=>tracker.motionStep(first,next,W,H,boxes,dt);
+const panOnly=measure(frame(4,-2,0,0));
+assert.equal(panOnly.bg.dx,4);assert.equal(panOnly.bg.dy,-2);
+assert.equal(panOnly.boxes[0].speed,0);assert.equal(panOnly.boxes[1].speed,0);
+const relative=measure(frame(-3,2,5,-2));
+assert.equal(relative.boxes[0].speed,1);
+assert.equal(relative.boxes[1].speed,.5);
+assert.equal(relative.boxes[0].x,34);assert.equal(relative.boxes[1].x,141);
+assert.equal(measure(frame(0,0,0,0,true)),null);
+assert.equal(measure(texture(W,H)),null);
+assert.equal(measure(first,.5),null);
+assert.equal(measure(new Uint8Array(W*H)),null);
+console.log("Pan compensation, relative movements, occlusion, cuts and time-gap checks passed");
+
+// Mock only the camera & rendering boundaries. Never access a real camera here.
+async function cameraLifecycle(){
+  const el=Object.fromEntries(ids.map(id=>[id,new Node()]));
+  el.data.textContent=JSON.stringify({rows:[],report:{},scenarios:{}});
+  el.mode.options=[{},{}];
+  const events={};
+  const frameData=new Uint8Array(W*H*4);
+  first.forEach((v,i)=>frameData.fill(v,i*4,i*4+3));
+  const fakeCanvas={clearRect(){},strokeRect(){},fillText(){},drawImage(){},getImageData(){return {data:frameData};}};
+  const document={
+    getElementById:id=>el[id],createElement:()=>Object.assign(new Node(),{getContext:()=>fakeCanvas}),
+    createElementNS:()=>new Node(),addEventListener:(type,fn)=>{events[type]=fn;}
+  };
+  const window={addEventListener:document.addEventListener};
+  let stops=0;
+  const track={stop(){stops++;}};
+  const media={getTracks:()=>[track],getVideoTracks:()=>[track]};
+  const navigator={mediaDevices:{getUserMedia:async()=>media}};
+  Object.assign(el.regions,{getContext:()=>fakeCanvas,setPointerCapture(){},
+    getBoundingClientRect:()=>({left:0,top:0,width:W,height:H})});
+  Object.assign(el.feed,{videoWidth:W,videoHeight:H,currentTime:0,readyState:2,
+    removeAttribute(){},load(){},play(){this.onloadeddata();this.onplaying();}});
+  vm.runInNewContext(script,{document,window,navigator,Option:class{},clearInterval,setInterval:()=>1,
+    requestAnimationFrame:()=>1,cancelAnimationFrame(){},getComputedStyle:()=>({getPropertyValue:()=>"#111"})});
+  const pending=el.camera.onclick();
+  el.closeMotion.onclick();
+  await pending;
+  assert.equal(stops,1);
+  await el.camera.onclick();
+  assert.equal(el.feed.srcObject,media);
+  boxes.forEach(({x,y,w,h})=>{
+    el.regions.onpointerdown({isPrimary:true,clientX:x,clientY:y});
+    el.regions.onpointerup({isPrimary:true,clientX:x+w,clientY:y+h});
+  });
+  assert.match(el.guide.text,/Monitoring/);
+  el.clearMotion.onclick();
+  assert.equal(el.speedA.text,"Awaiting selection");
+  document.hidden=true;
+  events.visibilitychange();
+  assert.equal(stops,2);
+  assert.equal(el.feed.srcObject,null);
+  console.log("Simulated camera cancellation, region selection, reset and shutdown passed");
+}
+cameraLifecycle().catch(error=>{console.error(error);process.exitCode=1;});

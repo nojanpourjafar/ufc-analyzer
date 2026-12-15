@@ -54,6 +54,38 @@
   <button id="watch" hidden>Monitor local snapshot file</button>
   <p id="snapshotStatus" role="status"></p>
 </section>
+<section class="motion">
+  <div class="row"><h2>Motion monitor</h2><span id="sourceName">No source selected</span></div>
+  <p>Use authorized footage. Regions follow image texture. These measurements stay local and never change fight forecasts.</p>
+  <div class="row motionControls">
+    <label>Local video <input id="motionFile" type="file" accept="video/*"></label>
+    <button id="camera">Use camera</button>
+    <button id="closeMotion" disabled>Close source</button>
+  </div>
+  <div class="layout">
+    <div>
+      <div class="stage">
+        <video id="feed" playsinline muted></video>
+        <canvas id="regions" aria-label="Draw two boxes on the video. Select A first and B second."></canvas>
+      </div>
+      <div class="row">
+        <button id="runMotion" disabled>Play</button>
+        <input id="scrub" aria-label="Video position" type="range" disabled value="0" min="0" max="1" step="0.01">
+        <button id="clearMotion" disabled>Reset regions</button>
+      </div>
+      <p id="guide" role="status">Load a clip or start your camera to select two regions.</p>
+    </div>
+    <div>
+      <div class="row"><h3>Relative motion</h3><span>Last 15 seconds</span></div>
+      <p>Estimated speed in region heights per second after subtracting background translation.</p>
+      <div class="row stat"><strong>A</strong><span id="speedA">Awaiting selection</span></div>
+      <div class="row stat"><strong>B</strong><span id="speedB">Awaiting selection</span></div>
+      <svg id="motionPlot" viewBox="0 0 320 145" role="img" aria-label="Motion of each region relative to the background over time"></svg>
+      <span id="pan">Background estimate unavailable</span>
+      <p>Match quality measures visual similarity. Camera cuts, zoom and overlap can break tracking. Reset if a box drifts.</p>
+    </div>
+  </div>
+</section>
 <section class="video">
   <h2>Footage review</h2>
   <p>Use authorized local video. Tracking and annotations stay separate from predictions.</p>
