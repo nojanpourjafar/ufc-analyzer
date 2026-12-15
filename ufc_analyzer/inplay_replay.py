@@ -78,6 +78,7 @@ def run(signals, books, delay, order=0, ttl=5):
     indices = {k: Book(v) for k, v in books.items()}
     entered = set()
     first = {}
+    sample_day = {}
     trades = []
     days = set()
     refused = 0
@@ -97,6 +98,7 @@ def run(signals, books, delay, order=0, ttl=5):
         mid = (quote["bid"] + quote["ask"]) / 2
         # Freeze the scoring sample before applying any entry/settlement rules.
         first.setdefault((fight, ticker), (s["y"], s["p"], mid))
+        sample_day.setdefault((fight, ticker), s["day"])
         days.add(s["day"])
         if fight in entered:
             continue
@@ -132,4 +134,25 @@ def run(signals, books, delay, order=0, ttl=5):
     if first:
         y, p, m = np.array(list(first.values())).T
         result.update(model=metrics(y, p), market=metrics(y, m), informed=metrics(y, (p + m) / 2))
+        result["relative"] = paired_error(y, p, m, list(sample_day.values()))
     return result
+
+
+def paired_error(y, p, market, days):
+    """Paired model minus market errors. Keep every event day intact."""
+    _, idx = np.unique(days, return_inverse=True)
+    counts = np.bincount(idx)
+
+    def log(q):
+        q = np.clip(q, 1e-12, 1 - 1e-12)
+        return -np.where(y, np.log(q), np.log1p(-q))
+
+    out = {"days": len(counts)}
+    for name, diff in [("brier", (p - y) ** 2 - (market - y) ** 2), ("loss", log(p) - log(market))]:
+        totals = np.bincount(idx, weights=diff)
+        out[name] = float(diff.mean())
+        if len(counts) > 1:
+            draws = np.random.default_rng(42).integers(len(counts), size=(3000, len(counts)))
+            boot = totals[draws].sum(axis=1) / counts[draws].sum(axis=1)
+            out[name + "_ci"] = np.quantile(boot, [0.025, 0.975]).tolist()
+    return out

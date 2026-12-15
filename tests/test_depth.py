@@ -61,3 +61,15 @@ def test_isolated_clip_evaluation():
     np.testing.assert_allclose(normalized(np.array([[3, 4]])), [[0.6, 0.8]])
     with pytest.raises(ValueError):
         normalized(np.zeros((2, 3)))
+
+
+def test_paired_event_bootstrap():
+    import numpy as np
+
+    from ufc_analyzer.inplay_replay import paired_error
+
+    y = np.array([1, 1, 0])
+    p = np.array([0.9, 0.7, 0.1])
+    result = paired_error(y, p, p, ["one", "one", "two"])
+    assert result["days"] == 2 and result["brier_ci"] == [0.0, 0.0]
+    assert result["loss_ci"] == [0.0, 0.0]
