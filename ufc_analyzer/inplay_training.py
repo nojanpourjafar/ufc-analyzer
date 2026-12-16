@@ -46,16 +46,31 @@ def experiment():
     d = dataset()
     report = {"sources": hashes(), "calibration_2025": compare(d)}
     losses = {}
-    for year in ("2024", "2025"):
+    report["walk_forward"] = {}
+    for year in map(str, range(2010, 2026)):
         past = d[d.date < year]
         validation = d[d.date.str.startswith(year)]
+        if past.empty or validation.empty:
+            continue
         weights = {}
         for k in (1, 5, 50, 200):
             coef = beta(np.stack(past.x), past.y, k)
             result = metrics(validation.y, _sigmoid(np.stack(validation.x) @ coef))
-            losses[k] = losses.get(k, 0) + result["loss"]
+            if year in ("2024", "2025"):
+                losses[k] = losses.get(k, 0) + result["loss"]
             weights[str(k)] = result
-        report[year] = weights
+        if year in ("2024", "2025"):
+            report[year] = weights
+        report["walk_forward"][year] = {
+            "train_rows": len(past),
+            "test_rows": len(validation),
+            "brier": {k: r["brier"] for k, r in weights.items()},
+        }
+        print(
+            f"{year}  {len(past):>6,} train  {len(validation):>4} test  "
+            f"Brier (L2 1/5/50/200)  " + "  ".join(f"{r['brier']:.4f}" for r in weights.values()),
+            flush=True,
+        )
     chosen = min(losses, key=losses.get)
     past = d[d.date < "2026"]
     w = train(past, chosen)

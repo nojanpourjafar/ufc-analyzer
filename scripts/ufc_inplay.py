@@ -38,6 +38,7 @@ def main():
     for name, help_text in [
         ("fetch", "download raw UFCStats CSV files"),
         ("train", "fit round and timing models"),
+        ("train-all", "fit round, timing, clock and archived ESPN models in sequence"),
         ("clock", "fit active-clock risks"),
         ("pbp", "fit ESPN event risks"),
         ("candidates", "write a conservative shortlist for manual contract review"),
@@ -70,6 +71,16 @@ def main():
     args = p.parse_args()
     if args.action == "score":
         print(json.dumps(predict(json.loads(args.input.read_text())), indent=2))
+    elif args.action == "train-all":
+        for name, fit in [
+            ("Round and method", experiment),
+            ("Clock", risk.risk),
+            ("ESPN", lambda: risk.risk(True)),
+        ]:
+            start = time.monotonic()
+            print(f"Training {name}", flush=True)
+            fit()
+            print(f"{name} completed in {time.monotonic() - start:.2f}s", flush=True)
     elif args.action == "benchmark":
         from ufc_analyzer.inplay_bench import benchmark
 

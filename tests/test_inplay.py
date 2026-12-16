@@ -109,6 +109,9 @@ def test_holdout_outcome_mutation_does_not_change_fitted_weights_or_other_same_d
     raw.loc[(raw.EVENT != "Card 2026") & (raw.METHOD == "KO/TKO"), "ROUND"] = 2
     raw.to_csv(path, index=False)
     training.experiment()
+    folds = json.loads((cards.parent / "inplay_report.json").read_text())["walk_forward"]
+    assert list(folds) == ["2024", "2025"]
+    assert folds["2024"]["train_rows"] < folds["2025"]["train_rows"]
     weights = json.loads(training.WEIGHTS.read_text())
     assert weights["cutoff"] == "2026"
     first = json.loads((cards / "rounds.json").read_text())
