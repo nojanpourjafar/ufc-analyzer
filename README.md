@@ -5,6 +5,8 @@
 
 Predicts UFC fights from public data, then checks every prediction against what actually happened and against the bookmakers. It runs **live**: every card is predicted before the first fight and committed here, so the record can't be edited afterwards.
 
+**[Ringside · replay a fight](https://nojanpourjafar.github.io/ufc-analyzer/ringside.html)** &middot; [Train and run locally](INPLAY.md)
+
 **[Live site](https://nojanpourjafar.github.io/ufc-analyzer/)** &middot; [Record](https://nojanpourjafar.github.io/ufc-analyzer/record.html) &middot;
 [Rankings](https://nojanpourjafar.github.io/ufc-analyzer/rankings.html) &middot; [Matchup](https://nojanpourjafar.github.io/ufc-analyzer/matchup.html) &middot;
 [Time machine](https://nojanpourjafar.github.io/ufc-analyzer/timemachine.html) &middot; [Case study](https://nojanpourjafar.github.io/ufc-analyzer/about.html) &middot;

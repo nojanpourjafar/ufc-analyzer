@@ -203,7 +203,10 @@ footer { border-top: 1px solid var(--border); margin-top: 48px; }
 #ringside #rs-play { background:var(--text-primary); color:var(--surface-1); min-width:96px; font-weight:650 }
 #rs-board { display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:12px; padding:8px 0 16px }
 #rs-board strong { display:block; line-height:1.1; font-size:clamp(27px,5vw,56px); letter-spacing:-.04em }
-#rs-board h2 { overflow-wrap:anywhere; margin-bottom:4px }
+#rs-board h2 { overflow-wrap:anywhere; margin-bottom:4px; position:relative; padding-left:16px }
+#rs-board div:last-child h2 { padding:0 16px 0 0 }
+#rs-board i { position:absolute; top:.52em; left:0 }
+#rs-board div:last-child i { left:auto; right:0 }
 #rs-board div:last-child { text-align:right }
 #rs-clock { font-weight:650; font-size:19px; text-align:center }
 #rs-clock small { display:block; font-weight:400 }
@@ -274,7 +277,7 @@ footer { border-top: 1px solid var(--border); margin-top: 48px; }
     <div><h2>Win by method</h2><table aria-label="Joint method probabilities by fighter"><tbody id="rs-method"></tbody></table>
       <p class="note" id="rs-round-risk"></p></div>
   </div>
-  <p class="note">The lines track win probability. Round totals and method forecasts update when the next
+  <p class="note">The lines track win probability. Replay controls show the recorded length and rounds reached. Round totals and method forecasts update when the next
   round begins. Short-term risks use active seconds and ESPN events. Timing follows archived play clocks,
   so publication delays are unknown.</p>
 </div>
@@ -369,7 +372,7 @@ JSON: <a href="api/next.json">next card</a>. Also by the same author: <a href="h
     status.className = 'note';
     status.textContent = phase;
     el('clock').append(status);
-    set('basis',through ? 'Win forecast after R'+through : 'Pre-fight Elo');
+    set('basis',phase==='Ended' ? 'Final forecast before the bell' : through ? 'Win forecast after R'+through : 'Pre-fight Elo');
     set('pa',pct(p.a));
     set('pb',pct(p.b));
     el('split').firstElementChild.style.width = 100*p.a+'%';
@@ -391,7 +394,7 @@ JSON: <a href="api/next.json">next card</a>. Also by the same author: <a href="h
     rows('stats',[stat(1,'Significant strikes'),stat(3,'Takedowns'),stat(5,'Submission attempts'),stat(6,'Control',clock)]);
     rows('method',[['ko','KO / TKO'],['sub','Submission'],['decision','Decision']].map(
       ([k,name]) => [pct(p['a_'+k]),name,pct(p['b_'+k])]));
-    set('round-risk',through ? 'Finish by round · '+Object.entries(mass).map(([r,v])=>'R'+r+' '+pct(v)).join(' · ')
+    set('round-risk',phase==='Ended' ? 'Replay complete' : through ? 'Finish by round · '+Object.entries(mass).map(([r,v])=>'R'+r+' '+pct(v)).join(' · ')
                               : 'Waiting for the first complete round');
     if (i === frames.length-1 || !timer) stop();
   }

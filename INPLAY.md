@@ -2,6 +2,19 @@
 
 **Paper research only.** The frozen winner test lost money and the market midpoint predicted better. Video remains experimental and cannot change rankings. The site, pick history and workflows stay separate.
 
+## Website and training
+
+[Replay three fights on the website](https://nojanpourjafar.github.io/ufc-analyzer/ringside.html). Move the cursor, jump rounds or play at 1×, 10× or 30×. The public archive shows recorded durations. The model receives only the history through each cursor position. The website contains no private video, review data, account connections or live quotes.
+
+After collecting both ESPN seasons and the UFCStats files below, run the full statistical training locally.
+
+```sh
+.venv/bin/python -u scripts/ufc_inplay.py train-all
+.venv/bin/python -m scripts.ufc_replay_page
+```
+
+The first command prints live results for four regularization settings in each season from 2010 through 2025. Each fit uses earlier seasons only. The original 2024–25 selection rule remains fixed. The round, clock and ESPN models refit in sequence. This replaces their local weights and reports. The second command explicitly rebuilds the static replay after training. Ordinary card updates preserve this page. The model code lives on the [research branch](https://github.com/nojanpourjafar/ufc-analyzer/tree/inplay-round-model).
+
 ## Run Ringside
 
 From the prepared project root, start the five-round Gaethje–Pimblett replay with one command.
