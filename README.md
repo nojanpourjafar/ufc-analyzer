@@ -5,8 +5,6 @@
 
 Predicts UFC fights from public data, then checks every prediction against what actually happened and against the bookmakers. It runs **live**: every card is predicted before the first fight and committed here, so the record can't be edited afterwards.
 
-**[Ringside · replay a fight](https://nojanpourjafar.github.io/ufc-analyzer/ringside.html)** &middot; [Train and run locally](INPLAY.md)
-
 **[Live site](https://nojanpourjafar.github.io/ufc-analyzer/)** &middot; [Record](https://nojanpourjafar.github.io/ufc-analyzer/record.html) &middot;
 [Rankings](https://nojanpourjafar.github.io/ufc-analyzer/rankings.html) &middot; [Matchup](https://nojanpourjafar.github.io/ufc-analyzer/matchup.html) &middot;
 [Time machine](https://nojanpourjafar.github.io/ufc-analyzer/timemachine.html) &middot; [Case study](https://nojanpourjafar.github.io/ufc-analyzer/about.html) &middot;
@@ -18,6 +16,16 @@ Predicts UFC fights from public data, then checks every prediction against what 
 </picture>
 
 Every UFC fight since 1993 goes through Elo ratings and a model built on fight stats. The model reads each fighter's age, reach, striking and grappling rates, experience and recent form, all taken from earlier fights only. Over 7,620 fights from 2010 to 2026 it picks the winner **60.6%** of the time, against 56.1% for Elo alone. Then it goes up against the betting market, and loses: bookmakers get 65.5% on the same fights. The point of the project is to measure that gap honestly, not to hide it.
+
+## Live fight model
+
+[![Ringside replaying Gaethje vs Pimblett: the win, method and submission odds change as each round finishes](docs/figures/ringside.gif)](https://nojanpourjafar.github.io/ufc-analyzer/ringside.html)
+
+Ringside updates each fighter's chance to win, how the fight might end and the submission risk while it is going on. This is a replay of Gaethje vs Pimblett; the model only sees what had happened up to the cursor. **[Replay it yourself](https://nojanpourjafar.github.io/ufc-analyzer/ringside.html)** or [train and run it locally](INPLAY.md).
+
+- **Trained on** 11,164 completed rounds from 5,903 fights. After round one it picked the winner in 65.4% of 373 fights from 2026.
+- **Against live prices it loses.** Kalshi's market was more accurate on the matched fights, and the paper trades lost $5.23 on $77.23.
+- **Video is still in progress.** The code can track two fighters and collect submission labels, but it has not been trained on real fight footage, so video does not affect these odds.
 
 ## Why
 
