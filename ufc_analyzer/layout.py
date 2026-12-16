@@ -15,6 +15,7 @@ SITE = "https://nojanpourjafar.github.io/ufc-analyzer/"
 NBA_SITE = "https://nojanpourjafar.github.io/nba-analyzer/"
 NAV = [
     ("index.html", "Next card"),
+    ("ringside.html", "Ringside"),
     ("record.html", "Record"),
     ("rankings.html", "Rankings"),
     ("matchup.html", "Matchup"),
