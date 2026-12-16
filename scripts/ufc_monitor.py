@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.ufc_feedback import KEYS, mark
 from scripts.ufc_vision import inside, overlap, track
 
 COLORS = ((81, 159, 255), (226, 203, 89))
@@ -145,10 +146,13 @@ def overlay(frame, row, memory, ctx, elapsed, paused, ts):
     return canvas
 
 
-def monitor(source, boxes=None, context=None, seconds=None, pose=None, model=None, output=None, limit=None):
+def monitor(
+    source, boxes=None, context=None, seconds=None, pose=None, model=None, output=None, limit=None, fight=None
+):
     import cv2
 
     camera = source.startswith("camera:")
+    video = f"camera-{time.time_ns()}.mp4" if camera else Path(source).name
     if not camera and not Path(source).is_file():
         raise ValueError("expected authorized local file or camera:N")
     if output and (Path(output).exists() or Path(output).suffix.lower() != ".avi"):
@@ -207,6 +211,11 @@ def monitor(source, boxes=None, context=None, seconds=None, pose=None, model=Non
                 key = cv2.waitKey(delay) & 255
                 if key in (27, ord("q")) or cv2.getWindowProperty(TITLE, cv2.WND_PROP_VISIBLE) < 1:
                     return count
+                if fight and chr(key) in (*KEYS, "a", "b", "u"):
+                    try:
+                        print(mark(fight, video, ts, chr(key)), flush=True)
+                    except ValueError as exc:
+                        print(exc, file=sys.stderr)
                 if key == ord(" "):
                     paused = not paused
                 if key == ord("n") and seconds is not None:
@@ -214,6 +223,7 @@ def monitor(source, boxes=None, context=None, seconds=None, pose=None, model=Non
                     paused = False
                 if key == ord("r"):
                     boxes = None
+                    count -= 1  # The repeated redraw frame keeps the same media timestamp.
                     break
             else:
                 return count
@@ -230,6 +240,7 @@ if __name__ == "__main__":
     parser.add_argument("source")
     parser.add_argument("--boxes", nargs=8, type=int)
     parser.add_argument("--context")
+    parser.add_argument("--fight", help="enable feedback keys for this fight ID")
     parser.add_argument("--seconds", type=float, help="active time elapsed at first frame, excluding breaks")
     for arg in ("pose", "model", "output"):
         parser.add_argument("--" + arg)
