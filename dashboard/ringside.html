@@ -1,0 +1,44 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ringside · Fight monitor</title><link rel="stylesheet" href="/style.css">
+<style>
+.layout{grid-template-columns:minmax(0,1.2fr) minmax(360px,1fr)}
+header{border-bottom:1px solid var(--line);padding-bottom:8px}
+.fighters{margin-top:8px}article,aside{padding:16px}
+table,p{margin-bottom:8px}td,th{padding:4px 0}
+#video{max-height:32vh;background:var(--base)}
+#notice,#risk,#feedback{color:var(--accent)}
+#ages{max-width:none}
+#file{flex:1 1 180px}
+@media(max-width:850px){.layout{grid-template-columns:minmax(0,1fr)}}
+</style>
+<main>
+<header class="row"><h1>Ringside</h1><strong id="clock">Loading fight…</strong><span id="mode"></span></header>
+<p id="ages" role="status"></p>
+<div class="layout">
+<article>
+<div class="row fighters"><h2 id="a">A</h2><h2 id="b">B</h2></div>
+<div class="row scores"><strong id="pa">—</strong><strong id="pb">—</strong></div>
+<div class="distribution"><div id="share"></div></div>
+<span id="basis"></span>
+<table aria-label="Fighter statistics and joint probabilities"><tbody id="stats"></tbody></table>
+<strong id="risk"></strong><p id="mass"></p>
+<div id="transport" class="row" hidden>
+<button id="play">Play</button><button id="reset">Start</button><button id="forward">+60 s</button>
+<select id="speed" aria-label="Replay speed"><option>1</option><option>10</option><option>30</option></select><span>× speed</span></div>
+</article>
+<aside><div id="ranking">
+<div class="row"><h2>Winner · YES</h2><span>Paper only</span></div>
+<p id="notice"></p>
+<strong>Most likely to cash</strong><p id="likely"></p>
+<strong>Best value</strong><p id="value"></p>
+<p>Net estimate includes a 1¢ buffer and rounded taker fee. Value requires 5 points after costs. No verified edge.</p></div>
+<div class="row"><h2>Video · experimental</h2><span id="frame">Missing</span></div>
+<video id="video" hidden playsinline muted controls></video>
+<div class="row"><input type="file" id="file" accept="video/*" aria-label="Authorized footage"><button id="camera">Camera</button><button id="stop">Stop</button></div>
+<p id="source">Choose authorized footage. Video never affects odds or forecasts.</p>
+<strong id="signal"></strong>
+<div class="row"><button id="review">Next review</button><button id="tag">P · possible</button><button id="reject">F · false</button></div>
+<p id="feedback" role="status"></p>
+<p>1 rear naked choke · 2 guillotine · 3 armbar · 4 triangle · 5 other. Then A/B for fighter. U undoes.</p>
+<details><summary>Position and scoring keys</summary><p>S striking · C control · W leader. G guard · M mount · H half guard · D side control · K back control · E standing.</p></details>
+</aside></div></main><script src="/ringside.js"></script></html>

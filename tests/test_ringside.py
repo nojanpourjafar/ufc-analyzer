@@ -1,0 +1,92 @@
+"""Synthetic feed boundaries and ESPN field names for the local fight screen."""
+
+from email.utils import formatdate
+from io import BytesIO
+
+import numpy as np
+import pytest
+
+from scripts import ufc_ringside as screen
+from ufc_analyzer.inplay_replay import Book
+
+
+def fight():
+    prior = np.array([1500, 0.5, 0.1, 0.1, 0.2, 0.2])
+    f = screen.Fight("test", "2026-01-24", ["A", "B"], 3, (prior, prior))
+    f.plays = [(0, "round start", 1), (300, "round end", 1), (360, "round start", 2), (400, "fight over", 0)]
+    f.rounds[1] = (360, np.array([[0, 27, 45, 0, 0, 0, 61], [0, 37, 65, 0, 1, 0, 0]]))
+    f.receipts = dict.fromkeys(["ESPN", "Stats A", "Stats B", "Kalshi"], 360)
+    f.quotes = {"a": {"status": "active", "ts": 361, "ask": 0.25, "bid": 0.24, "size": 1}}
+    return f
+
+
+def test_replay_prefix():
+    f = fight()
+    f.start = 0
+    f.books = {"a": Book([f.quotes["a"]])}
+    first = f.state(299)
+    assert first["p"] == {"a": 0.5, "b": 0.5}
+    assert not first["stats"] and not first["likely"]
+    assert f.state(360)["stats"][0][1] == 27
+    assert not f.state(360)["likely"]
+    assert f.state(361)["likely"]
+    assert not f.state(400)["likely"]
+    f.rounds.clear()
+    f.books.clear()
+    f.plays = f.plays[:1]
+    assert first == f.state(299)
+
+
+def test_stale_or_suspended_abstains():
+    f = fight()
+    assert f.state(365)["likely"]
+    assert not f.state(365.04)["likely"]
+    f.quotes["a"]["status"] = "suspended"
+    assert not f.state(363)["likely"]
+    f.quotes["a"]["status"] = "active"
+    f.rounds[1][1][:] = 0
+    assert not f.state(363)["likely"]
+    f.errors["Kalshi"] = "timeout"
+    assert f.state(363)["risk"]["submission60"] > 0
+
+
+def test_rank_separates_value():
+    q = {"ts": 1, "status": "active", "size": 1, "bid": 0.1, "ask": 0.2}
+    likely, value = screen.rank({"a": 0.7, "b": 0.3}, {"a": {**q, "ask": 0.8}, "b": q}, 2)
+    assert likely[0]["side"] == "a" and likely[0]["edge"] < 0
+    assert value[0]["side"] == "b" and value[0]["fee"] == 0.02 and value[0]["edge"] == 0.07
+
+
+def test_cache_age(monkeypatch):
+    stub = BytesIO(b"{}")
+    stub.headers = {"Age": "6", "Date": formatdate(1000, usegmt=True)}
+    monkeypatch.setattr(screen, "urlopen", lambda *_a, **_kw: stub)
+    monkeypatch.setattr(screen.time, "time", lambda: 1000)
+    assert screen.get("https://example.invalid", timed=True) == ({}, 994)
+
+
+def test_espn_stats_mapping():
+    body = {
+        "$ref": "https://sports.core.api.espn.com/competitors/3022345/statistics/0",
+        "splits": {
+            "categories": [
+                {
+                    "stats": [
+                        {"name": k, "value": v}
+                        for k, v in [
+                            ("timeInControl", 355),
+                            ("knockDowns", 2),
+                            ("sigStrikesAttempted", 254),
+                            ("sigStrikesLanded", 144),
+                            ("takedownsAttempted", 3),
+                            ("takedownsLanded", 3),
+                            ("submissions", 0),
+                        ]
+                    ]
+                }
+            ]
+        },
+    }
+    assert screen.stats(body, "3022345").tolist() == [2, 144, 254, 3, 3, 0, 355]
+    with pytest.raises(ValueError):
+        screen.stats(body, "4008549")
