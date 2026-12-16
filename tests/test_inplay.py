@@ -315,6 +315,7 @@ def test_day_block_bootstrap_and_drawdown():
     report = replay.summary(trades)
     assert report["day_pnl"] == {"D1": 0, "D2": -0.5}
     assert report["net_ci"] == [-1, 0]
+    assert report["roi_ci"] == [-1, 0]
     assert report["profit_factor"] == 0.5
     assert report["drawdown"] == 1
     assert replay.summary([])["roi"] is None
@@ -605,7 +606,19 @@ def test_market_binding_and_strict_receipt_gate(database, monkeypatch, tmp_path)
     monkeypatch.setattr(markets, "ROOT", tmp_path)
     event = "KXUFCFIGHT-26MAR01TEST"
     ticker = event + "-A"
-    meta = {"ticker": ticker, "event_ticker": event, "result": "yes"}
+    rule = "If Alpha  wins the Alpha vs Bravo professional MMA fight originally scheduled for Mar 1, 2026, then the market resolves to Yes."
+    meta = {
+        "ticker": ticker,
+        "event_ticker": event,
+        "result": "yes",
+        "yes_sub_title": "Alpha",
+        "rules_primary": rule,
+    }
+    other = dict(
+        meta, ticker=event + "-B", yes_sub_title="Bravo", rules_primary=rule.replace("Alpha", "Bravo", 1)
+    )
+    assert not markets.winner_pair([meta, dict(other, rules_primary=rule)], "Alpha", "Bravo", "2026-03-01")
+    database.execute("insert into markets values(?,?,?)", (other["ticker"], 1, json.dumps(other)))
     key = "1/competitions/2"
     day = int(feed.stamp("2026-03-02T00:00:00Z"))
     items = [
@@ -637,6 +650,7 @@ def test_market_binding_and_strict_receipt_gate(database, monkeypatch, tmp_path)
         {"espn_id": "wrong"},
         {"ticker": "KXUFCFIGHT-UNKNOWN"},
         {"target": "a_sub"},
+        {"target": "b"},
     ):
         with pytest.raises(ValueError):
             markets.binding(database, dict(contract, **change))
@@ -644,6 +658,7 @@ def test_market_binding_and_strict_receipt_gate(database, monkeypatch, tmp_path)
     pd.DataFrame([contract]).to_csv(tmp_path / "contracts.csv", index=False)
     with pytest.raises(ValueError, match="missing"):
         markets.replay(strict=True)
+    assert "missing" in json.loads((tmp_path / "scenarios_strict.json").read_text())["warning"]
     scenario = markets.replay()
     assert scenario["KXUFCFIGHT"][0]["count"] == 0
     assert scenario["KXUFCFIGHT"][60]["count"] == 1
@@ -656,3 +671,29 @@ def test_market_binding_and_strict_receipt_gate(database, monkeypatch, tmp_path)
     pd.DataFrame([contract, contract]).to_csv(tmp_path / "contracts.csv", index=False)
     with pytest.raises(ValueError, match="repeated"):
         markets.replay(strict=True)
+
+
+def test_short_winner_title_uses_rules(database, tmp_path, monkeypatch):
+    monkeypatch.setattr(markets, "ROOT", tmp_path)
+    database.execute("insert into fights values(?,?,?,?,?)", ("f", "2026-10-10", "A North", "B South", "[]"))
+    event = "KXUFCFIGHT-26OCT10NORSOU"
+    row = {
+        "event_ticker": event,
+        "title": "A North wins",
+        "yes_sub_title": "A North",
+        "rules_primary": "If A North wins the North vs South professional MMA fight",
+    }
+    database.execute("insert into markets values(?,?,?)", (event + "-NOR", 1, json.dumps(row)))
+    database.commit()
+    markets.candidates()
+    assert pd.read_csv(tmp_path / "candidates.csv").espn_id.tolist() == ["f"]
+
+
+def test_download_reserve_and_holdout(database, monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(feed.shutil, "disk_usage", lambda path: SimpleNamespace(free=12 * 1024**3))
+    with pytest.raises(OSError, match="12 GiB"):
+        feed.get(database, "https://example.invalid")
+    with pytest.raises(ValueError, match="reserved"):
+        feed.espn(2027)

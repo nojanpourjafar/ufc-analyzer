@@ -38,6 +38,86 @@ def contract_day(event):
     return datetime.strptime(token[1], "%y%b%d").date() if token else None
 
 
+def winner_pair(markets, a, b, day):
+    """Verify both YES clauses without consulting prices or settlement."""
+    if len(markets) != 2 or len({name_key(a), name_key(b)}) != 2:
+        return {}
+    event = markets[0].get("event_ticker", "")
+    scheduled = contract_day(event)
+    if not event.startswith("KXUFCFIGHT-") or scheduled != date.fromisoformat(day):
+        return {}
+    when = scheduled.strftime("%b %d, %Y").replace(" 0", " ")
+    labels = [" ".join((m.get("yes_sub_title") or "").split()) for m in markets]
+    sides = {name_key(a): "a", name_key(b): "b"}
+    if set(map(name_key, labels)) != set(sides) or "" in sides:
+        return {}
+    pair = {}
+    for m, label in zip(markets, labels):
+        ticker = m.get("ticker", "")
+        if m.get("event_ticker") != event or not ticker.startswith(event + "-"):
+            return {}
+        rule = " ".join((m.get("rules_primary") or "").split())
+        opponents = [labels, [s.split()[-1] for s in labels]]
+        if not any(
+            rule == f"If {label} wins the {x} vs {y} professional MMA fight originally scheduled for "
+            f"{when}, then the market resolves to Yes."
+            for x, y in opponents + [p[::-1] for p in opponents]
+        ):
+            return {}
+        pair[ticker] = sides[name_key(label)]
+    return pair if len(pair) == 2 else {}
+
+
+def winners():
+    """Produce a conservative winner-only mapping and preserve all exclusions."""
+    c = db()
+    events = defaultdict(list)
+    for (raw,) in c.execute("select metadata from markets where ticker like 'KXUFCFIGHT-26%'"):
+        m = json.loads(raw)
+        events[m["event_ticker"]].append(m)
+    forecasts = {}
+    for r in json.loads((ROOT / "rounds.json").read_text()):
+        forecasts[r["date"], frozenset(map(name_key, (r["a"], r["b"])))] = r["a"], r["b"]
+    approved = defaultdict(list)
+    excluded = {}
+    for event, markets in sorted(events.items()):
+        names = frozenset(name_key(m.get("yes_sub_title") or "") for m in markets)
+        day = contract_day(event).isoformat()
+        if (day, names) not in forecasts:
+            excluded[event] = "no exact forecast pair on date"
+            continue
+        a, b = forecasts[day, names]
+        sides = winner_pair(markets, a, b, day)
+        if not sides:
+            excluded[event] = "unverified wording or duplicate side"
+            continue
+        try:
+            key, _ = match(c, day, a, b)
+            rows = [
+                {"date": day, "a": a, "b": b, "event_ticker": event, "ticker": t, "target": s, "espn_id": key}
+                for t, s in sides.items()
+            ]
+            for row in rows:
+                binding(c, row)
+        except ValueError as error:
+            excluded[event] = str(error)
+            continue
+        approved[key].extend(rows)
+    count = 0
+    with (ROOT / "winners.csv").open("w", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=FIELDS + ["espn_id"])
+        writer.writeheader()
+        for rows in approved.values():
+            if len(rows) != 2:
+                for row in rows:
+                    excluded[row["event_ticker"]] = "multiple events"
+                continue
+            writer.writerows(rows)
+            count += 1
+    (ROOT / "exclusions.json").write_text(json.dumps(excluded, indent=2))
+    print(count, "mapped fights of", len(forecasts), "forecast fights")
+
+
 def candidates():
     """Conservative shortlist only. Never infer YES direction from result."""
     c = db()
@@ -53,7 +133,7 @@ def candidates():
                 continue
             title = market.get("title", "")
             subtitle = market.get("yes_sub_title", "")
-            text = name_key(f"{title} {subtitle}")
+            text = name_key(f"{title} {subtitle} {market.get('rules_primary', '')}")
             for key, scheduled, a, b in fights:
                 if abs((day - date.fromisoformat(scheduled)).days) > 1:
                     continue
@@ -103,6 +183,11 @@ def binding(c, r):
     m = json.loads(hit[0])
     if m["ticker"] != ticker or m["event_ticker"] != r["event_ticker"]:
         raise ValueError("event mismatch " + ticker)
+    if series == "KXUFCFIGHT":
+        rows = c.execute("select metadata from markets where ticker glob ?", (r["event_ticker"] + "-*",))
+        pair = winner_pair([json.loads(row[0]) for row in rows], r["a"], r["b"], r["date"])
+        if pair.get(ticker) != r["target"]:
+            raise ValueError("unverified YES side or wording " + ticker)
     key, items = match(c, r["date"], r["a"], r["b"])
     if r.get("espn_id") and key != r["espn_id"]:
         raise ValueError("ESPN identifier mismatch")
@@ -176,9 +261,14 @@ def replay(download=False, prints=False, order=0, strict=False, depth=False):
                     continue
                 groups[group].append(dict(base, p=p, ts=ts))
                 audit[-1]["predictions"] += 1
-    (ROOT / "coverage.json").write_text(json.dumps(audit, indent=2))
+    suffix = ("_depth" if depth else "") + ("_strict" if strict else "")
+    coverage = ROOT / f"coverage{suffix}.json"
+    coverage.write_text(json.dumps(audit, indent=2))
+    output = ROOT / f"scenarios{suffix}.json"
     if not groups or not any(books.values()):
-        raise ValueError("missing signals or quote data, inspect coverage.json")
+        reason = f"missing signals or quote data, inspect {coverage}"
+        output.write_text(json.dumps({"warning": reason, "no_trade": summary([])}, indent=2))
+        raise ValueError(reason)
     result = {
         "warning": (
             "Recorded top-of-book scenarios. Fills remain hypothetical. "
@@ -192,5 +282,5 @@ def replay(download=False, prints=False, order=0, strict=False, depth=False):
         result[group] = {
             d: run(signals, books, d, order=min(order, d), ttl=5 if depth else 59) for d in DELAYS
         }
-    (ROOT / "scenarios.json").write_text(json.dumps(result, allow_nan=False, indent=2))
+    output.write_text(json.dumps(result, allow_nan=False, indent=2))
     return result

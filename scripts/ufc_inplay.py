@@ -41,6 +41,7 @@ def main():
         ("clock", "fit active-clock risks"),
         ("pbp", "fit ESPN event risks"),
         ("candidates", "write a conservative shortlist for manual contract review"),
+        ("winners", "verify paired winner contracts into data/winners.csv"),
         ("benchmark", "compare optional model families on validation data"),
     ]:
         sub.add_parser(name, help=help_text)
@@ -85,9 +86,12 @@ def main():
                 time.sleep(args.interval)
             data.snapshot(args.ticker, args.ids)
     elif args.action == "replay":
-        results = markets.replay(
-            args.download or args.prints, args.prints, args.order, args.strict, args.depth
-        )
+        try:
+            results = markets.replay(
+                args.download or args.prints, args.prints, args.order, args.strict, args.depth
+            )
+        except ValueError as error:
+            p.error(str(error))
         print(results["warning"])
         for k, group in results.items():
             if k not in ("warning", "no_trade"):
@@ -110,6 +114,7 @@ def main():
             "pbp": lambda: risk.risk(True),
             "clock": risk.risk,
             "candidates": markets.candidates,
+            "winners": markets.winners,
         }[args.action]()
 
 

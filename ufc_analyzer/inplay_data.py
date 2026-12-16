@@ -1,6 +1,7 @@
 """Public, unsigned GET clients. Archives preserve raw responses and local receipt times."""
 
 import json
+import shutil
 import sqlite3
 import time
 from datetime import datetime
@@ -42,6 +43,8 @@ def get(c, url, refresh=False, **params):
         if cached:
             return cached[0]
     for attempt in range(6):
+        if shutil.disk_usage(ROOT).free < 13 * 1024**3:
+            raise OSError("Download stopped to preserve 12 GiB plus SQLite write space")
         time.sleep(0.16)
         try:
             with urlopen(
@@ -116,6 +119,8 @@ def match(c, day, a, b):
 
 
 def espn(year, refresh=False):
+    if year >= 2027:
+        raise ValueError("2027 and later are reserved")
     c = db()
     result = json.loads(get(c, SCHEDULE, refresh, dates=f"{year}0101-{year}1231", limit=200))
     if len(result["events"]) >= 200:

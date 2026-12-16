@@ -56,10 +56,18 @@ def summary(trades, eligible_days=()):
     days = defaultdict(float, dict.fromkeys(sorted(set(eligible_days)), 0.0))
     for row in trades:
         days[row["day"]] += row["pnl"]
-    interval = None
+    interval = roi_ci = None
     if len(days) > 1:
-        blocks = np.random.default_rng(42).choice(list(days.values()), size=(3000, len(days)))
-        interval = np.quantile(blocks.sum(axis=1), [0.025, 0.975]).tolist()
+        costs = dict.fromkeys(days, 0.0)
+        for row in trades:
+            costs[row["day"]] += row["cost"]
+        draws = np.random.default_rng(42).integers(len(days), size=(3000, len(days)))
+        nets = np.array(list(days.values()))[draws].sum(axis=1)
+        stakes = np.array(list(costs.values()))[draws].sum(axis=1)
+        interval = np.quantile(nets, [0.025, 0.975]).tolist()
+        use = stakes > 0
+        if use.any():
+            roi_ci = np.quantile(nets[use] / stakes[use], [0.025, 0.975]).tolist()
     losses = -pnl[pnl < 0].sum()
     return {
         "count": len(trades),
@@ -69,6 +77,7 @@ def summary(trades, eligible_days=()):
         "drawdown": float((np.maximum.accumulate(equity) - equity).max()),
         "day_pnl": dict(days),
         "net_ci": interval,
+        "roi_ci": roi_ci,
     }
 
 
@@ -148,7 +157,14 @@ def paired_error(y, p, market, days):
         return -np.where(y, np.log(q), np.log1p(-q))
 
     out = {"days": len(counts)}
-    for name, diff in [("brier", (p - y) ** 2 - (market - y) ** 2), ("loss", log(p) - log(market))]:
+    for name, diff in [
+        ("brier", (p - y) ** 2 - (market - y) ** 2),
+        ("loss", log(p) - log(market)),
+        ("model_brier", (p - y) ** 2),
+        ("market_brier", (market - y) ** 2),
+        ("model_loss", log(p)),
+        ("market_loss", log(market)),
+    ]:
         totals = np.bincount(idx, weights=diff)
         out[name] = float(diff.mean())
         if len(counts) > 1:
