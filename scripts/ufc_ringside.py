@@ -1,0 +1,540 @@
+"""Loopback-only Ringside screen. Run with --live [EVENT/FIGHT] or --replay EVENT/FIGHT."""
+
+import argparse
+import json
+import math
+import re
+import sys
+import time
+import webbrowser
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor, wait
+from datetime import date, timedelta
+from email.utils import parsedate_to_datetime
+from http.client import HTTPException
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Lock, Thread
+from types import SimpleNamespace
+from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from ufc_analyzer import inplay
+from ufc_analyzer import inplay_data as data
+from ufc_analyzer import inplay_history as history
+from ufc_analyzer import inplay_risk as risk
+from ufc_analyzer.inplay_markets import read_books, winner_pair
+from ufc_analyzer.inplay_replay import Book, fee
+from ufc_analyzer.inplay_training import timing
+from ufc_analyzer.market import name_key
+from ufc_analyzer.model import _sigmoid
+
+UI = Path(__file__).resolve().parents[1] / "dashboard"
+FIELDS = (
+    "knockDowns",
+    "sigStrikesLanded",
+    "sigStrikesAttempted",
+    "takedownsLanded",
+    "takedownsAttempted",
+    "submissions",
+    "timeInControl",
+)
+DEFAULT = "600057024/401836543"
+
+
+def matching(markets, fight):
+    groups = defaultdict(list)
+    for m in markets:
+        groups[m["event_ticker"]].append(m)
+    pairs = [p for group in groups.values() if (p := winner_pair(group, *fight.names, fight.day))]
+    return pairs[0] if len(pairs) == 1 else {}
+
+
+def rank(probs, quotes, now, replay=False):
+    rows = []
+    for side, q in quotes.items():
+        if now >= q.get("close", math.inf) or not Book([q]).at(now, 59 if replay else 5):
+            continue
+        limit = round(q["ask"] + 0.01, 6)
+        if limit >= 1:
+            continue
+        cost = fee(limit)
+        rows.append(
+            {
+                "side": side,
+                "p": probs[side],
+                "ask": q["ask"],
+                "fee": cost,
+                "edge": round(probs[side] - limit - cost, 6),
+                "age": round(now - q["ts"], 1),
+            }
+        )
+    return sorted(rows, key=lambda r: -r["p"]), sorted(
+        [r for r in rows if r["edge"] >= 0.05], key=lambda r: -r["edge"]
+    )
+
+
+def clock(plays, now):
+    phase = "Waiting"
+    n = 0
+    seconds = 0
+    last = None
+    actions = np.zeros(len(risk.ACTIONS))
+    recent = actions.copy()
+    for ts, kind, period in plays:
+        if ts > now:
+            break
+        if phase == "Active":
+            seconds = min(n * 300, seconds + ts - last)
+        last = ts
+        if kind == "fight over":
+            phase = "Ended"
+            break
+        if kind == "round start":
+            if period != n + 1:
+                return 0, 0, "Clock gap", last, None
+            n = period
+            phase = "Active"
+            seconds = (n - 1) * 300
+        elif kind == "round end":
+            seconds = n * 300
+            phase = "Break"
+        elif kind == "round pause":
+            phase = "Paused"
+        elif kind == "round unpause" and n:
+            phase = "Active"
+        elif kind in risk.ACTIONS and phase == "Active":
+            i = risk.ACTIONS.index(kind)
+            actions[i] += 1
+            recent[i] += math.exp((ts - now) / risk.DECAY)
+    if phase == "Active":
+        seconds = min(n * 300, seconds + now - last)
+        if seconds >= n * 300:
+            phase = "Awaiting round end"
+    return n, int(seconds), phase, last, np.r_[actions, recent]
+
+
+class Fight:
+    def __init__(self, key, day, names, total, priors):
+        if not day.startswith("2026-") or total not in (3, 5) or len(set(map(name_key, names))) != 2:
+            raise ValueError("Need two distinct fighters in a standard 2026 bout")
+        self.key, self.day, self.names, self.total, self.priors = key, day, names, total, priors
+        self.weights = json.loads(inplay.WEIGHTS.read_text())
+        path = inplay.ROOT / "pbp_weights.json"
+        self.clock_weights = json.loads(risk.WEIGHTS.read_text())
+        self.pbp = json.loads(path.read_text()) if path.exists() else {}
+        if any(day[:4] < w["cutoff"] for w in (self.weights, self.clock_weights, self.pbp) if w):
+            raise ValueError("Weight cutoff after bout")
+        self.rounds = {}
+        self.plays = []
+        self.quotes = {}
+        self.receipts = {}
+        self.latency = {}
+        self.errors = {}
+        self.start = None
+        self.lock = Lock()
+        self.stats = None
+        self.cutoff = day
+
+    def state(self, now):
+        replay = self.start is not None
+        n, seconds, phase, last, actions = clock(self.plays, now)
+        ages = {k: round(now - v, 1) for k, v in self.receipts.items() if v <= now}
+        if last is not None:
+            ages["Last play"] = round(now - last, 1)
+        rounds = []
+        for i in range(1, min(self.total, n + 1)):
+            if i not in self.rounds or self.rounds[i][0] > now:
+                break
+            ts, stats = self.rounds[i]
+            rounds.append(stats)
+            ages["Round stats"] = round(now - ts, 1)
+        pa, pb = self.priors
+        win = float(_sigmoid((pa[0] - pb[0]) * math.log(10) / 400))
+        p = {"a": win, "b": 1 - win}
+        mass = {}
+        if rounds:
+            x, c = inplay.features(pa, pb, [a - b for a, b in rounds], self.total)
+            p = inplay.score(self.weights, x, c)
+            row = SimpleNamespace(x=x, c=c, n=len(rounds), total=self.total)
+            mass = timing(self.weights["timing"], row, p)
+        estimates = {}
+        if phase == "Active" and n <= self.total:
+            for k in ("submission60", "finish60", "submission"):
+                events = [actions] if k in self.pbp else None
+                w = self.pbp if events is not None else self.clock_weights
+                if k in w:
+                    x = risk.design(pa, pb, self.total, [seconds], events)
+                    estimates[k] = float(_sigmoid(x[0] @ w[k]))
+        stats = np.sum(rounds, axis=0).tolist() if rounds else None
+        quotes = self.quotes
+        reason = ""
+        if replay:
+            quotes = {side: q for side, b in self.books.items() if (q := b.at(now, 59))}
+            if quotes:
+                ages["Kalshi"] = round(now - min(q["ts"] for q in quotes.values()), 1)
+        else:
+            if self.stats is not None:
+                stats = self.stats.tolist()
+            if self.errors or any(
+                not 0 <= now - self.receipts.get(k, -math.inf) <= 5
+                for k in ("ESPN", "Stats A", "Stats B", "Kalshi")
+            ):
+                reason = "Missing or stale feed"
+        if phase != "Active" or not rounds or n - 1 != len(rounds):
+            reason = "Need an active round and complete previous rounds"
+        if not reason and max(p["a"], p["b"]) < 0.55:
+            reason = "Low confidence · neither fighter reaches 55%"
+        likely, value = ([], []) if reason else rank(p, quotes, now, replay)
+        if not likely and not reason:
+            reason = "No fresh, active two-sided market"
+        return {
+            "fight": self.key,
+            "day": self.day,
+            "cutoff": self.cutoff,
+            "names": self.names,
+            "total": self.total,
+            "n": n,
+            "seconds": seconds,
+            "phase": phase,
+            "through": len(rounds),
+            "stats": stats,
+            "p": p,
+            "mass": mass,
+            "risk": estimates,
+            "ages": ages,
+            "latency": self.latency.copy(),
+            "errors": self.errors.copy(),
+            "likely": likely,
+            "value": value,
+            "reason": reason,
+            "replay": replay,
+            "events": bool(self.pbp),
+            "history": [round(pa[0]), round(pb[0])],
+        }
+
+
+def replay_fight(key):
+    c = data.db()
+    row = c.execute("select day,a,b,plays from fights where id=?", (key,)).fetchone()
+    if not row or not row[0].startswith("2026-"):
+        raise ValueError("Need archived ESPN 2026 fight. Run espn 2026 first.")
+    day, a, b, raw = row
+    plays = list(data.timeline(json.loads(raw)))
+    starts = {n: t for t, k, n in plays if k == "round start"}
+    end = next((t for t, k, _ in plays if k == "fight over"), None)
+    if 1 not in starts or not end or end <= starts[1]:
+        raise ValueError("Missing start or end play")
+    matches = [
+        (f, total, pa, pb)
+        for f, total, _, pa, pb in history.history()
+        if abs((f.date.date() - date.fromisoformat(day)).days) <= 1
+        and {name_key(f.fighter_a), name_key(f.fighter_b)} == {name_key(a), name_key(b)}
+    ]
+    if len(matches) != 1:
+        raise ValueError("No unique UFCStats match")
+    f, total, pa, pb = matches[0]
+    fight = Fight(key, str(f.date.date()), [f.fighter_a, f.fighter_b], total, (pa, pb))
+    fight.start, fight.end, fight.plays = starts[1], end, plays
+    idx = history.round_index()
+    for n, t in starts.items():
+        if n > 1 and all((f.event, f.bout, name, n - 1) in idx for name in fight.names):
+            fight.rounds[n - 1] = (t, np.stack([idx[f.event, f.bout, name, n - 1] for name in fight.names]))
+    fight.books = {}
+    markets = [
+        json.loads(r[0]) for r in c.execute("select metadata from markets where ticker like 'KXUFCFIGHT-%'")
+    ]
+    for ticker, side in matching(markets, fight).items():
+        fight.books[side] = Book(read_books(c, ticker))
+    c.close()
+    return fight
+
+
+def get(url, timed=False):
+    with urlopen(Request(url, headers={"User-Agent": "ufc-analyzer/1.0 (research)"}), timeout=4) as response:
+        body = json.load(response)
+        if not timed:
+            return body
+        now = time.time()
+        stamp = parsedate_to_datetime(response.headers["Date"]).timestamp()
+        age = int(response.headers.get("Age", "0"))
+        if age < 0 or stamp > now + 1:
+            raise ValueError("Invalid HTTP clock")
+        return body, min(now - age, stamp)
+
+
+def active_bout():
+    active = [
+        f"{event['id']}/{bout['id']}"
+        for event in get(data.SCHEDULE)["events"]
+        if event["date"].startswith("2026-")
+        for bout in event["competitions"]
+        if bout["status"]["type"]["state"] == "in"
+    ]
+    if len(active) != 1:
+        raise ValueError("No unique active 2026 bout. Use --live EVENT/FIGHT or --replay. 2027 is locked.")
+    return active[0]
+
+
+def live_fight(key):
+    event = get(data.ESPN + key.split("/")[0])
+    day = event["date"][:10]
+    if not day.startswith("2026-"):
+        raise ValueError("Only 2026 is enabled")
+    bout = get(data.ESPN + key)
+    ids = [p["id"] for p in bout["competitors"]]
+    if len(ids) != 2 or any(not k.isdigit() for k in ids):
+        raise ValueError("Need two ESPN competitors")
+    names = [get("https://sports.core.api.espn.com/v2/sports/mma/athletes/" + k)["displayName"] for k in ids]
+    total = {"3 Rnd (5-5-5)": 3, "5 Rnd (5-5-5-5-5)": 5}[bout["description"]]
+    names, ids = map(list, zip(*sorted(zip(names, ids))))
+    # ESPN UTC dates may fall a day after the corresponding UFCStats card.
+    cutoff = str(date.fromisoformat(day) - timedelta(days=1))
+    fight = Fight(key, day, names, total, history.priors(cutoff, *names))
+    fight.cutoff = cutoff
+    fight.ids = ids
+    return fight
+
+
+def stats(body, athlete):
+    if f"/competitors/{athlete}/statistics" not in body["$ref"]:
+        raise ValueError("Wrong competitor")
+    values = {s["name"]: s["value"] for g in body["splits"]["categories"] for s in g["stats"]}
+    row = np.array([values[k] for k in FIELDS], float)
+    if not np.isfinite(row).all() or (row < 0).any() or row[1] > row[2] or row[3] > row[4]:
+        raise ValueError("Invalid counts")
+    return row
+
+
+def quotes(body, fight, ts):
+    markets = body["markets"]
+    pairs = matching(markets, fight)
+    return {
+        pairs[m["ticker"]]: {
+            "ts": ts,
+            "status": m["status"],
+            "close": data.stamp(m["close_time"]),
+            "ask": float(m["yes_ask_dollars"]),
+            "bid": float(m["yes_bid_dollars"]),
+            "size": float(m["yes_ask_size_fp"]),
+        }
+        for m in markets
+        if m["ticker"] in pairs
+        and m["status"] == "active"
+        and data.stamp(m["open_time"]) <= ts < data.stamp(m["close_time"])
+    }
+
+
+def poll(fight):
+    base = data.ESPN + fight.key
+    urls = {
+        "ESPN": base + "/plays?limit=1000",
+        "Kalshi": data.API + "/markets?status=open&series_ticker=KXUFCFIGHT&limit=1000",
+    }
+    for side, k in zip("AB", fight.ids):
+        urls["Stats " + side] = base + "/competitors/" + k + "/statistics"
+
+    def fetch(k):
+        start = time.monotonic()
+        body, ts = get(urls[k], timed=True)
+        if k == "ESPN":
+            value = list(data.timeline(body["items"]))
+        elif k == "Kalshi":
+            value = quotes(body, fight, ts)
+        else:
+            value = stats(body, fight.ids[k == "Stats B"])
+        return ts, value, round((time.monotonic() - start) * 1000)
+
+    totals = {}
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        while True:
+            pending = {k: pool.submit(fetch, k) for k in urls}
+            wait(pending.values())
+            with fight.lock:
+                for k, request in pending.items():
+                    try:
+                        ts, value, ms = request.result()
+                    except (
+                        OSError,
+                        ValueError,
+                        TypeError,
+                        IndexError,
+                        KeyError,
+                        HTTPException,
+                        OverflowError,
+                        AttributeError,
+                    ) as e:
+                        fight.errors[k] = type(e).__name__
+                        continue
+                    if k == "ESPN":
+                        fight.plays = value
+                    elif k == "Kalshi":
+                        fight.quotes = value
+                    else:
+                        totals[k] = value
+                    fight.receipts[k] = ts
+                    fight.latency[k] = ms
+                    fight.errors.pop(k, None)
+                if len(totals) == 2:
+                    fight.stats = np.stack([totals["Stats A"], totals["Stats B"]])
+                    n, _, phase, last, _ = clock(fight.plays, time.time())
+                    if (
+                        phase == "Break"
+                        and 0 < n < fight.total
+                        and not any(k in fight.errors for k in ("ESPN", *totals))
+                    ):
+                        received = [fight.receipts[k] for k in totals]
+                        if min(received) >= last and all(i in fight.rounds for i in range(1, n)):
+                            delta = fight.stats - sum(fight.rounds[i][1] for i in range(1, n))
+                            if (delta >= 0).all():
+                                fight.rounds[n] = (max(received), delta)
+            time.sleep(2)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def send(self, body, mime="application/json"):
+        raw = (json.dumps(body, allow_nan=False) if mime == "application/json" else body).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", mime + "; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_GET(self):
+        url = urlsplit(self.path)
+        fight = self.server.fight
+        if self.headers.get("Host") != self.server.host:
+            return self.send_error(403)
+        if url.path == "/state" and getattr(fight, "review", False):
+            self.send({"review": True, "fight": fight.key, "names": fight.names})
+        elif url.path == "/state":
+            now = time.time()
+            if fight.start is not None:
+                if not url.query.isdigit() or len(url.query) > 5:
+                    return self.send_error(400)
+                now = min(fight.end, fight.start + int(url.query))
+            with fight.lock:
+                state = fight.state(now)
+            self.send(state)
+        elif url.path in ("/", "/style.css", "/ringside.js"):
+            file = UI / ("ringside.html" if url.path == "/" else url.path[1:])
+            self.send(
+                file.read_text(),
+                {".html": "text/html", ".css": "text/css", ".js": "text/javascript"}[file.suffix],
+            )
+        else:
+            self.send_error(404)
+
+    def do_POST(self):
+        # Browser-only loopback requests. Never forward footage or accept file paths.
+        if (
+            self.headers.get("Origin") != "http://" + self.server.host
+            or self.headers.get("Host") != self.server.host
+        ):
+            return self.send_error(403)
+        try:
+            from scripts import ufc_feedback as feedback
+
+            size = int(self.headers["Content-Length"])
+            if not 0 < size <= 512000:
+                raise ValueError("Invalid request size")
+            raw = self.rfile.read(size)
+            fight = self.server.fight.key
+            if self.path == "/frame":
+                import cv2
+
+                t = float(self.headers["Time"])
+                source = self.headers["Source"]
+                if not math.isfinite(t) or t < 0 or not source:
+                    raise ValueError("Invalid source or clock")
+                frame = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
+                if frame is None:
+                    raise ValueError("Invalid JPEG")
+                with self.server.video_lock:
+                    if source != self.server.source or t <= self.server.previous:
+                        self.server.signal = feedback.Signal()
+                        self.server.source = source
+                    self.server.previous = t
+                    try:
+                        self.send(self.server.signal(frame, t))
+                    except cv2.error:
+                        self.send({"error": "Check local video model"})
+            elif self.path in ("/mark", "/queue"):
+                args = json.loads(raw)
+                video = args["video"]
+                if not video or Path(video).name != video or video in (".", ".."):
+                    raise ValueError("Use a video basename")
+                if self.path == "/mark":
+                    self.send(feedback.mark(fight, video, args["t"], args["key"]))
+                else:
+                    self.send(feedback.queue(fight, video))
+            else:
+                self.send_error(404)
+        except (
+            OSError,
+            ValueError,
+            TypeError,
+            IndexError,
+            KeyError,
+            ImportError,
+            RuntimeError,
+            AttributeError,
+        ) as e:
+            self.send({"error": str(e)})
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--live", nargs="?", const="auto", metavar="EVENT/FIGHT")
+    mode.add_argument("--review", help="Local footage only, use manifest fight ID")
+    mode.add_argument("--replay", default=DEFAULT)
+    p.add_argument("--open", action="store_true")
+    p.add_argument("--port", type=int, default=8765)
+    args = p.parse_args()
+    key = args.review or args.live or args.replay
+    try:
+        if args.live == "auto":
+            key = active_bout()
+        if not args.review and not re.fullmatch(r"[0-9]+/[0-9]+", key):
+            p.error("Use numeric EVENT/FIGHT")
+        if re.fullmatch(r"[0-9]+/[0-9]+", key):
+            key = key.replace("/", "/competitions/")
+        if args.review:
+            c = data.db()
+            row = c.execute("select a,b from fights where id=?", (key,)).fetchone()
+            c.close()
+            fight = SimpleNamespace(
+                review=True, key=key, names=sorted(row) if row else ["Fighter A", "Fighter B"]
+            )
+        else:
+            fight = (live_fight if args.live else replay_fight)(key)
+    except (ValueError, KeyError, OSError) as e:
+        p.error(str(e))
+    with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
+        server.host = "127.0.0.1:" + str(server.server_port)
+        server.fight = fight
+        server.source = None
+        server.video_lock = Lock()
+        if args.live:
+            Thread(target=poll, args=(fight,), daemon=True).start()
+        url = "http://" + server.host
+        print(url, *fight.names, flush=True)
+        if args.open:
+            webbrowser.open(url)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == "__main__":
+    main()

@@ -15,6 +15,9 @@ dependencies = [
 
 [project.optional-dependencies]
 charts = ["matplotlib>=3.7"]
+vision = ["opencv-python-headless>=4.8"]
+clip = ["opencv-python-headless>=4.8", "tokenizers>=0.15", "onnxruntime>=1.17"]
+bench = ["torch>=2.1", "xgboost>=2", "catboost>=1.2", "lightgbm>=4"]
 dev = ["pytest>=7.0", "ruff"]
 
 [tool.setuptools.packages.find]
@@ -27,3 +30,6 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 110
 target-version = "py310"
+
+[tool.setuptools.package-data]
+ufc_analyzer = ["inplay_weights.json", "risk_weights.json"]

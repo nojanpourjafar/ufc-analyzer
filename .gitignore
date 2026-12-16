@@ -7,3 +7,12 @@ __pycache__/
 .DS_Store
 # fetched and generated data; recreate with scripts/ufc_fetch.py and scripts/ufc_backtest.py
 data/
+.engineer/
+.env
+*.sqlite*
+*.parquet
+*.mp4
+*.mov
+*.avi
+*.onnx
+*.webm
