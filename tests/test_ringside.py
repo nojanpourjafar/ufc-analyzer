@@ -90,3 +90,17 @@ def test_espn_stats_mapping():
     assert screen.stats(body, "3022345").tolist() == [2, 144, 254, 3, 3, 0, 355]
     with pytest.raises(ValueError):
         screen.stats(body, "4008549")
+
+
+def test_auto_selects_only_one_in_progress_bout(monkeypatch):
+    bout = {"id": "2", "status": {"type": {"state": "in"}}}
+    card = {"id": "1", "date": "2026-05-09T21:00Z", "competitions": [bout]}
+    future = {**card, "date": "2027-01-16T22:00Z"}
+    monkeypatch.setattr(screen, "get", lambda url: {"events": [card, future]})
+    assert screen.active_bout() == "1/2"
+    card["competitions"].append({**bout, "id": "3"})
+    with pytest.raises(ValueError, match="unique"):
+        screen.active_bout()
+    bout["status"]["type"]["state"] = "post"
+    with pytest.raises(ValueError, match="locked"):
+        screen.active_bout()

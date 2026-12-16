@@ -1,4 +1,4 @@
-"""Loopback-only Ringside screen. Run with --live EVENT/FIGHT or --replay EVENT/FIGHT."""
+"""Loopback-only Ringside screen. Run with --live [EVENT/FIGHT] or --replay EVENT/FIGHT."""
 
 import argparse
 import json
@@ -266,6 +266,19 @@ def get(url, timed=False):
         return body, min(now - age, stamp)
 
 
+def active_bout():
+    active = [
+        f"{event['id']}/{bout['id']}"
+        for event in get(data.SCHEDULE)["events"]
+        if event["date"].startswith("2026-")
+        for bout in event["competitions"]
+        if bout["status"]["type"]["state"] == "in"
+    ]
+    if len(active) != 1:
+        raise ValueError("No unique active 2026 bout. Use --live EVENT/FIGHT or --replay. 2027 is locked.")
+    return active[0]
+
+
 def live_fight(key):
     event = get(data.ESPN + key.split("/")[0])
     day = event["date"][:10]
@@ -481,16 +494,18 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     mode = p.add_mutually_exclusive_group()
-    mode.add_argument("--live")
+    mode.add_argument("--live", nargs="?", const="auto", metavar="EVENT/FIGHT")
     mode.add_argument("--review", help="Local footage only, use manifest fight ID")
     mode.add_argument("--replay", default=DEFAULT)
     p.add_argument("--open", action="store_true")
     p.add_argument("--port", type=int, default=8765)
     args = p.parse_args()
     key = args.review or args.live or args.replay
-    if not args.review and not re.fullmatch(r"[0-9]+/[0-9]+", key):
-        p.error("Use numeric EVENT/FIGHT")
     try:
+        if args.live == "auto":
+            key = active_bout()
+        if not args.review and not re.fullmatch(r"[0-9]+/[0-9]+", key):
+            p.error("Use numeric EVENT/FIGHT")
         if re.fullmatch(r"[0-9]+/[0-9]+", key):
             key = key.replace("/", "/competitions/")
         if args.review:
