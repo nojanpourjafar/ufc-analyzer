@@ -1,6 +1,7 @@
 """Time-ordered historical feature store with event-day barriers."""
 
 from collections import defaultdict
+from datetime import date as calendar_date
 from hashlib import sha256
 
 import numpy as np
@@ -9,6 +10,7 @@ import pandas as pd
 from .data import to_fight_stats, to_fights
 from .elo import EloModel
 from .inplay import ROOT, features
+from .market import name_key
 
 FILES = ["ufc_fight_results.csv", "ufc_event_details.csv", "ufc_fight_stats.csv"]
 
@@ -28,6 +30,19 @@ def method(label):
 
 
 def history():
+    yield from _walk()
+
+
+def priors(day: str, a: str, b: str):
+    cutoff = calendar_date.fromisoformat(day)
+    if cutoff.year >= 2027:
+        raise ValueError("2027 and later are reserved")
+    if not name_key(a) or not name_key(b) or name_key(a) == name_key(b):
+        raise ValueError("Specify two distinct fighters")
+    return next(_walk(cutoff, (a, b)))
+
+
+def _walk(cutoff=None, pair=None):
     raw, events = (pd.read_csv(ROOT / file) for file in FILES[:2])
     fights, missing = to_fights(raw, events)
     if missing:
@@ -45,7 +60,7 @@ def history():
         return np.r_[ratings.rating(name), (row[1] + 2) / (row[0] + 4), (row[2:] + 1) / (row[0] + 6)]
 
     for date, day in fights.groupby("date", sort=True):
-        if date.year >= 2027:
+        if date.year >= 2027 or (cutoff and date.date() >= cutoff):
             break
         changes = []
         for fight in day.itertuples():
@@ -53,7 +68,7 @@ def history():
             m = method(fight.method)
             total = durations.get((fight.event, fight.bout))
             changes.append((a, b, y, m))
-            if m >= 0 and total and y in (0, 1) and 1 <= fight.round <= total:
+            if not cutoff and m >= 0 and total and y in (0, 1) and 1 <= fight.round <= total:
                 yield fight, total, m, prior(a), prior(b)
         for a, b, y, m in changes:
             ratings.update(a, b, y)
@@ -61,6 +76,16 @@ def history():
                 counts[fighter] += np.array(
                     [1, won, won * (m == 0), (1 - won) * (m == 0), won * (m == 1), (1 - won) * (m == 1)]
                 )
+
+    if pair:
+
+        def resolve(name):
+            matches = [name] if name in counts else [n for n in counts if name_key(n) == name_key(name)]
+            if len(matches) > 1:
+                raise ValueError("Ambiguous fighter history")
+            return prior(matches[0] if matches else name)
+
+        yield tuple(map(resolve, pair))
 
 
 def round_index():

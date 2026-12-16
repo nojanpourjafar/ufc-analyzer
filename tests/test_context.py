@@ -62,7 +62,7 @@ def test_corner_order_and_unique_matching(fights):
 
 def test_refit_never_uses_later_rows(monkeypatch):
     ids = [("2024-01-01", str(i), None) for i in range(60)] + [("2025-01-01", "future", None)]
-    labels = np.repeat((np.arange(61) % 2 == 0)[:, None], 4, axis=1)
+    labels = np.repeat((np.arange(61) % 2 == 0)[:, None], len(ctx.risk.TARGETS), axis=1)
     design = np.ones((61, 9))
     monkeypatch.setattr(ctx.risk, "_sample", lambda c: (ids, design, labels, {}))
     before = ctx.clock_weights(2025)

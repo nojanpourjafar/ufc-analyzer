@@ -64,6 +64,10 @@ def cards(tmp_path, monkeypatch):
 
 
 def test_same_day_frozen_priors_and_no_final_round_info(cards):
+    _, _, _, a, b = next(r for r in history.history() if r[0].date.year == 2026)
+    np.testing.assert_equal(history.priors("2026-03-01", "Bravo 0", "Alpha"), (b, a))
+    with pytest.raises(ValueError, match="reserved"):
+        history.priors("2027-01-01", "Alpha", "Bravo")
     d = history.dataset()
     assert len(d) == 24
     assert not d.date.str.startswith("2027").any()
@@ -565,8 +569,8 @@ def test_risk_clock_labels_and_minimum_distinct_fights(cards, monkeypatch):
     assert not excluded
     assert len(ids) == len(x) == len(y) == 12 * 60
     assert all(day < "2027" for day, key, ts in ids)
-    assert y[:60].sum(axis=0).tolist() == [60, 2, 4, 20]
-    assert y[60:120].sum(axis=0).tolist() == [0, 2, 4, 20]
+    assert y[:60].sum(axis=0).tolist() == [60, 2, 4, 20, 4]
+    assert y[60:120].sum(axis=0).tolist() == [0, 2, 4, 20, 0]
     assert not y[120:180].any()
     with pytest.raises(ValueError, match="distinct"):
         risk.risk()

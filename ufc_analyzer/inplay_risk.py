@@ -18,7 +18,7 @@ from .model import _sigmoid
 
 WEIGHTS = Path(__file__).with_name("risk_weights.json")
 ACTIONS = ("submission attempt", "takedown", "takedown attempt", "knockdown", "reversal")
-TARGETS = ("submission", "finish30", "finish60", "finish_round")
+TARGETS = ("submission", "finish30", "finish60", "finish_round", "submission60")
 CLOCK = (
     "intercept",
     "seconds_remaining",
@@ -150,6 +150,7 @@ def _sample(c):
                     finish & (stop - seconds <= 30),
                     finish & (stop - seconds <= 60),
                     finish & (seconds // ROUND + 1 == fight.round),
+                    (method == 0) & (stop - seconds <= 60),
                 )
             )
         )
