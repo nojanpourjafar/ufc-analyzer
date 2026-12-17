@@ -25,7 +25,13 @@ Ringside updates each fighter's chance to win, how the fight might end and the s
 
 - **Trained on** 11,164 completed rounds from 5,903 fights. After round one it picked the winner in 65.4% of 373 fights from 2026.
 - **Against live prices it loses.** Kalshi's market was more accurate on the matched fights, and the paper trades lost $5.23 on $77.23.
-- **Video is still in progress.** The code can track two fighters and collect submission labels, but it has not been trained on real fight footage, so video does not affect these odds.
+- **Video is still in progress.** It can follow two fighters and collect submission labels, but it does not recognise strikes or submissions yet, so video does not affect these odds.
+
+### Reading the fight from video
+
+![Ringside tracking Joshua Van and Tatsuro Taira in round 4, with skeletons on both fighters, win chances and movement speed](docs/figures/fight-vision.gif)
+
+The tracker following Van vs Taira in round 4. The skeletons, tracking confidence and movement come from the video; the win chances come from the round model, using only rounds 1 to 3. This is one of its better moments: it handles standing exchanges, but still loses fighters in the clinch and on the ground.
 
 ## Why
 
