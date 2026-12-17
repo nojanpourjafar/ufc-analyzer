@@ -130,8 +130,22 @@ class PoseTracker:
             j if all(other[i] == j or score - best >= margin for score, other in ranked) else None
             for i, j in enumerate(pair)
         )
-        if self.reidentify and None in matches:
-            return None, None
+        if self.reidentify:
+
+            def reliable(i, j):
+                if j is None:
+                    return False
+                box, joints, score, colour = people[j]
+                shorts = np.linalg.norm(self.colours[:, 1] - colour[1], axis=1)
+                return (
+                    score >= 0.65
+                    and box[3] > box[2]
+                    and joints[11:13, 1].mean() - joints[5:7, 1].mean() > 0.18 * box[3]
+                    and shorts[i] < 105
+                    and shorts[1 - i] - shorts[i] > 32
+                )
+
+            return tuple(j if reliable(i, j) else None for i, j in enumerate(matches))
         return matches
 
     def update(self, frame: Frame, *, people=None, live=None) -> Tracks | None:

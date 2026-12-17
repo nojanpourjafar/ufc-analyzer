@@ -209,11 +209,11 @@ def test_motion_separates_same_colour_until_cut(step):
         assert positions(update(t, [(min(a, b), BLUE), (max(a, b), BLUE)])) == [a, b]
 
 
-def test_cut_reverses_sides_only_when_both_colours_return(step):
+def test_cut_keeps_one_clear_identity_before_both_return(step):
     _, update = step
     update(0, [(40, BLUE), (240, RED)])
     cut = update(1, [(40, REF), (240, BLUE)], 180)
-    assert cut.cut and positions(cut) == [None, None]
+    assert cut.cut and positions(cut) == [240, None]
     recovered = update(2, [(40, RED), (140, REF), (240, BLUE)], 180)
     assert not recovered.cut and positions(recovered) == [240, 40]
 

@@ -380,7 +380,8 @@ def scan(signal, items):
             if all(abs(q["t"] - s) > 4 for s in seen):
                 pending.append(q)
                 seen.append(q["t"])
-    save(ROOT / "review_queue.json", pending)
+    proposals = [q for q in read("review_queue.json", []) if q.get("source") == "play-by-play"]
+    save(ROOT / "review_queue.json", pending + proposals)
     return {"queued": len(pending)}
 
 

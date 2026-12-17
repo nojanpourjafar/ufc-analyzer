@@ -32,6 +32,54 @@ def export_windows(fight, out):
                     break
 
 
+def review_moments(item, plays):
+    """Map five-minute countdowns to reviewed live segments, skipping pauses."""
+    for play in plays:
+        kind = (play.get("type") or {}).get("text")
+        if kind not in ("Submission Attempt", "Takedown", "Knockdown"):
+            continue
+        n = (play.get("period") or {}).get("number")
+        remaining = (play.get("clock") or {}).get("value")
+        if type(n) is not int or n < 1 or type(remaining) not in (float, int) or not 0 < remaining <= 300:
+            continue
+        elapsed = n * 300 - remaining
+        for start, end in item["live"]:
+            if elapsed < end - start:
+                yield {
+                    "fight": item["fight_id"],
+                    "video": Path(item["path"]).name,
+                    "sha256": item["sha256"],
+                    "t": start + elapsed,
+                    "source": "play-by-play",
+                    "kind": kind,
+                }
+                break
+            elapsed -= end - start
+
+
+def queue_plays():
+    import sqlite3
+    from contextlib import closing
+
+    from scripts import ufc_feedback as feedback
+
+    pending = [q for q in feedback.read("review_queue.json", []) if q.get("source") != "play-by-play"]
+    with closing(sqlite3.connect("file:data/archive.sqlite?mode=ro", uri=True)) as db:
+        for item in load_index(INDEX):
+            if not item.get("live") or item["date"][:4] >= "2027":
+                continue
+            fight = item["fight_id"]
+            rows = db.execute(
+                "SELECT plays FROM fights WHERE substr(id, -length(?)) = ?", ("/" + fight, "/" + fight)
+            ).fetchall()
+            moments = list(review_moments(item, json.loads(rows[0][0]))) if len(rows) == 1 else []
+            print(fight, len(moments))
+            for moment in moments:
+                if moment not in pending:
+                    pending.append(moment)
+    feedback.save(feedback.ROOT / "review_queue.json", pending)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True, dest="command")
@@ -51,6 +99,7 @@ def main(argv=None):
     for command in ("split", "freeze"):
         commands.add_parser(command).add_argument("index")
     commands.add_parser("check")
+    commands.add_parser("queue")
     entry = commands.add_parser("add")
     entry.add_argument("video")
     for field in ("fight", "date", "source", "license"):
@@ -59,6 +108,8 @@ def main(argv=None):
     entry.add_argument("--offset", type=float, default=0)
     args = parser.parse_args(argv)
     try:
+        if args.command == "queue":
+            return queue_plays()
         if args.command == "export":
             return export_windows(args.fight, args.out)
         if args.command == "cache":
