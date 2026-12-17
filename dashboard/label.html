@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fight labels</title>
+<style>
+body { font: 1rem/1.5 system-ui, sans-serif; margin: 1rem auto; max-width: 64rem; padding: 0 1rem }
+h1 { font-size: 1.75rem; margin: 0 0 .5rem; overflow-wrap: anywhere }
+video { display: block; width: 100%; max-height: 50vh; background: black }
+div { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .75rem 0 }
+button, select { font: inherit; padding: .25rem .5rem; cursor: pointer }
+[aria-pressed=true] { background: #164f42; color: white }
+output { font-variant-numeric: tabular-nums }
+#save { font-weight: bold }
+</style>
+<h1 id="title">Fight labels</h1>
+<video id="clip" controls playsinline preload="metadata" aria-label="Fight footage"></video>
+<div>
+  <button id="play">Play / pause (Space)</button>
+  <button id="back">−1 frame (,)</button><button id="forward">+1 frame (.)</button>
+  <label>Speed <select id="speed">
+    <option value=".25">¼×</option><option value=".5">½×</option><option selected value="1">1×</option>
+    <option value="1.5">1.5×</option><option value="2">2×</option>
+  </select></label>
+  <output id="time" aria-live="off"></output>
+</div>
+<div>
+  <button id="prev">Previous ([)</button><button id="next">Next (])</button>
+  <output id="queue"></output><output id="agreement"></output>
+</div>
+<div id="fighters">Select a fighter</div>
+<div><button id="undo">Undo (U)</button><output id="save">Loading…</output></div>
+<div id="labels"></div>
+<script type="module">
+const $ = id => document.getElementById(id);
+const clip = $("clip");
+let state, fighter, busy = false, moments = [], index = -1;
+const status = text => $("save").textContent = text;
+async function request(path, data) {
+  const response = await fetch(path, data && {
+    method: "POST", body: JSON.stringify({video: state.video, ...data}),
+    headers: {"Content-Type": "application/json"}
+  });
+  if (!response.ok) throw Error("HTTP " + response.status);
+  const result = await response.json();
+  if (result.error) throw Error(result.error);
+  return result;
+}
+function select(slot) {
+  fighter = slot;
+  for (const button of $("fighters").children)
+    button.setAttribute("aria-pressed", button.value === slot);
+}
+function seek(t) {
+  clip.pause();
+  clip.currentTime = Math.max(0, Math.min(clip.duration, t));
+}
+function jump(i) {
+  if (busy || !moments.length) return;
+  index = (i + moments.length) % moments.length;
+  seek(moments[index].t);
+  if (state.repeat) select(null);
+  $("queue").textContent = (index + 1) + " / " + moments.length;
+}
+async function refresh() {
+  const result = await request("/queue", {});
+  moments = result.moments;
+  index = -1;
+  $("queue").textContent = moments.length ? moments.length + " queued" : "Queue empty";
+  if (state.repeat) {
+    const {agreed, checked} = result;
+    $("agreement").textContent = checked
+      ? "Agreement " + agreed + " / " + checked + " (" + Math.round(100 * agreed / checked) + "%)"
+      : "No repeats checked yet";
+  }
+}
+async function mark(key) {
+  if (busy || !clip.readyState || clip.error) return;
+  const undo = key === "u";
+  if (!undo && state.repeat && !moments[index]) return status("No repeat selected");
+  if (!undo && !fighter) return status("Select A or B first");
+  const t = clip.currentTime, slot = fighter;
+  const repeat = state.repeat ? (undo ? true : moments[index].id) : null;
+  busy = true;
+  status("Saving…");
+  try {
+    await request("/mark", {t, key, fighter: slot, repeat});
+    status(undo ? "Undone" : state.repeat ? "Repeat saved" :
+      "Saved " + slot + " · " + state.keys[key] + " · " + t.toFixed(3) + " s");
+  } catch (error) {
+    busy = false;
+    return status("Save failed · " + error.message);
+  }
+  const previous = moments[index]?.t;
+  try {
+    await refresh();
+    busy = false;
+    if (state.repeat) jump(0);
+    else if (previous != null) {
+      const next = moments.findIndex(m => m.t > previous);
+      index = next < 0 ? moments.length - 1 : next - 1;
+    }
+  } catch (error) {
+    busy = false;
+    moments = [];
+    $("queue").textContent = "Queue unavailable · reload to retry";
+  }
+}
+function init() {
+  const actions = {
+    " ": () => clip.paused ? clip.play().catch(error => status(error.message)) : clip.pause(),
+    ",": () => seek(clip.currentTime - 1 / state.fps),
+    ".": () => seek(clip.currentTime + 1 / state.fps),
+    "[": () => jump(index < 0 ? -1 : index - 1),
+    "]": () => jump(index + 1),
+    u: () => mark("u")
+  };
+  for (const [id, key] of Object.entries({play:" ", back:",", forward:".", prev:"[", next:"]", undo:"u"}))
+    $(id).onclick = actions[key];
+  $("speed").onchange = event => { clip.playbackRate = Number(event.target.value) };
+  function add(group, key, text, action) {
+    const button = document.createElement("button");
+    button.textContent = text;
+    button.value = key.toUpperCase();
+    button.onclick = actions[key] = action;
+    $(group).append(button);
+  }
+  state.names.forEach((name, i) => {
+    const slot = i ? "B" : "A";
+    add("fighters", slot.toLowerCase(), slot + " · " + name, () => select(slot));
+  });
+  select(null);
+  for (const [key, label] of Object.entries(state.keys)) {
+    if (Object.hasOwn(actions, key)) continue;
+    add("labels", key, (/^[A-Z]$/.test(key) ? "Shift+" : "") + key + " · " + label, () => mark(key));
+  }
+  document.addEventListener("keydown", event => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.target.tagName === "SELECT" && event.key === " ") return;
+    const key = event.shiftKey ? event.key : event.key.toLowerCase();
+    if (!Object.hasOwn(actions, key)) return;
+    event.preventDefault();
+    if (!event.repeat && !busy) actions[key]();
+  });
+}
+clip.onerror = () => status("Cannot play this video");
+clip.ontimeupdate = () => $("time").textContent = clip.currentTime.toFixed(3) + " s";
+clip.onloadedmetadata = async () => {
+  seek(state.start);
+  try {
+    await refresh();
+    if (state.repeat) jump(0);
+    status("Ready");
+  } catch (error) {
+    status("Queue unavailable · " + error.message);
+  }
+  init();
+};
+try {
+  state = await request("/state");
+  $("title").textContent = (state.repeat ? "Blind repeats · " : "Labels · ") + state.fight;
+  clip.src = "/video";
+} catch (error) {
+  status("Cannot load fight · " + error.message);
+}
+</script>
+</html>

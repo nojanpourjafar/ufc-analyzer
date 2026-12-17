@@ -6,6 +6,7 @@ import numpy as np
 
 from scripts.ufc_vision import overlap
 
+from .broadcast import live_shot
 from .stages import changed, scene, validate_boxes
 from .types import Body, Frame, Tracks
 
@@ -48,6 +49,24 @@ def _colour(image, box):
     )
 
 
+def _appearance(image, box, joints):
+    # Sample the torso and trunks along the skeleton even when the body is tilted.
+    if min(joints[[5, 6, 11, 12], 2]) < 0.3:
+        return _colour(image, box)
+    shoulders = joints[5:7, :2].mean(axis=0)
+    hips = joints[11:13, :2].mean(axis=0)
+    radius = max(2, int(np.linalg.norm(hips - shoulders) * 0.13))
+    patches = []
+    for center in ((shoulders + hips) / 2, hips + 0.14 * (hips - shoulders)):
+        x, y = np.rint(center).astype(int)
+        if not (0 <= x < image.shape[1] and 0 <= y < image.shape[0]):
+            return _colour(image, box)
+        patches.append(
+            np.median(image[max(y - radius, 0) : y + radius, max(x - radius, 0) : x + radius], axis=(0, 1))
+        )
+    return np.array(patches)
+
+
 class PoseTracker:
     def __init__(self, boxes, model):
         from onnxruntime import InferenceSession
@@ -73,7 +92,7 @@ class PoseTracker:
         box, joints, _, colour = candidate
         appearance = np.linalg.norm(self.colours[i] - colour, axis=1).mean() / 255
         if self.reidentify:
-            return appearance
+            return appearance + 0.08 * (1 - candidate[2])
         if appearance > 0.48:
             return np.inf
         predicted = self.boxes[i].copy()
@@ -95,6 +114,9 @@ class PoseTracker:
         # A missing slot is preferable to a weak or ambiguous match.
         # Compare raw colour distances before gating so near ties survive the comparison.
         missing = 0.44 if self.reidentify else 0.62
+        # A clear pair can change brightness together across camera angles.
+        if self.reidentify and len(people) == 2 and min(p[2] for p in people) > 0.65:
+            missing = 0.55
         choices = [*range(len(people)), None]
         ranked = []
         for pair in product(choices, repeat=2):
@@ -103,7 +125,7 @@ class PoseTracker:
             cost = sum(missing if j is None else costs[i][j] for i, j in enumerate(pair))
             ranked.append((cost, pair))
         best, pair = min(ranked, key=lambda row: row[0])
-        margin = 0.12 if self.reidentify else 0.06
+        margin = 0.065 if self.reidentify else 0.06
         matches = tuple(
             j if all(other[i] == j or score - best >= margin for score, other in ranked) else None
             for i, j in enumerate(pair)
@@ -112,26 +134,44 @@ class PoseTracker:
             return None, None
         return matches
 
-    def update(self, frame: Frame) -> Tracks:
+    def update(self, frame: Frame, *, people=None, live=None) -> Tracks | None:
         image, t = frame.image, frame.t
+        if people is None:
+            people = list(detections(self.session, image))
+        if live is not None and not live_shot(t, live, image, people):
+            self.reidentify = True
+            return None
+        unique = []
+        for b, j, s in sorted(people, key=lambda p: -p[2]):
+            if any(overlap(b, p[0]) > 0.48 for p in unique):
+                continue
+            colour = _appearance(image, b, j)
+            # Ignore small spectators and officials in dark shirts on broadcast shots.
+            if live is not None and (max(b[2:]) < 0.30 * image.shape[0] or colour[0].max() < 48):
+                continue
+            unique.append((b, j, s, colour))
         current = scene(image)
         cut = self.previous is not None and changed(self.previous, current)
         if self.previous is None:
             validate_boxes(self.boxes, image)
             self.colours = np.array([_colour(image, b) for b in self.boxes])
+            for i, box in enumerate(self.boxes):
+                match = max(unique, key=lambda p: overlap(box, p[0]), default=None)
+                if match and overlap(box, match[0]) > 0.6:
+                    self.colours[i] = match[3]
             self.last = [t, t]
         elif image.shape != self.shape:
             raise ValueError("Changing frame size requires a new clip")
         self.shape = image.shape
         self.previous = current
-        self.reidentify |= cut
-        people = [(b, j, s, _colour(image, b)) for b, j, s in detections(self.session, image)]
+        self.reidentify |= cut or t - min(self.last) > 1
+
         bodies = []
-        for i, match in enumerate(self._assign(people, t)):
+        for i, match in enumerate(self._assign(unique, t)):
             if match is None:
                 bodies.append(Body("lost", None, None, 0.0))
                 continue
-            box, joints, score, _ = people[match]
+            box, joints, score, _ = unique[match]
             dt = t - self.last[i]
             if dt > 0 and not self.reidentify:
                 self.velocity[i] = (box[:2] - self.boxes[i, :2]) / dt

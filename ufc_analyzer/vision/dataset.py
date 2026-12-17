@@ -183,3 +183,15 @@ def check():
             "readable=" + ("yes" if readable else "no"),
             "missing=" + (",".join(missing) or "none"),
         )
+
+
+def training_entry(index, fight):
+    """Require explicit membership in the saved split, even while enrollment is open."""
+    entries = load_index(index)
+    lock = Path(index).with_suffix(".split.json")
+    if not lock.exists():
+        raise ValueError("Create the split before exporting")
+    _verify(lock, entries)
+    if fight not in json.loads(lock.read_text())["train"]:
+        raise ValueError("Fight outside the training split")
+    return next(item for item in entries if item["fight_id"] == fight)

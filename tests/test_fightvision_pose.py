@@ -216,3 +216,39 @@ def test_cut_reverses_sides_only_when_both_colours_return(step):
     assert cut.cut and positions(cut) == [None, None]
     recovered = update(2, [(40, RED), (140, REF), (240, BLUE)], 180)
     assert not recovered.cut and positions(recovered) == [240, 40]
+
+
+def test_round_cache_filters_breaks_and_stops_on_low_disk(clip, session, monkeypatch):
+    import shutil
+
+    from ufc_analyzer.vision.pipeline import cache_rounds
+
+    item = {"sha256": "abc", "boxes": BOXES, "live": [[0, 14], [20, 29]]}
+
+    class Capture:
+        def get(self, prop):
+            return 30
+
+        def set(self, prop, ms):
+            return True
+
+        def read(self):
+            return True, scene([(40, BLUE), (240, RED)])
+
+        def release(self):
+            pass
+
+    monkeypatch.setattr(cv2, "VideoCapture", lambda path: Capture())
+    monkeypatch.setattr(shutil, "disk_usage", lambda path: SimpleNamespace(free=11 * 2**30))
+    with pytest.raises(OSError, match="12 GiB"):
+        cache_rounds(item, clip, "model")
+    monkeypatch.setattr(shutil, "disk_usage", lambda path: SimpleNamespace(free=15 * 2**30))
+    with np.load(cache_rounds(item, clip, "model")) as cache:
+        assert cache["rows"]["t"].tolist() == [3, 6, 11, 26]
+
+
+def test_sparse_recovery_without_scene_change(step):
+    _, update = step
+    update(0, [(40, BLUE), (240, RED)])
+    later = update(50, [(40, RED), (240, BLUE)])
+    assert not later.cut and positions(later) == [240, 40]

@@ -1,19 +1,46 @@
 """Run the local fight vision skeleton or manage local footage."""
 
 import argparse
+import json
 import sys
 from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ufc_analyzer.vision.dataset import add, check, split
-from ufc_analyzer.vision.pipeline import run
+from ufc_analyzer.vision.dataset import INDEX, add, check, load_index, split, training_entry
+from ufc_analyzer.vision.pipeline import cache_rounds, run
+
+
+def export_windows(fight, out):
+    """Export up to three seconds of causal history, never across a round break."""
+    from scripts.ufc_feedback import active_marks
+
+    item = training_entry(INDEX, fight)
+    marks = active_marks(fight, Path(item["path"]).name, item["sha256"])
+    if not item.get("live"):
+        raise ValueError("Review live intervals before exporting")
+    with out.open("x") as stream:
+        for mark in marks:
+            if mark["source"] != "person" or mark["repeat"] is not None:
+                continue
+            t = mark["t"]
+            for start, end in item["live"]:
+                if start <= t < end:
+                    row = {**mark, "start": max(start, t - 3), "end": t}
+                    print(json.dumps(row, allow_nan=False), file=stream)
+                    break
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True, dest="command")
+    export = commands.add_parser("export")
+    export.add_argument("fight")
+    export.add_argument("--out", type=Path, required=True)
+    cache = commands.add_parser("cache")
+    cache.add_argument("fight")
+    cache.add_argument("--pose", type=Path, required=True)
     video = commands.add_parser("run")
     video.add_argument("video")
     video.add_argument("--boxes", type=float, nargs=8, required=True, help="X Y W H X Y W H")
@@ -32,6 +59,14 @@ def main(argv=None):
     entry.add_argument("--offset", type=float, default=0)
     args = parser.parse_args(argv)
     try:
+        if args.command == "export":
+            return export_windows(args.fight, args.out)
+        if args.command == "cache":
+            for item in load_index(INDEX):
+                if item["fight_id"] == args.fight and item.get("boxes") and item.get("live"):
+                    print(cache_rounds(item, INDEX.parent / item["path"], args.pose))
+                    return
+            parser.error("Expected an indexed fight with live intervals and opening boxes")
         if args.command == "add":
             return add(
                 args.video, args.fight, args.date, args.athletes, args.source, args.license, args.offset

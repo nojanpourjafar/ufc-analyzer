@@ -394,6 +394,38 @@ def poll(fight):
             time.sleep(2)
 
 
+def indexed_fight(key, repeat):
+    import cv2
+
+    from scripts import ufc_feedback as feedback
+    from ufc_analyzer.vision.dataset import INDEX, load_index
+
+    item = next((r for r in load_index(INDEX) if r["fight_id"] == key), None)
+    if not item:
+        raise ValueError("Unknown indexed fight")
+    path = INDEX.parent / item["path"]
+    cap = cv2.VideoCapture(str(path))
+    try:
+        fps = cap.get(cv2.CAP_PROP_FPS)
+        count = cap.get(cv2.CAP_PROP_FRAME_COUNT)
+        if not (0 < fps < math.inf and 0 < count < math.inf):
+            raise ValueError("Unreadable fight video")
+    finally:
+        cap.release()
+    state = {
+        "video": path.name,
+        "fight": key,
+        "names": item.get("names", item["athlete_ids"]),
+        "fps": fps,
+        "start": item["start_offset"],
+        "repeat": repeat,
+        "keys": {**feedback.INDEX_KEYS, **feedback.ATTEMPTS, **feedback.POSITIONS},
+    }
+    return SimpleNamespace(
+        key=key, names=state["names"], path=path, sha256=item["sha256"], duration=count / fps, player=state
+    )
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -408,11 +440,61 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
+    def video(self, path):
+        # Only serve the selected file, including single ranges for browser seeking.
+        with path.open("rb") as stream:
+            size = stream.seek(0, 2)
+            start, end = 0, size - 1
+            requested = self.headers.get("Range")
+            if requested:
+                match = re.fullmatch(r"bytes=(\d*)-(\d*)", requested)
+                if match and any(match.groups()):
+                    left, right = match.groups()
+                    if left:
+                        start = int(left)
+                        if right:
+                            end = min(end, int(right))
+                    else:
+                        start = max(0, size - int(right))
+                else:
+                    start = size
+                if start > end:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{size}")
+                    self.end_headers()
+                    return
+            self.send_response(206 if requested else 200)
+            if requested:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(end - start + 1))
+            self.end_headers()
+            stream.seek(start)
+            try:
+                while stream.tell() <= end:
+                    block = stream.read(min(256 * 1024, end - stream.tell() + 1))
+                    if not block:
+                        break
+                    self.wfile.write(block)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
     def do_GET(self):
         url = urlsplit(self.path)
         fight = self.server.fight
         if self.headers.get("Host") != self.server.host:
             return self.send_error(403)
+        if hasattr(fight, "player"):
+            if url.path == "/state":
+                return self.send(fight.player)
+            if url.path == "/video":
+                return self.video(fight.path)
+            if url.path == "/":
+                return self.send((UI / "label.html").read_text(), "text/html")
+            return self.send_error(404)
         if url.path == "/state" and getattr(fight, "review", False):
             self.send({"review": True, "fight": fight.key, "names": fight.names})
         elif url.path == "/state":
@@ -448,7 +530,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Invalid request size")
             raw = self.rfile.read(size)
             fight = self.server.fight.key
-            if self.path == "/frame":
+            selected = self.server.fight
+            indexed = hasattr(selected, "player")
+            if self.path == "/frame" and not indexed:
                 import cv2
 
                 t = float(self.headers["Time"])
@@ -472,10 +556,25 @@ class Handler(BaseHTTPRequestHandler):
                 video = args["video"]
                 if not video or Path(video).name != video or video in (".", ".."):
                     raise ValueError("Use a video basename")
+                extra = {}
+                if indexed:
+                    if video != selected.path.name:
+                        raise ValueError("Wrong video")
+                    extra["sha256"] = selected.sha256
+                    repeat = selected.player["repeat"]
+                    if self.path == "/queue":
+                        extra["repeat"] = repeat
+                    else:
+                        if not 0 <= args["t"] < selected.duration:
+                            raise ValueError("Outside video")
+                        target = args.get("repeat")
+                        if bool(target) != repeat:
+                            raise ValueError("Wrong review mode")
+                        extra.update(fighter=args.get("fighter"), repeat=target)
                 if self.path == "/mark":
-                    self.send(feedback.mark(fight, video, args["t"], args["key"]))
+                    self.send(feedback.mark(fight, video, args["t"], args["key"], **extra))
                 else:
-                    self.send(feedback.queue(fight, video))
+                    self.send(feedback.queue(fight, video, **extra))
             else:
                 self.send_error(404)
         except (
@@ -495,20 +594,26 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--live", nargs="?", const="auto", metavar="EVENT/FIGHT")
+    mode.add_argument("--label", help="Open an indexed fight for local labeling")
+    p.add_argument("--repeat", action="store_true", help="Blind repeat with --label")
     mode.add_argument("--review", help="Local footage only, use manifest fight ID")
     mode.add_argument("--replay", default=DEFAULT)
     p.add_argument("--open", action="store_true")
     p.add_argument("--port", type=int, default=8765)
     args = p.parse_args()
-    key = args.review or args.live or args.replay
+    if args.repeat and not args.label:
+        p.error("--repeat requires --label")
+    key = args.label or args.review or args.live or args.replay
     try:
         if args.live == "auto":
             key = active_bout()
-        if not args.review and not re.fullmatch(r"[0-9]+/[0-9]+", key):
+        if not (args.review or args.label) and not re.fullmatch(r"[0-9]+/[0-9]+", key):
             p.error("Use numeric EVENT/FIGHT")
         if re.fullmatch(r"[0-9]+/[0-9]+", key):
             key = key.replace("/", "/competitions/")
-        if args.review:
+        if args.label:
+            fight = indexed_fight(args.label, args.repeat)
+        elif args.review:
             c = data.db()
             row = c.execute("select a,b from fights where id=?", (key,)).fetchone()
             c.close()
@@ -528,7 +633,7 @@ def main():
             Thread(target=poll, args=(fight,), daemon=True).start()
         url = "http://" + server.host
         print(url, *fight.names, flush=True)
-        if args.open:
+        if args.open or args.label:
             webbrowser.open(url)
         try:
             server.serve_forever()

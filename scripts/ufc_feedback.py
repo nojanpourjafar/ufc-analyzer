@@ -7,10 +7,12 @@ import argparse
 import hashlib
 import json
 import math
+import re
 import time
 from collections import defaultdict, deque
 from pathlib import Path
 from threading import Lock
+from uuid import uuid4
 
 import numpy as np
 
@@ -31,6 +33,7 @@ KEYS = {
     **dict.fromkeys(ATTEMPTS, "attempt"),
     **dict.fromkeys(POSITIONS, "position"),
 }
+INDEX_KEYS = {**KEYS, "M": "moment", "E": "finish"}
 LOCK = Lock()
 
 
@@ -39,8 +42,8 @@ def read(name, default):
     return json.loads(path.read_text()) if path.exists() else default
 
 
-def mark(fight, video, t, key):
-    """Side keys attach to the most recent mark on this video. Undo removes that mark."""
+def mark(fight, video, t, key, *, sha256=None, fighter=None, repeat=None, source="person"):
+    """Indexed marks include a slot. Legacy side keys attach to the last mark."""
     if (
         not isinstance(fight, str)
         or not fight.strip()
@@ -52,11 +55,13 @@ def mark(fight, video, t, key):
         or type(t) not in (int, float)
         or not 0 <= t < 86400
         or not isinstance(key, str)
-        or key not in (*KEYS, "a", "b", "u")
+        or key not in ((*KEYS, "a", "b", "u") if sha256 is None else (*INDEX_KEYS, "u"))
     ):
         raise ValueError("invalid feedback")
     with LOCK:
         ROOT.mkdir(exist_ok=True)
+        if sha256 is not None:
+            return _record(fight, video, t, key, sha256, fighter, repeat, source)
         labels = read("feedback.json", [])
         if key in "abu":
             i = next(
@@ -94,16 +99,107 @@ def marks(fight, video):
     return [r for r in read("feedback.json", []) if (r["fight"], r["video"]) == (fight, video)]
 
 
-def queue(fight, video):
-    reviewed = marks(fight, video)
-    return [
+def active_marks(fight, video, sha256):
+    """Replay the indexed event log without changing the original marks."""
+    path = ROOT / "index_feedback.jsonl"
+    active = {}
+    if path.exists():
+        with path.open() as stream:
+            for line in stream:
+                row = json.loads(line)
+                if (row["fight"], row["video"], row["sha256"]) != (fight, video, sha256):
+                    continue
+                if row["label"] == "undo":
+                    active.pop(row["target"])
+                else:
+                    active[row["id"]] = row
+    return [r for r in active.values() if r["repeat"] is None or r["repeat"] in active]
+
+
+def _record(fight, video, t, key, sha256, fighter, repeat, source):
+    if (
+        not isinstance(sha256, str)
+        or not re.fullmatch("[a-f0-9]{64}", sha256)
+        or source not in ("person", "play-by-play", "model")
+        or (key != "u" and fighter not in ("A", "B"))
+    ):
+        raise ValueError("Invalid hash, source or fighter")
+    if key == "u":
+        if repeat is not None and repeat is not True and not isinstance(repeat, str):
+            raise ValueError("Invalid undo mode")
+        rows = active_marks(fight, video, sha256)
+        last = next(
+            (
+                r
+                for r in reversed(rows)
+                if r["source"] == source and (r["repeat"] is None) == (repeat is None)
+            ),
+            None,
+        )
+        if last is None:
+            raise ValueError("mark a moment first")
+        item = {**last, "label": "undo", "target": last["id"]}
+    else:
+        if repeat is not None:
+            pending = queue(fight, video, sha256=sha256, repeat=True)["moments"]
+            if source != "person" or not any(r["id"] == repeat for r in pending):
+                raise ValueError("Invalid or already answered repeat")
+        item = {
+            "fight": fight,
+            "video": video,
+            "sha256": sha256,
+            "t": t,
+            "label": INDEX_KEYS[key],
+            "fighter": fighter,
+            "source": source,
+            "repeat": repeat,
+        }
+        if key in ATTEMPTS or key in POSITIONS:
+            item["type"] = ATTEMPTS.get(key) or POSITIONS[key]
+    item.update(id=uuid4().hex, received=time.time())
+    with (ROOT / "index_feedback.jsonl").open("a") as stream:
+        stream.write(json.dumps(item, allow_nan=False) + "\n")
+    return item
+
+
+def _repeats(rows):
+    originals = [r for r in rows if r["repeat"] is None]
+    answers = {r["repeat"]: r for r in rows if r["repeat"] is not None}
+    moments = []
+    agreed = checked = 0
+    # Random IDs give a stable blind draw for each completed group of ten.
+    for i in range(0, len(originals) - 9, 10):
+        original = min(originals[i : i + 10], key=lambda r: r["id"])
+        answer = answers.get(original["id"])
+        if answer is None:
+            moments.append({"id": original["id"], "t": original["t"]})
+        else:
+            checked += 1
+            agreed += all(original.get(k) == answer.get(k) for k in ("label", "type", "fighter"))
+    return {"moments": moments, "agreed": agreed, "checked": checked}
+
+
+def queue(fight, video, *, sha256=None, repeat=False):
+    if sha256 is None:
+        reviewed = marks(fight, video)
+    else:
+        reviewed = [r for r in active_marks(fight, video, sha256) if r["source"] == "person"]
+        if repeat:
+            return _repeats(reviewed)
+        reviewed = [r for r in reviewed if r["repeat"] is None]
+    pending = [
         q
         for q in read("review_queue.json", [])
         if (q["fight"], q["video"]) == (fight, video)
+        and (sha256 is None or q.get("sha256", sha256) == sha256)
         and all(
             abs(q["t"] - m["t"]) > 4 for m in reviewed if m["label"] in ("possible", "attempt", "false alarm")
         )
     ]
+
+    if sha256 is None:
+        return pending
+    return {"moments": [{"id": q.get("id"), "t": q["t"]} for q in pending], "agreed": 0, "checked": 0}
 
 
 class Signal:

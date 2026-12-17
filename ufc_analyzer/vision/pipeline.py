@@ -32,7 +32,7 @@ POSE_ROW = np.dtype(
 def _cache(source, pose, fps, boxes):
     key = json.dumps(
         [
-            1,
+            2,
             file_hash(source),
             file_hash(pose),
             float(fps) if fps else None,
@@ -211,3 +211,51 @@ def run(source, boxes, *, fps=None, out=None, pose=None, overlay=None):
             cap.release()
         if writer is not None:
             writer.release()
+
+
+def cache_rounds(item, source, model):
+    """Sample reviewed broadcast rounds in source seconds at 640x360."""
+    import shutil
+
+    import cv2
+
+    path = Path("data/pose") / (item["sha256"] + ".npz")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tracker = PoseTracker(item["boxes"], model)
+    cap = cv2.VideoCapture(str(source))
+    rows, excluded = [], []
+    try:
+        rate = cap.get(cv2.CAP_PROP_FPS)
+        for i, (start, end) in enumerate(item["live"]):
+            times = np.arange(start + 6, end - 2, 5)
+            if i == 0 and item.get("boxes_at", start + 3) == start + 3:
+                times = np.r_[start + 3, times]
+            for t in times:
+                if shutil.disk_usage(path.parent).free < 12 * 2**30:
+                    raise OSError("Less than 12 GiB free")
+                if not cap.set(cv2.CAP_PROP_POS_MSEC, float(t) * 1000):
+                    raise ValueError("Cannot seek video")
+                ok, image = cap.read()
+                if not ok:
+                    raise ValueError(f"Cannot read frame at {t}")
+                frame = Frame(float(t), cv2.resize(image, (640, 360)))
+                tracks = tracker.update(frame, live=item["live"])
+                if tracks is None:
+                    excluded.append(t)
+                else:
+                    rows.append(_pack(tracks, round(t * rate) - len(rows)))
+    finally:
+        cap.release()
+    if not rows:
+        raise ValueError("No live samples")
+    with path.open("xb") as stream:
+        np.savez_compressed(
+            stream,
+            rows=np.array(rows),
+            excluded=excluded,
+            sha256=item["sha256"],
+            size=[640, 360],
+            live=item["live"],
+            boxes=item["boxes"],
+        )
+    return path
