@@ -10,6 +10,24 @@ from ufc_analyzer.inplay_risk import ROUND
 from .types import Body, Danger, FightState, Frame, Perception, Tracks
 
 
+def validate_boxes(boxes, image):
+    h, w = image.shape[:2]
+    if boxes.shape != (2, 4) or not all(inside(b, w, h) for b in boxes) or overlap(*boxes) > 0.65:
+        raise ValueError("Expected two distinct in-frame boxes at least 8x8")
+
+
+def scene(image):
+    import cv2
+
+    return cv2.resize(image, (32, 18), interpolation=cv2.INTER_AREA)
+
+
+def changed(before, after):
+    import cv2
+
+    return bool(np.mean(cv2.absdiff(before, after).max(axis=2) > 45) > 0.55)
+
+
 class Tracker:
     def __init__(self, boxes):
         self.boxes = np.array(boxes, dtype=float)
@@ -19,15 +37,10 @@ class Tracker:
         import cv2
 
         gray = cv2.cvtColor(frame.image, cv2.COLOR_BGR2GRAY)
-        h, w = gray.shape
+        current = scene(frame.image)
         cut = False
         if self.previous is None:
-            if (
-                self.boxes.shape != (2, 4)
-                or not all(inside(b, w, h) for b in self.boxes)
-                or overlap(*self.boxes) > 0.65
-            ):
-                raise ValueError("Expected two distinct in-frame boxes at least 8x8")
+            validate_boxes(self.boxes, frame.image)
             scores = (1.0, 1.0)
         elif gray.shape != self.previous.shape:
             raise ValueError("Changing frame size requires a new clip")
@@ -35,15 +48,13 @@ class Tracker:
             boxes, scores = zip(
                 *(transport(self.previous, gray, b) if b is not None else (None, 0.0) for b in self.boxes)
             )
-            # shortcut: simultaneous flow loss can also be occlusion, revisit with labeled cuts.
-            cut = (
-                all(b is not None for b in self.boxes)
-                and all(b is None for b in boxes)
-                and not np.array_equal(self.previous, gray)
-            )
+            cut = changed(self.scene, current)
+            if cut:
+                boxes = (None, None)
             self.boxes = boxes
             if all(b is not None for b in boxes) and overlap(*boxes) > 0.65:
                 self.boxes = (None, None)
+        self.scene = current
         self.previous = gray
         bodies = tuple(
             Body("tracked", tuple(box.tolist()), None, score)

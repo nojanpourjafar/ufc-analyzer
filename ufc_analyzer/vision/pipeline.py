@@ -1,17 +1,114 @@
 """Stream a constant-frame-rate local video through the four vision stages."""
 
+import hashlib
 import json
 import math
 from contextlib import nullcontext
 from dataclasses import asdict
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from time import perf_counter
+from zipfile import BadZipFile
 
+import numpy as np
+
+from .dataset import file_hash
+from .pose import PoseTracker
 from .stages import DangerModel, Perceiver, StateModel, Tracker
-from .types import Frame
+from .types import Body, Frame, Tracks
+
+POSE_ROW = np.dtype(
+    [
+        ("t", "f8"),
+        ("dropped", "i8"),
+        ("cut", "?"),
+        ("boxes", "f8", (2, 4)),
+        ("confidence", "f8", (2,)),
+        ("joints", "f4", (2, 17, 3)),
+    ]
+)
 
 
-def run(source, boxes, *, fps=None, out=None):
+def _cache(source, pose, fps, boxes):
+    key = json.dumps(
+        [
+            1,
+            file_hash(source),
+            file_hash(pose),
+            float(fps) if fps else None,
+            np.asarray(boxes, dtype=float).tolist(),
+        ],
+        allow_nan=False,
+    )
+    path = Path("data/pose") / (hashlib.sha256(key.encode()).hexdigest() + ".npz")
+    if not path.exists():
+        return path, key, None
+    try:
+        with np.load(path, allow_pickle=False) as data:
+            rows = data["rows"]
+            if data["key"].item() != key or rows.dtype != POSE_ROW or rows.ndim != 1 or not len(rows):
+                raise ValueError
+    except (BadZipFile, KeyError, ValueError, EOFError) as exc:
+        raise ValueError(f"Stale or invalid pose cache: {path}") from exc
+    return path, key, rows
+
+
+def _pack(tracks, dropped):
+    row = np.zeros((), POSE_ROW)
+    row["t"], row["dropped"], row["cut"] = tracks.t, dropped, tracks.cut
+    for i, body in enumerate(tracks.bodies):
+        if body.status == "tracked":
+            row["boxes"][i], row["confidence"][i], row["joints"][i] = body.box, body.confidence, body.joints
+    return row
+
+
+def _unpack(row):
+    bodies = tuple(
+        Body("tracked", tuple(box.tolist()), joints, float(score)) if score else Body("lost", None, None, 0.0)
+        for box, joints, score in zip(row["boxes"], row["joints"], row["confidence"])
+    )
+    return Tracks(float(row["t"]), bodies, bool(row["cut"]))
+
+
+def _draw(image, tracks):
+    import cv2
+
+    edges = [
+        (0, 1),
+        (0, 2),
+        (1, 3),
+        (2, 4),
+        (5, 6),
+        (5, 7),
+        (7, 9),
+        (6, 8),
+        (8, 10),
+        (5, 11),
+        (6, 12),
+        (11, 12),
+        (11, 13),
+        (13, 15),
+        (12, 14),
+        (14, 16),
+    ]
+    for slot, body in enumerate(tracks.bodies):
+        color = ((233, 180, 86), (0, 159, 230))[slot]
+        if body.box is None:
+            label, origin = f"{slot} lost", (8, 20 + slot * 22)
+        else:
+            x, y, w, h = map(int, body.box)
+            label, origin = str(slot), (x, max(18, y))
+            if body.joints is None:
+                cv2.rectangle(image, (x, y), (x + w, y + h), color, 2)
+            else:
+                points = np.rint(body.joints[:, :2]).astype(int)
+                for a, b in edges:
+                    if min(body.joints[a, 2], body.joints[b, 2]) > 0.3:
+                        cv2.line(image, points[a], points[b], color, 2, cv2.LINE_AA)
+        cv2.putText(image, label, origin, cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2, cv2.LINE_AA)
+
+
+def run(source, boxes, *, fps=None, out=None, pose=None, overlay=None):
     """Yield JSON-compatible records. FPS limits sampling, processed_fps measures throughput."""
     import cv2
 
@@ -19,26 +116,43 @@ def run(source, boxes, *, fps=None, out=None):
         raise ValueError("Expected a local video")
     if fps is not None and not 0 < fps < math.inf:
         raise ValueError("Expected a positive finite target fps")
-    tracker, perceiver, danger_model, state_model = Tracker(boxes), Perceiver(), DangerModel(), StateModel()
-    cap = cv2.VideoCapture(str(source))
+    if overlay is not None and (Path(overlay).exists() or Path(overlay).suffix.lower() != ".avi"):
+        raise ValueError("Expected a new AVI overlay path")
+    cached = None
+    if pose is not None:
+        path, key, cached = _cache(source, pose, fps, boxes)
+    pending = []
+    if cached is None:
+        tracker = Tracker(boxes) if pose is None else PoseTracker(boxes, pose)
+    perceiver, danger_model, state_model = Perceiver(), DangerModel(), StateModel()
+    cap = cv2.VideoCapture(str(source)) if cached is None or overlay is not None else None
+    writer = None
     try:
-        rate = cap.get(cv2.CAP_PROP_FPS)
-        if not cap.isOpened() or not 0 < rate < math.inf:
-            raise ValueError("Unreadable video or missing frame rate")
-        target = min(fps or rate, rate)
+        if cap is not None:
+            rate = cap.get(cv2.CAP_PROP_FPS)
+            if not cap.isOpened() or not 0 < rate < math.inf:
+                raise ValueError("Unreadable video or missing frame rate")
+            target = min(fps or rate, rate)
         processed = dropped = 0
         start = perf_counter()
         with Path(out).open("x") if out is not None else nullcontext() as stream:
-            while True:
-                ok, image = cap.read()
-                if not ok:
-                    if not processed:
-                        raise ValueError("Could not decode first frame")
-                    break
-                index = processed + dropped
-                frame = Frame(index / rate, image)
+            while cached is None or processed < len(cached):
+                if cap is not None:
+                    ok, image = cap.read()
+                    if not ok:
+                        if (
+                            not processed
+                            or cached is not None
+                            or processed + dropped < int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+                        ):
+                            raise ValueError("Could not decode video frame")
+                        break
+                    frame = Frame((processed + dropped) / rate, image)
+                else:
+                    # Pose-only replay has no pixels. The downstream placeholders use time only.
+                    frame = Frame(float(cached[processed]["t"]), np.empty((0, 0, 3), np.uint8))
                 t0 = perf_counter()
-                tracks = tracker.update(frame)
+                tracks = tracker.update(frame) if cached is None else _unpack(cached[processed])
                 t1 = perf_counter()
                 perception = perceiver.update(frame, tracks)
                 t2 = perf_counter()
@@ -46,12 +160,32 @@ def run(source, boxes, *, fps=None, out=None):
                 t3 = perf_counter()
                 state = state_model.update(frame, perception, danger)
                 t4 = perf_counter()
+                if overlay is not None:
+                    if writer is None:
+                        with Path(overlay).open("xb"):
+                            pass
+                        writer = cv2.VideoWriter(
+                            str(overlay), cv2.VideoWriter_fourcc(*"MJPG"), target, image.shape[1::-1]
+                        )
+                        if not writer.isOpened():
+                            raise ValueError("Cannot open overlay writer")
+                    _draw(image, tracks)
+                    writer.write(image)
                 processed += 1
-                while (processed + dropped) * target < processed * rate and cap.grab():
-                    dropped += 1
+                if cap is not None:
+                    while (processed + dropped) * target < processed * rate and cap.grab():
+                        dropped += 1
+                else:
+                    dropped = int(cached[processed - 1]["dropped"])
+                if pose is not None and cached is None:
+                    pending.append(_pack(tracks, dropped))
+                serialized = asdict(tracks)
+                for body in serialized["bodies"]:
+                    if body["joints"] is not None:
+                        body["joints"] = body["joints"].tolist()
                 record = {
                     "t": frame.t,
-                    "tracks": asdict(tracks),
+                    "tracks": serialized,
                     "perception": asdict(perception),
                     "danger": asdict(danger),
                     "state": asdict(state),
@@ -67,5 +201,13 @@ def run(source, boxes, *, fps=None, out=None):
                 if stream:
                     stream.write(json.dumps(record, allow_nan=False) + "\n")
                 yield record
+        if pending:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+                np.savez_compressed(tmp, key=key, rows=np.array(pending))
+            Path(tmp.name).replace(path)
     finally:
-        cap.release()
+        if cap is not None:
+            cap.release()
+        if writer is not None:
+            writer.release()

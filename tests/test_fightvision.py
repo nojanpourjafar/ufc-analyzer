@@ -13,7 +13,8 @@ from ufc_analyzer.vision.stages import DangerModel, Perceiver, StateModel
 from ufc_analyzer.vision.types import Body, Danger, FightState, Frame, Perception, Tracks
 
 
-def test_clip(tmp_path, capsys):
+@pytest.mark.parametrize("cut", [True, False])
+def test_clip(tmp_path, capsys, cut):
     cv2 = pytest.importorskip("cv2")
     video = tmp_path / "motion.avi"
     out = tmp_path / "motion.jsonl"
@@ -23,7 +24,7 @@ def test_clip(tmp_path, capsys):
     assert writer.isOpened()
     try:
         for i in range(8):
-            image = np.zeros((96, 160, 3), np.uint8)
+            image = np.full((96, 160, 3), 160 if cut and i >= 4 else 0, np.uint8)
             if i != 4:
                 image[24:64, 12 + i : 44 + i] = patches[0]
                 image[24:64, 110 - i : 142 - i] = patches[1]
@@ -37,7 +38,7 @@ def test_clip(tmp_path, capsys):
     rows = [json.loads(line) for line in out.read_text().splitlines()]
     assert [r["t"] for r in rows] == [0, 0.2, 0.4, 0.6]
     assert rows[1]["tracks"]["bodies"][0]["box"][0] == pytest.approx(14, abs=0.5)
-    assert [r["tracks"]["cut"] for r in rows] == [False, False, True, False]
+    assert [r["tracks"]["cut"] for r in rows] == [False, False, cut, False]
     for r in rows[2:]:
         assert all(b["status"] == "lost" and b["box"] is None for b in r["tracks"]["bodies"])
     swapped = list(run(video, boxes[::-1], fps=5))
@@ -143,4 +144,32 @@ def test_bad_index(index, field, value):
 def test_duplicate_bytes(index):
     (index.parent / "2025.avi").write_bytes(b"2024")
     with pytest.raises(ValueError, match="Duplicate video"):
+        split(index)
+
+
+def test_growth_and_freeze(index):
+    original = split(index)
+    entries = json.loads(index.read_text())
+    (index.parent / "new.avi").write_bytes(b"new")
+    entries.append(dict(entries[0], fight_id="early", date="2020-03-01", path="new.avi"))
+    index.write_text(json.dumps(entries))
+    grown = split(index)
+    assert grown["train"] == ["early", "2024"]
+    assert grown["validation"] == original["validation"] and grown["test"] == original["test"]
+    entries[0]["date"] = "2024-04-01"
+    index.write_text(json.dumps(entries))
+    with pytest.raises(ValueError, match="changed"):
+        split(index)
+    entries[0]["date"] = "2026-01-01"
+    index.write_text(json.dumps(entries))
+    main(["freeze", str(index)])
+    assert split(index)["frozen"]
+    (index.parent / "late.avi").write_bytes(b"late")
+    entries.append(dict(entries[0], fight_id="late", path="late.avi"))
+    index.write_text(json.dumps(entries))
+    with pytest.raises(ValueError, match="frozen"):
+        split(index)
+    lock = index.with_suffix(".split.json")
+    lock.write_text(json.dumps(dict(json.loads(lock.read_text()), frozen=False)))
+    with pytest.raises(ValueError, match="changed"):
         split(index)

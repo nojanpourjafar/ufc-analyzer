@@ -1,4 +1,4 @@
-"""Local footage index and immutable chronological split.
+"""Local footage index and freezable chronological split.
 
 INDEX is a JSON array of {path, fight_id, date, athlete_ids, start_offset, source, license}.
 Paths are relative to INDEX, IDs are strings, dates are YYYY-MM-DD and offsets are seconds.
@@ -7,23 +7,41 @@ Paths are relative to INDEX, IDs are strings, dates are YYYY-MM-DD and offsets a
 import hashlib
 import json
 import math
+import os
+import shutil
 from datetime import date
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 
 def _text(value):
     return isinstance(value, str) and bool(value.strip()) and value == value.strip()
 
 
+INDEX = Path("data/videos/index.json")
+FIELDS = ("path", "fight_id", "date", "source", "license")
+
+
+def file_hash(path):
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as file:
+        for block in iter(lambda: file.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def load_index(index, *, unseal=False):
     index = Path(index)
-    entries = json.loads(index.read_text())
+    return _validate(index, json.loads(index.read_text()), unseal)
+
+
+def _validate(index, entries, unseal):
     if not isinstance(entries, list) or not entries:
         raise ValueError("Expected a nonempty array of fights")
     fights, hashes = set(), set()
+    entries = [item.copy() if isinstance(item, dict) else item for item in entries]
     for i, item in enumerate(entries):
-        fields = ("path", "fight_id", "date", "source", "license")
-        if not isinstance(item, dict) or not all(_text(item.get(k)) for k in fields):
+        if not isinstance(item, dict) or not all(_text(item.get(k)) for k in FIELDS):
             raise ValueError(f"Invalid footage metadata at entry {i}")
         fight = item["fight_id"]
         if fight in fights:
@@ -43,20 +61,15 @@ def load_index(index, *, unseal=False):
         path = index.parent / item["path"]
         if not path.is_file() or not path.stat().st_size:
             raise ValueError(f"Missing or empty video: {path}")
-        digest = hashlib.sha256()
-        with path.open("rb") as video:
-            for block in iter(lambda: video.read(1024 * 1024), b""):
-                digest.update(block)
-        if digest.digest() in hashes:
+        digest = file_hash(path)
+        if digest in hashes:
             raise ValueError(f"Duplicate video: {fight}")
-        hashes.add(digest.digest())
-        item["sha256"] = digest.hexdigest()
+        hashes.add(digest)
+        item["sha256"] = digest
     return sorted(entries, key=lambda item: (item["date"], item["fight_id"]))
 
 
-def split(index, *, unseal=False):
-    """Train through 2024, validate on 2025, test retrospectively on 2026 and lock later dates."""
-    entries = load_index(index, unseal=unseal)
+def _snapshot(entries, frozen):
     groups = {"train": [], "validation": [], "test": []}
     athletes = {key: set() for key in groups}
     for item in entries:
@@ -64,17 +77,109 @@ def split(index, *, unseal=False):
         key = "train" if year < 2025 else "validation" if year == 2025 else "test"
         groups[key].append(item["fight_id"])
         athletes[key].update(item["athlete_ids"])
-    content = json.dumps([entries, groups], sort_keys=True, allow_nan=False)
+    payload = [entries, groups]
+    if frozen is not None:
+        payload.append(frozen)
+    content = json.dumps(payload, sort_keys=True, allow_nan=False)
     result = {
         **groups,
         "unseen_test_fighters": sorted(athletes["test"] - athletes["train"]),
         "sha256": hashlib.sha256(content.encode()).hexdigest(),
     }
-    lock = Path(index).with_suffix(".split.json")
-    try:
-        with lock.open("x") as stream:
-            json.dump(result, stream, indent=2)
-    except FileExistsError:
-        if json.loads(lock.read_text()) != result:
-            raise ValueError(f"Footage or locked split changed: {lock}")
+    if frozen is not None:
+        result["frozen"] = frozen
     return result
+
+
+def _verify(lock, entries):
+    if not lock.exists():
+        return False
+    old = json.loads(lock.read_text())
+    try:
+        ids = {fight for key in ("train", "validation", "test") for fight in old[key]}
+    except (KeyError, TypeError) as exc:
+        raise ValueError(f"Locked split changed: {lock}") from exc
+    previous = [item for item in entries if item["fight_id"] in ids]
+    if old != _snapshot(previous, old.get("frozen")):
+        raise ValueError(f"Footage or locked split changed: {lock}")
+    # Legacy split files were immutable.
+    frozen = old.get("frozen", True)
+    if frozen and len(previous) != len(entries):
+        raise ValueError(f"Cannot add fights to frozen split: {lock}")
+    return frozen
+
+
+def _write(path, value):
+    with NamedTemporaryFile(dir=path.parent, delete=False, mode="w") as stream:
+        json.dump(value, stream, indent=2, allow_nan=False)
+    Path(stream.name).replace(path)
+
+
+def split(index, *, unseal=False, freeze=False):
+    entries = load_index(index, unseal=unseal)
+    lock = Path(index).with_suffix(".split.json")
+    result = _snapshot(entries, _verify(lock, entries) or freeze)
+    _write(lock, result)
+    return result
+
+
+def _entries():
+    entries = json.loads(INDEX.read_text()) if INDEX.exists() else []
+    if not isinstance(entries, list):
+        raise TypeError("Expected an array of fights")
+    return entries
+
+
+def add(video, fight, date, athletes, source, license, offset=0):
+    entries = _entries()
+    entries.append(
+        {
+            "path": os.path.relpath(video, INDEX.parent),
+            "fight_id": fight,
+            "date": date,
+            "athlete_ids": athletes,
+            "source": source,
+            "license": license,
+            "start_offset": offset,
+        }
+    )
+    INDEX.parent.mkdir(parents=True, exist_ok=True)
+    validated = _validate(INDEX, entries, False)
+    _verify(INDEX.with_suffix(".split.json"), validated)
+    _write(INDEX, entries)
+
+
+def check():
+    import cv2
+
+    print(
+        f"Free disk space: {shutil.disk_usage(INDEX.parent if INDEX.parent.exists() else '.').free / 2**30:.2f} GiB"
+    )
+    for i, item in enumerate(_entries()):
+        if not isinstance(item, dict):
+            item = {}
+        missing = [k for k in FIELDS if not _text(item.get(k))]
+        if not item.get("athlete_ids"):
+            missing.append("athlete_ids")
+        if item.get("start_offset") is None:
+            missing.append("start_offset")
+        duration = fps = resolution = "?"
+        readable = False
+        if "path" not in missing and (INDEX.parent / item["path"]).is_file():
+            cap = cv2.VideoCapture(str(INDEX.parent / item["path"]))
+            try:
+                readable, image = cap.read()
+                if readable:
+                    resolution = f"{image.shape[1]}x{image.shape[0]}"
+                    rate = cap.get(cv2.CAP_PROP_FPS)
+                    if rate > 0:
+                        fps = f"{rate:g}"
+                        duration = f"{cap.get(cv2.CAP_PROP_FRAME_COUNT) / rate:.2f}s"
+            finally:
+                cap.release()
+        print(
+            item.get("fight_id") or f"entry {i}",
+            f"duration={duration} fps={fps} resolution={resolution}",
+            "readable=" + ("yes" if readable else "no"),
+            "missing=" + (",".join(missing) or "none"),
+        )
