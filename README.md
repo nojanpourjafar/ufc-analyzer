@@ -27,10 +27,6 @@ Ringside updates each fighter's chance to win, how the fight might end and the s
 - **Against live prices it loses.** Kalshi's market was more accurate on the matched fights, and the paper trades lost $5.23 on $77.23.
 - **Video is still in progress.** The code can track two fighters and collect submission labels, but it has not been trained on real fight footage, so video does not affect these odds.
 
-This concept shows how Ringside could spot submission threats in fight footage, but the video model hasn’t been trained yet.
-
-![Concept animation of two fighters with a submission risk estimate](docs/figures/fight-vision.gif)
-
 ## Why
 
 Most fight "prediction" projects quietly cheat. They train on the future, keep the source's winner-first ordering, or report accuracy with nothing to compare it to. This one is built around a stricter rule: **a prediction may only use what was known the night before the fight.**
