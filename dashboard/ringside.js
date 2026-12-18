@@ -10,9 +10,8 @@ const KIND = {"round start":"Start","round end":"End","takedown":"Takedown","tak
   "knockdown":"Knockdown","submission attempt":"Sub attempt","reversal":"Reversal"};
 const TYPES = ["Rear naked choke","Guillotine","Armbar","Triangle","Other"];
 let offset=0, playing=false, busy=false, lastTick=performance.now(), recent=false, swapped=false;
-let d=null, line=[], moves=[], events=[], duration=0, livePoints=[], seenOffset=0;
+let d=null, line=[], moves=[], events=[], duration=0, livePoints=[];
 let fighter="a", typeIndex=0, marks=[];
-const paper={pos:null, fees:0, cash:0, log:[]};
 const noteEl=document.querySelector("output");
 let noteTimer;
 function say(text){noteEl.textContent=text;clearTimeout(noteTimer);noteTimer=setTimeout(()=>noteEl.textContent="",3000);}
@@ -96,32 +95,35 @@ function renderMarket(m){
     "No Kalshi quotes at this moment (missing, stale or suspended). Everything else keeps running.");
 }
 function renderPaper(){
-  const q=d.market[paper.pos?.side];
-  if(!paper.pos&&d.value?.length&&d.phase==="Active"){
-    const v=d.value[0],mk=d.market[v.side];
-    if(mk){
-      const qty=10,cost=v.fee*qty;
-      paper.pos={side:v.side,qty,entry:mk.ask};paper.fees+=cost;
-      paper.log.unshift([clockText(),"Buy "+qty+" "+d.names[v.side==="a"?0:1]+" · "+cents(mk.ask),
-        "Model "+pct(v.p)+" vs ask "+cents(mk.ask)+" · net "+signed(v.edge*100,"")+" pts after costs"]);
-    }
-  }
-  const open=paper.pos&&q?(q.bid-paper.pos.entry)*paper.pos.qty:0;
-  show("account",(paper.pos?paper.pos.qty+" "+d.names[paper.pos.side==="a"?0:1]+" at "+cents(paper.pos.entry):"Flat")+
-    " · Fees "+money(paper.fees)+" · Session "+money(paper.cash+open-paper.fees)+(paper.pos?" at bid"+(q?"":" (no quote)"):""));
+  const a=d.paper;
+  if(!a)return show("account","Paper ledger off · start the server with a paper directory");
+  const held=a.positions.map(p=>p.qty+" "+d.names[p.side==="a"?0:1]+" at "+cents(p.avg)+(p.bid==null?" (no quote)":" · bid "+cents(p.bid))).join(" · ")||"Flat";
+  show("account",held+" · Fees "+money(a.fees)+" · Session "+money(a.pnl)+" · Ledger "+a.session);
   const body=$("trades");body.replaceChildren();
-  for(const row of paper.log){const tr=document.createElement("tr");row.forEach(t=>cell(tr,"td",t));body.append(tr);}
+  for(const t of a.trades){
+    const tr=document.createElement("tr");
+    [t.clock,(t.action==="buy"?"Buy ":"Sell ")+t.qty+" "+d.names[t.side==="a"?0:1]+" · "+cents(t.price)+" · fee "+money(t.fee),t.reason.text].forEach(x=>cell(tr,"td",x));
+    body.append(tr);
+  }
+}
+async function paperPost(path,body){
+  try{
+    const r=await (await fetch(path,{method:"POST",body:JSON.stringify({...body,o:Math.floor(offset)})})).json();
+    if(r.error)return say(r.error);
+    d.paper=r;renderPaper();return true;
+  }catch{say("Could not reach the paper ledger");}
+}
+async function buy(list){
+  if(!d||d.review)return;
+  const row=d[list]?.[0];
+  if(!row)return say("No "+(list==="value"?"best-value":"most-likely")+" pick right now");
+  if(await paperPost("/paper/buy",{side:row.side,list,qty:10}))say("Paper buy filled at the ask");
+}
+async function sellAll(){
+  if(!d?.paper?.positions.length)return say("No open paper positions");
+  if(await paperPost("/paper/sellall",{}))say("Paper positions closed at the bid");
 }
 function clockText(){return "R"+d.n+" "+mmss(Math.max(0,d.n*300-d.seconds));}
-function sellAll(){
-  if(!d||!paper.pos)return say("No open paper positions");
-  const q=d.market[paper.pos.side],name=d.names[paper.pos.side==="a"?0:1];
-  if(!q)return say("No quote to sell into");
-  paper.cash+=(q.bid-paper.pos.entry)*paper.pos.qty;
-  const cost=0.07*q.bid*(1-q.bid)*paper.pos.qty;paper.fees+=cost;
-  paper.log.unshift([clockText(),"Sell "+paper.pos.qty+" "+name+" · "+cents(q.bid),"Manual sell all"]);
-  paper.pos=null;renderPaper();say("Paper position closed at "+cents(q.bid));
-}
 function renderWhy(){
   const box=$("why");box.replaceChildren();
   const now=d.replay?offset:0,items=[...events,...moves].filter(e=>e.o<=now&&!e.text.match(/^(Start|End)$/)).sort((a,b)=>b.o-a.o).slice(0,5);
@@ -158,7 +160,8 @@ function render(next){
   tag();
   show("mode",d.replay?"Replay":"Live");
   show("clock",d.phase==="Active"?mmss(Math.max(0,d.n*300-d.seconds)):d.phase);
-  show("round","Round "+Math.max(d.n,1)+" of "+d.total+" · "+d.day+" · "+d.fight);
+  show("round",names[0]+" vs "+names[1]+" · "+d.day+" · Round "+Math.max(d.n,1)+" of "+d.total);
+  $("round").title="Fight "+d.fight;
   $("transport").hidden=!d.replay;
   if(d.phase==="Ended")pause();
   const feeds=d.replay?["Last play","Kalshi","Round stats"]:["ESPN","Last play","Stats A","Stats B","Kalshi"];
@@ -198,8 +201,7 @@ function render(next){
       $(id).append(li);
     }
   }
-  if(offset<seenOffset-1){paper.pos=null;paper.fees=paper.cash=0;paper.log=[];}
-  seenOffset=offset;renderPaper();renderWhy();renderMarks();renderPlot();
+  renderPaper();renderWhy();renderMarks();renderPlot();
 }
 
 function pause(){playing=false;show("play","Play");}
@@ -233,9 +235,9 @@ update();setInterval(update,1000);
 // Video: local file or camera, only ever read by this page
 const video=$("video"), canvas=document.createElement("canvas");
 const session=crypto.randomUUID();
-let name="", serial=0, pending=false, lastFrame=null, lastMediaTime=-1, fps=0, frames=0;
+let pose=null, name="", serial=0, pending=false, lastFrame=null, lastMediaTime=-1, fps=0, frames=0;
 function stop(){
-  serial++; name=""; lastFrame=null;lastMediaTime=-1;fps=0;
+  serial++;pose=null;drawPose();show("posenote",""); name=""; lastFrame=null;lastMediaTime=-1;fps=0;
   video.srcObject?.getTracks().forEach(t=>t.stop());
   video.srcObject=null;
   if(video.src)URL.revokeObjectURL(video.src);
@@ -243,17 +245,60 @@ function stop(){
   show("frame","Video missing");show("source","No video loaded. Choose authorized footage. Video never affects odds or forecasts.");show("signal","");
 }
 $("stop").onclick=stop;
+async function loadPose(file){
+  pose=null;show("posenote","Looking for stored pose…");
+  try{
+    const r=await (await fetch("/pose?"+encodeURIComponent(file),{signal:AbortSignal.timeout(8000)})).json();
+    if(name!==file)return;
+    pose=r.rows.length?r:null;
+    show("posenote",pose?"Pose from stored samples · every few seconds":"No pose for this video");
+  }catch{show("posenote","No pose for this video");}
+}
+const EDGES=[[0,1],[0,2],[1,3],[2,4],[5,6],[5,7],[7,9],[6,8],[8,10],[5,11],[6,12],[11,12],[11,13],[13,15],[12,14],[14,16]];
+function drawPose(){
+  const c=$("pose"),g=c.getContext("2d"),w=c.clientWidth,h=c.clientHeight;
+  if(c.width!==w||c.height!==h){c.width=w;c.height=h;}
+  g.clearRect(0,0,w,h);
+  if(!pose||video.hidden||!video.videoWidth)return;
+  const row=pose.rows.reduce((b,r)=>Math.abs(r.t-video.currentTime)<Math.abs(b.t-video.currentTime)?r:b);
+  if(Math.abs(row.t-video.currentTime)>3){show("posenote","No pose sample near this moment");return;}
+  show("posenote","Pose sample at "+mmss(row.t)+" · "+pose.rows.length+" samples");
+  const k=Math.min(w/video.videoWidth,h/video.videoHeight),ox=(w-video.videoWidth*k)/2,oy=(h-video.videoHeight*k)/2;
+  const sx=video.videoWidth*k/pose.size[0],sy=video.videoHeight*k/pose.size[1];
+  const X=x=>ox+x*sx,Y=y=>oy+y*sy,ink=getComputedStyle(document.body).getPropertyValue("--ink"),dark=swapped?1:0;
+  if(row.contact){
+    const [x,y,bw,bh]=row.contact;
+    g.setLineDash([8,5]);g.lineWidth=3;g.strokeStyle=getComputedStyle(document.body).getPropertyValue("--stone");
+    g.strokeRect(X(x),Y(y),bw*sx,bh*sy);g.setLineDash([]);
+    g.fillStyle=g.strokeStyle;g.font="700 14px Arial";g.fillText("Contact · one shared region",X(x),Y(y)-6);
+  }
+  row.bodies.forEach((j,i)=>{
+    if(!j)return; // lost bodies are never drawn
+    g.strokeStyle=i===dark?"#ff6684":"#fff";g.fillStyle=g.strokeStyle;
+    for(const [pass,width] of [[ink,7],[g.strokeStyle,3]]){
+      g.strokeStyle=pass;g.lineWidth=width;g.beginPath();
+      for(const [a,b] of EDGES)if(Math.min(j[a][2],j[b][2])>.3){g.moveTo(X(j[a][0]),Y(j[a][1]));g.lineTo(X(j[b][0]),Y(j[b][1]));}
+      g.stroke();
+    }
+    for(const p of j)if(p[2]>.3){ // circles for the dark shorts, squares for white: readable without colour
+      g.fillStyle=i===dark?"#ff6684":"#fff";g.beginPath();
+      if(i===dark)g.arc(X(p[0]),Y(p[1]),4,0,7);else g.rect(X(p[0])-4,Y(p[1])-4,8,8);
+      g.fill();
+    }
+  });
+}
+setInterval(drawPose,100);
 function start(label){video.hidden=false;$("empty").hidden=true;$("stop").hidden=false;show("source",label);show("frame","Video loaded");}
 $("file").onchange=()=>{
   const file=$("file").files[0];if(!file)return;
-  stop();name=file.name;video.src=URL.createObjectURL(file);start(name);$("file").value="";
+  stop();name=file.name;video.src=URL.createObjectURL(file);start(name);$("file").value="";loadPose(name);
 };
 $("camera").onclick=async()=>{
   stop();
   try{
     video.srcObject=await navigator.mediaDevices.getUserMedia({video:true,audio:false});
     video.srcObject.getVideoTracks()[0].onended=()=>{stop();show("source","Camera disconnected");};
-    name="camera-"+Date.now()+".mp4";start("Not recording. Save matching footage separately as data/videos/"+name);
+    name="camera-"+Date.now()+".mp4";show("posenote","No pose for this video");start("Not recording. Save matching footage separately as data/videos/"+name);
     await video.play();
   }catch{stop();show("source","Camera unavailable");}
 };
@@ -313,6 +358,8 @@ const commands={
   p:toggle,
   b(){if(!d?.replay)return say("Replay needs a replay session");setRange(true);offset=Math.max(0,offset-120);playing=true;lastTick=performance.now();show("play","Pause");update();say("Replaying the last two minutes");},
   f:sellAll,
+  v:()=>buy("value"),
+  l:()=>buy("likely"),
   s(){swapped=!swapped;if(d){tag();say("Names swapped · dark shorts now "+d.names[swapped?1:0]);}},
   m:()=>save("","Moment",true),
   e:()=>save("","Finish",true),

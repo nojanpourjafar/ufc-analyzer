@@ -16,13 +16,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock, Thread
 from types import SimpleNamespace
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 from urllib.request import Request, urlopen
 
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from ufc_analyzer import inplay
+from ufc_analyzer import inplay, paper
 from ufc_analyzer import inplay_data as data
 from ufc_analyzer import inplay_history as history
 from ufc_analyzer import inplay_risk as risk
@@ -181,6 +181,11 @@ class Fight:
         self.cutoff = day
         self.cached = None
         self.end = None
+        self.ledger = None
+
+    def at(self, o):
+        """Fight time for a replay offset, or now when live."""
+        return min(self.end, self.start + o) if self.start is not None else time.time()
 
     def state(self, now):
         replay = self.start is not None
@@ -281,6 +286,46 @@ class Fight:
             "duration": self.end - self.start if replay and self.end else None,
         }
 
+    def paper(self, now=None):
+        if self.ledger is None:
+            return None
+        state = self.state(self.at(now) if now is not None else time.time())
+        return self.ledger.summary({k: v["bid"] for k, v in state["market"].items()})
+
+    def trade(self, action, side, qty, source, o):
+        """Paper fill at the server's own quote. The browser only names the side, size and list."""
+        if self.ledger is None:
+            raise ValueError("Paper ledger is off")
+        now = self.at(o)
+        s = self.state(now)
+        q = s["market"].get(side)
+        if not q:
+            raise ValueError("No quote to trade against")
+        n, sec = s["n"], s["seconds"]
+        clock = f"R{n} {int(max(0, n * 300 - sec)) // 60}:{int(max(0, n * 300 - sec)) % 60:02d}"
+        name = self.names[side == "b"]
+        if action == "buy":
+            row = (
+                next((r for r in s.get(source, []) if r["side"] == side), None)
+                if source in ("likely", "value")
+                else None
+            )
+            if row is None:
+                raise ValueError("That pick is not on the " + str(source) + " list right now")
+            price = q["ask"]
+            edge = row["p"] - price - paper.fee(1, price)
+            reason = {
+                "list": source,
+                "model_p": row["p"],
+                "price": price,
+                "edge": round(edge, 6),
+                "text": paper.reason_text(name, row["p"], price, edge, source),
+            }
+        else:
+            price = q["bid"]
+            reason = {"list": None, "model_p": s["p"][side], "price": price, "text": "Manual " + source}
+        return self.ledger.trade(action, side, qty, float(price), reason, clock, now)
+
     def timeline(self, step=15):
         """Replay-only series for the whole-fight plot, from the same causal state used on screen."""
         if self.cached is None:
@@ -341,6 +386,48 @@ def replay_fight(key):
         fight.books[side] = Book(read_books(c, ticker))
     c.close()
     return fight
+
+
+def pose_for(video):
+    """Stored skeletons for an indexed video file name, or None. Reads caches only, never decodes video."""
+    from ufc_analyzer.vision.dataset import INDEX
+
+    # Plain read: the footage itself may be offloaded, and only its name and hash are needed here.
+    item = (
+        next((r for r in json.loads(INDEX.read_text()) if Path(r["path"]).name == video), None)
+        if INDEX.exists()
+        else None
+    )
+    if not item:
+        return None
+    named = Path("data/pose") / (item["fight_id"] + ".npz")
+    for file in (
+        [named] if named.exists() else sorted(Path("data/pose").glob("*.npz")) if item.get("sha256") else []
+    ):
+        with np.load(file, allow_pickle=False) as z:
+            if item.get("sha256") and ("sha256" not in z.files or z["sha256"].item() != item["sha256"]):
+                continue
+            r, rows = z["rows"], []
+            for row in r:
+                bodies = [
+                    np.round(row["joints"][i], 1).tolist() if row["confidence"][i] > 0 else None
+                    for i in (0, 1)
+                ]
+                box = row["contact"] if "contact" in r.dtype.names and row["contact"][2] > 0 else None
+                rows.append(
+                    {
+                        "t": float(row["t"]),
+                        "bodies": bodies,
+                        "contact": None if box is None else [round(float(v), 1) for v in box],
+                    }
+                )
+            return {
+                "fight": item["fight_id"],
+                "names": item.get("names"),
+                "size": z["size"].tolist(),
+                "rows": rows,
+            }
+    return None
 
 
 def get(url, timed=False):
@@ -629,7 +716,12 @@ class Handler(BaseHTTPRequestHandler):
                 now = min(fight.end, fight.start + int(url.query))
             with fight.lock:
                 state = fight.state(now)
+                state["paper"] = fight.ledger and fight.ledger.summary(
+                    {k: v["bid"] for k, v in state["market"].items()}
+                )
             self.send(state)
+        elif url.path == "/pose":
+            self.send(pose_for(unquote(url.query)) or {"rows": []})
         elif url.path == "/timeline" and fight.start is not None:
             with fight.lock:
                 self.send(fight.timeline())
@@ -659,6 +751,35 @@ class Handler(BaseHTTPRequestHandler):
             fight = self.server.fight.key
             selected = self.server.fight
             indexed = hasattr(selected, "player")
+            if self.path.startswith("/paper/"):
+                args = json.loads(raw)
+                if getattr(selected, "ledger", None) is None:
+                    raise ValueError("Paper ledger is off")
+                with selected.lock:
+                    if self.path == "/paper/buy":
+                        selected.trade(
+                            "buy", args["side"], args.get("qty", 10), args.get("list"), args.get("o", 0)
+                        )
+                    elif self.path in ("/paper/sell", "/paper/sellall"):
+                        sides = (
+                            [args["side"]]
+                            if self.path == "/paper/sell"
+                            else list(selected.ledger.positions())
+                        )
+                        if not sides:
+                            raise ValueError("No open paper positions")
+                        for side in sides:
+                            have = selected.ledger.positions().get(side, {}).get("qty", 0)
+                            selected.trade(
+                                "sell",
+                                side,
+                                have if self.path == "/paper/sellall" else args["qty"],
+                                "sell all" if self.path == "/paper/sellall" else "sell",
+                                args.get("o", 0),
+                            )
+                    else:
+                        return self.send_error(404)
+                    return self.send(selected.paper(args.get("o", 0)))
             if hasattr(selected, "contact"):
                 from scripts import ufc_feedback as feedback
 
@@ -760,6 +881,8 @@ def main():
     mode.add_argument("--review", help="Local footage only, use manifest fight ID")
     mode.add_argument("--replay", default=DEFAULT)
     p.add_argument("--open", action="store_true")
+    p.add_argument("--paper-dir", default="data/paper", help="Where the paper ledger is kept")
+    p.add_argument("--session", help="Paper ledger name (default: fight and date)")
     p.add_argument("--port", type=int, default=8765)
     args = p.parse_args()
     if args.repeat and not args.label:
@@ -787,6 +910,10 @@ def main():
             )
         else:
             fight = (live_fight if args.live else replay_fight)(key)
+            fight.ledger = paper.Ledger(
+                args.paper_dir,
+                args.session or key.replace("/competitions/", "-") + "-" + date.today().isoformat(),
+            )
     except (ValueError, KeyError, OSError) as e:
         p.error(str(e))
     with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:

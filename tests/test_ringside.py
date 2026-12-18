@@ -139,3 +139,20 @@ def test_ringside_files_are_served():
         screen.UI / "ringside.html"
     ).read_text()
     assert "/style.css" not in (screen.UI / "ringside.html").read_text()
+
+
+def test_trade_reason_comes_from_server_inputs(tmp_path):
+    from ufc_analyzer import paper
+
+    f = replay_with_market()
+    f.ledger = paper.Ledger(tmp_path, "t")
+    with pytest.raises(ValueError, match="quote"):
+        f.trade("buy", "b", 10, "likely", 361)  # no quote on that side
+    row = f.trade("buy", "a", 10, "likely", 361)
+    assert row["price"] == 0.25 and row["reason"]["list"] == "likely" and "ask 25¢" in row["reason"]["text"]
+    assert row["reason"]["edge"] == pytest.approx(
+        row["reason"]["model_p"] - 0.25 - paper.fee(1, 0.25), abs=1e-6
+    )
+    sold = f.trade("sell", "a", 10, "sell all", 361)
+    assert sold["price"] == 0.24 and f.paper(361)["positions"] == []
+    assert f.paper(361)["pnl"] == pytest.approx(-0.1 - row["fee"] - sold["fee"])

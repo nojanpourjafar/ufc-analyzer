@@ -11,6 +11,7 @@
 <main>
 <figure class="stage">
 <video id="video" playsinline muted controls hidden></video>
+<canvas id="pose" aria-hidden="true"></canvas><div class="posenote" id="posenote" role="status"></div>
 <div class="empty" id="empty"><h2>No video loaded</h2><p id="source">Choose authorized footage. Video never affects odds or forecasts.</p>
 <div class="actions"><input type="file" id="file" accept="video/*" aria-label="Authorized footage"><button id="camera">Camera</button></div></div>
 <div class="tag left" id="tag0"><strong data-n="0"></strong><span data-market="0"></span></div>
@@ -52,6 +53,7 @@
 <button data-key="p"><kbd>P</kbd> <span id="play">Play</span></button>
 <button data-key="b"><kbd>B</kbd> Replay 2 min</button>
 <button data-key="f"><kbd>F</kbd> Sell all</button>
+<button data-key="v"><kbd>V</kbd> Buy best value</button><button data-key="l"><kbd>L</kbd> Buy most likely</button>
 <span id="transport" class="keyset" hidden><button id="reset">Start</button><button id="forward">+60 s</button>
 <select id="speed" aria-label="Replay speed"><option>1</option><option>10</option><option selected>30</option></select><span>× speed</span></span>
 </div>
