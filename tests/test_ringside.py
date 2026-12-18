@@ -104,3 +104,38 @@ def test_auto_selects_only_one_in_progress_bout(monkeypatch):
     bout["status"]["type"]["state"] = "post"
     with pytest.raises(ValueError, match="locked"):
         screen.active_bout()
+
+
+def replay_with_market():
+    f = fight()
+    f.start, f.end = 0, 400
+    f.books = {"a": Book([f.quotes["a"]])}
+    return f
+
+
+def test_missing_inputs_do_not_crash_the_screen_state():
+    import json
+
+    f = replay_with_market()
+    full = f.state(361)
+    assert full["market"]["a"]["bid"] == 0.24 and "b" not in full["market"]
+    f.books.clear()
+    f.rounds.clear()
+    bare = f.state(361)
+    assert bare["market"] == {} and bare["stats"] is None and not bare["likely"]
+    assert bare["vision"]["available"] and bare["vision"]["trained"] is False
+    json.dumps(bare, allow_nan=False)
+    line = f.timeline(step=100)
+    assert line["points"][-1]["mid"] is None and line["points"][0]["o"] == 0
+    assert {e["k"] for e in line["events"]} >= {"round start", "round end"}
+
+
+def test_buy_ask_clears_threshold():
+    assert screen.buy_ask(0.5) == 42 and screen.buy_ask(0.04) is None
+
+
+def test_ringside_files_are_served():
+    assert (screen.UI / "ringside.css").is_file() and "/ringside.css" in (
+        screen.UI / "ringside.html"
+    ).read_text()
+    assert "/style.css" not in (screen.UI / "ringside.html").read_text()

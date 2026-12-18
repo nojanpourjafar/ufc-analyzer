@@ -77,6 +77,47 @@ def rank(probs, quotes, now, replay=False):
     )
 
 
+def buy_ask(p):
+    """Highest ask in cents that still clears the five-point net margin, or None."""
+    for cents in range(98, 0, -1):
+        limit = (cents + 1) / 100
+        if limit < 1 and p - limit - fee(limit) >= 0.05:
+            return cents
+    return None
+
+
+def vision(now):
+    """Current vision-stage outputs. Placeholders stay marked untrained until real models replace them."""
+    try:
+        from ufc_analyzer.vision import stages
+        from ufc_analyzer.vision.types import Body, Frame, Tracks
+
+        frame = Frame(now, np.zeros((1, 1, 3), np.uint8))
+        lost = Body("lost", None, None, 0.0)
+        tracks = Tracks(now, (lost, lost), False)
+        seen = stages.Perceiver().update(frame, tracks)
+        danger = stages.DangerModel().update(tracks, seen)
+        state = stages.StateModel().update(frame, seen, danger)
+    except Exception as e:  # noqa: BLE001  missing cv2 or a stage mid-edit must never take the page down
+        return {"available": False, "error": str(e)}
+    return {
+        "available": True,
+        "position": seen.position,
+        "position_confidence": seen.position_confidence,
+        "position_trained": seen.position_trained,
+        "actions_trained": seen.actions_trained,
+        "top": seen.top,
+        "actions": seen.actions,
+        "submission_attempt": danger.submission_attempt,
+        "finish": danger.finish,
+        "horizon": danger.horizon,
+        "win": state.win,
+        "momentum": state.momentum,
+        "trained": state.trained,
+        "reasons": state.reasons,
+    }
+
+
 def clock(plays, now):
     phase = "Waiting"
     n = 0
@@ -138,6 +179,8 @@ class Fight:
         self.lock = Lock()
         self.stats = None
         self.cutoff = day
+        self.cached = None
+        self.end = None
 
     def state(self, now):
         replay = self.start is not None
@@ -191,6 +234,17 @@ class Fight:
                 for k in ("ESPN", "Stats A", "Stats B", "Kalshi")
             ):
                 reason = "Missing or stale feed"
+        market = {}
+        for side, q in quotes.items():
+            if q and q.get("bid") is not None and q.get("ask") is not None:
+                mid = (q["bid"] + q["ask"]) / 2
+                old = self.books[side].at(now - 60, 59) if replay and side in self.books else None
+                market[side] = {
+                    "bid": q["bid"],
+                    "ask": q["ask"],
+                    "mid": mid,
+                    "change60": mid - (old["bid"] + old["ask"]) / 2 if old else None,
+                }
         if phase != "Active" or not rounds or n - 1 != len(rounds):
             reason = "Need an active round and complete previous rounds"
         if not reason and max(p["a"], p["b"]) < 0.55:
@@ -221,7 +275,36 @@ class Fight:
             "replay": replay,
             "events": bool(self.pbp),
             "history": [round(pa[0]), round(pb[0])],
+            "market": market,
+            "vision": vision(now),
+            "offset": now - self.start if replay else None,
+            "duration": self.end - self.start if replay and self.end else None,
         }
+
+    def timeline(self, step=15):
+        """Replay-only series for the whole-fight plot, from the same causal state used on screen."""
+        if self.cached is None:
+            points = []
+            for o in [*range(0, int(self.end - self.start), step), int(self.end - self.start)]:
+                s = self.state(self.start + o)
+                m = s["market"].get("a")
+                points.append(
+                    {
+                        "o": o,
+                        "s": s["seconds"],
+                        "n": s["n"],
+                        "p": s["p"]["a"],
+                        "mid": m and m["mid"],
+                        "buy": buy_ask(s["p"]["a"]) if s["through"] else None,
+                    }
+                )
+            events = []
+            for ts, kind, _ in self.plays:
+                if self.start <= ts <= self.end and (kind in risk.ACTIONS or kind.startswith("round ")):
+                    n, seconds = clock(self.plays, ts)[:2]
+                    events.append({"o": round(ts - self.start), "k": kind, "n": n, "s": seconds})
+            self.cached = {"points": points, "events": events}
+        return self.cached
 
 
 def replay_fight(key):
@@ -547,7 +630,10 @@ class Handler(BaseHTTPRequestHandler):
             with fight.lock:
                 state = fight.state(now)
             self.send(state)
-        elif url.path in ("/", "/style.css", "/ringside.js"):
+        elif url.path == "/timeline" and fight.start is not None:
+            with fight.lock:
+                self.send(fight.timeline())
+        elif url.path in ("/", "/ringside.css", "/ringside.js"):
             file = UI / ("ringside.html" if url.path == "/" else url.path[1:])
             self.send(
                 file.read_text(),
