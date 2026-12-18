@@ -107,6 +107,7 @@ def test_empty_detections_expire_the_carried_region():
     ],
 )
 def test_exit_identity_is_symmetric_and_abstains_on_ties(seed, exit_colors, expected):
+    pytest.importorskip("cv2", reason="shorts colour histograms need OpenCV (pip install -e '.[vision]')")
     tracker = ContactTracker()
     tracker.update(Tracks(0, seed, False), image(BLUE, RED))
     overlap = (body(96, 80), body(117, 80))

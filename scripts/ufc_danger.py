@@ -26,11 +26,14 @@ def build_labels(data=DATA):
     """(events, covered fights, round lengths). Covered = play-by-play exists, so no attempt there means none."""
     events = dg.founder_events(data / "labels" / "contact.jsonl")
     covered, lengths = set(), {}
-    results = pd.read_csv(data / "fights.csv")
-    results = results[results.method == "Submission"]
-    finish = {
-        (r.date, frozenset((name_key(r.fighter_a), name_key(r.fighter_b)))): r for r in results.itertuples()
-    }
+    finish = {}
+    if (data / "fights.csv").exists():  # local results file; a fresh clone has none
+        results = pd.read_csv(data / "fights.csv")
+        results = results[results.method == "Submission"]
+        finish = {
+            (r.date, frozenset((name_key(r.fighter_a), name_key(r.fighter_b)))): r
+            for r in results.itertuples()
+        }
     db = data / "archive.sqlite"
     if db.exists():
         for key, day, a, b, plays in sqlite3.connect(db).execute("select id, day, a, b, plays from fights"):
