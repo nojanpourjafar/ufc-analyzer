@@ -2,7 +2,6 @@
 
 import argparse
 import sys
-from bisect import bisect_right
 from pathlib import Path
 from time import perf_counter
 
@@ -26,15 +25,6 @@ def track(item, start, end, model=DEFAULT_MODEL):
     cap = cv2.VideoCapture(str(INDEX.parent / item["path"]))
     try:
         rate = cap.get(cv2.CAP_PROP_FPS)
-        cache = Path("data/pose") / (item["fight_id"] + ".npz")
-        if cache.exists():
-            with np.load(cache) as archive:
-                rows = archive["rows"]
-                pair = rows[
-                    ((rows["t"] <= start) & (rows["t"] > start - 1)) & (rows["confidence"].min(axis=1) > 0)
-                ]
-                if len(pair) and archive["sha256"].item() == item["sha256"]:
-                    item = dict(item, boxes=pair[0]["boxes"], boxes_at=float(pair[0]["t"]))
         tracker = PoseTracker(item["boxes"], model)
 
         def read():
@@ -51,7 +41,7 @@ def track(item, start, end, model=DEFAULT_MODEL):
         if seed < start and not cap.set(0, seed * 1000):
             raise ValueError("Seed seek failed")
         if seed < start:
-            tracker.update(Frame(seed, read()), live=item["live"])
+            tracker.update_live(Frame(seed, read()), item["live"])
         first = round(start * rate)
         if not cap.set(cv2.CAP_PROP_POS_FRAMES, first):
             raise ValueError("Seek failed")
@@ -65,7 +55,7 @@ def track(item, start, end, model=DEFAULT_MODEL):
             frame = Frame(target / rate, read())
             pos += 1
             before = perf_counter()
-            tracks = tracker.update(frame, live=item["live"])
+            tracks = tracker.update_live(frame, item["live"])
             yield frame, tracks, perf_counter() - before
     finally:
         cap.release()
@@ -154,10 +144,6 @@ def render(rows, item, n, offset, skip=0):
             continue
         elapsed = frame.t - offset
         remain = round(300 - elapsed)
-        # Reviewed scorebug rollovers in source seconds. Graphics lag the active clock.
-        if item["fight_id"] == "401867610" and 1207 <= frame.t < 1216:
-            rollovers = (1207.07, 1208.07, 1209.07, 1210.20, 1211.07, 1212.07, 1213.07, 1214.21, 1215.08)
-            remain = 64 - bisect_right(rollovers, frame.t)
         state = get_state(elapsed) if get_state else None
         canvas = Image.new("RGB", (880, 520), INK)
         d = ImageDraw.Draw(canvas)

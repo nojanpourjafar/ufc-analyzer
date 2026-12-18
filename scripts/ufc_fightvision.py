@@ -8,16 +8,35 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ufc_analyzer.vision.dataset import INDEX, add, check, load_index, split, training_entry
+from ufc_analyzer.vision.dataset import INDEX, _verify, add, check, load_index, split, training_entry
 from ufc_analyzer.vision.pipeline import cache_rounds, run
 from ufc_analyzer.vision.pose import DEFAULT_MODEL
 
 
-def export_windows(fight, out):
+def _check_bouts(index):
+    seen = set()
+    for item in json.loads(Path(index).read_text()):
+        pair = (item["date"], frozenset(item["athlete_ids"]))
+        if pair in seen:
+            raise ValueError(f"Duplicate bout: {item['fight_id']}")
+        seen.add(pair)
+
+
+def export_windows(fight, out, *, pilot_holdout=None):
     """Export up to three seconds of causal history, never across a round break."""
     from scripts.ufc_feedback import active_marks
 
-    item = training_entry(INDEX, fight)
+    _check_bouts(INDEX)
+    if pilot_holdout is None:
+        item = training_entry(INDEX, fight)
+    else:
+        pilot = load_index(INDEX)
+        if _verify(INDEX.with_suffix(".split.json"), pilot):
+            raise ValueError("Pilot exports are disabled after the split is frozen")
+        entries = {item["fight_id"]: item for item in pilot}
+        if pilot_holdout == fight or pilot_holdout not in entries or fight not in entries:
+            raise ValueError("Pilot requires two distinct indexed fights")
+        item = entries[fight]
     marks = active_marks(fight, Path(item["path"]).name, item["sha256"])
     if not item.get("live"):
         raise ValueError("Review live intervals before exporting")
@@ -29,6 +48,8 @@ def export_windows(fight, out):
             for start, end in item["live"]:
                 if start <= t < end:
                     row = {**mark, "start": max(start, t - 3), "end": t}
+                    if pilot_holdout is not None:
+                        row["pilot_holdout"] = pilot_holdout
                     print(json.dumps(row, allow_nan=False), file=stream)
                     break
 
@@ -86,6 +107,11 @@ def main(argv=None):
     commands = parser.add_subparsers(required=True, dest="command")
     export = commands.add_parser("export")
     export.add_argument("fight")
+    export.add_argument(
+        "--pilot-holdout",
+        metavar="FIGHT",
+        help="Perception pilot only: exclude this fight from training instead of using the date split",
+    )
     export.add_argument("--out", type=Path, required=True)
     cache = commands.add_parser("cache")
     cache.add_argument("fight")
@@ -114,7 +140,7 @@ def main(argv=None):
         if args.command == "queue":
             return queue_plays()
         if args.command == "export":
-            return export_windows(args.fight, args.out)
+            return export_windows(args.fight, args.out, pilot_holdout=args.pilot_holdout)
         if args.command == "cache":
             for item in load_index(INDEX):
                 if item["fight_id"] == args.fight and item.get("boxes") and item.get("live"):
@@ -128,6 +154,7 @@ def main(argv=None):
         if args.command == "check":
             return check()
         if args.command in ("split", "freeze"):
+            _check_bouts(args.index)
             result = split(args.index, freeze=args.command == "freeze")
             print("Frozen" if result["frozen"] else "Open")
             for key in ("train", "validation", "test", "unseen_test_fighters"):
@@ -149,7 +176,7 @@ def main(argv=None):
             print(f"{row['t']:.3f}s {cut}{status} | position unknown | danger unknown | win {a:.0%}/{b:.0%}")
         print(f"{count} processed | {row['processed_fps']:.2f} fps | {row['dropped']} dropped")
         print("Mean ms/frame", *(f"{k}={v / count:.3f}" for k, v in totals.items()))
-    except (OSError, ValueError, TypeError) as exc:
+    except (OSError, ValueError, TypeError, KeyError) as exc:
         parser.error(str(exc))
 
 

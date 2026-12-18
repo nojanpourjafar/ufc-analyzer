@@ -4,13 +4,17 @@ Run python -m scripts.ufc_feedback scan|train from the project root.
 """
 
 import argparse
+import fcntl
 import hashlib
 import json
+import logging
 import math
+import os
 import re
 import time
 from collections import defaultdict, deque
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from threading import Lock
 from uuid import uuid4
 
@@ -20,7 +24,7 @@ from scripts.ufc_clip import normalized
 from scripts.ufc_vision import mobilenet_features
 from ufc_analyzer.inplay import ROOT
 from ufc_analyzer.inplay_data import timeline
-from ufc_analyzer.inplay_training import save
+from ufc_analyzer.vision.dataset import _write as save
 
 ATTEMPTS = dict(zip("12345", ("rear naked choke", "guillotine", "armbar", "triangle", "other")))
 POSITIONS = dict(zip("gmhdke", ("guard", "mount", "half guard", "side control", "back control", "standing")))
@@ -61,7 +65,9 @@ def mark(fight, video, t, key, *, sha256=None, fighter=None, repeat=None, source
     with LOCK:
         ROOT.mkdir(exist_ok=True)
         if sha256 is not None:
-            return _record(fight, video, t, key, sha256, fighter, repeat, source, request_id)
+            with (ROOT / "index_feedback.jsonl").open("a+b") as stream:
+                fcntl.flock(stream, fcntl.LOCK_EX)
+                return _record(stream, fight, video, t, key, sha256, fighter, repeat, source, request_id)
         labels = read("feedback.json", [])
         if key in "abu":
             i = next(
@@ -99,28 +105,60 @@ def marks(fight, video):
     return [r for r in read("feedback.json", []) if (r["fight"], r["video"]) == (fight, video)]
 
 
-def _events(fight, video, sha256):
+def backup_marks():
     path = ROOT / "index_feedback.jsonl"
     if path.exists():
-        with path.open() as stream:
-            for line in stream:
-                row = json.loads(line)
-                if (row["fight"], row["video"], row["sha256"]) == (fight, video, sha256):
-                    yield row
+        with LOCK, path.open("rb") as stream:
+            fcntl.flock(stream, fcntl.LOCK_SH)
+            with NamedTemporaryFile(dir=ROOT, prefix="index_feedback.", suffix=".bak", delete=False) as copy:
+                copy.write(stream.read())
+
+
+def _events(stream, fight, video, sha256):
+    stream.seek(0)
+    for number, line in enumerate(stream, 1):
+        try:
+            row = json.loads(line)
+            if (
+                not all(
+                    isinstance(row[k], str) for k in ("fight", "video", "sha256", "label", "id", "source")
+                )
+                or row["label"] not in (*INDEX_KEYS.values(), "undo")
+                or row["fighter"] not in ("A", "B")
+                or type(row["t"]) not in (int, float)
+                or not 0 <= row["t"] < 86400
+                or (row["repeat"] is not None and not isinstance(row["repeat"], str))
+                or (row["label"] == "undo" and not isinstance(row["target"], str))
+            ):
+                raise ValueError
+        except (ValueError, KeyError, TypeError, RecursionError):
+            logging.getLogger(__name__).warning("Skipping corrupt mark at %s:%d", stream.name, number)
+            continue
+        if (row["fight"], row["video"], row["sha256"]) == (fight, video, sha256):
+            yield row
 
 
 def active_marks(fight, video, sha256):
     """Replay the indexed event log without changing the original marks."""
+    path = ROOT / "index_feedback.jsonl"
+    if not path.exists():
+        return []
+    with LOCK, path.open("rb") as stream:
+        fcntl.flock(stream, fcntl.LOCK_SH)
+        return _active(_events(stream, fight, video, sha256))
+
+
+def _active(events):
     active = {}
-    for row in _events(fight, video, sha256):
+    for row in events:
         if row["label"] == "undo":
-            active.pop(row["target"])
+            active.pop(row["target"], None)
         else:
             active[row["id"]] = row
     return [r for r in active.values() if r["repeat"] is None or r["repeat"] in active]
 
 
-def _record(fight, video, t, key, sha256, fighter, repeat, source, request_id):
+def _record(stream, fight, video, t, key, sha256, fighter, repeat, source, request_id):
     if (
         not isinstance(sha256, str)
         or not re.fullmatch("[a-f0-9]{64}", sha256)
@@ -128,10 +166,11 @@ def _record(fight, video, t, key, sha256, fighter, repeat, source, request_id):
         or (key != "u" and fighter not in ("A", "B"))
     ):
         raise ValueError("Invalid hash, source or fighter")
+    events = list(_events(stream, fight, video, sha256))
     if request_id is not None:
         if not isinstance(request_id, str) or not re.fullmatch("[a-f0-9]{32}", request_id):
             raise ValueError("Invalid request ID")
-        for row in _events(fight, video, sha256):
+        for row in events:
             if row["id"] == request_id:
                 if key == "u":
                     same = row["label"] == "undo" and (row["repeat"] is None) == (repeat is None)
@@ -147,7 +186,7 @@ def _record(fight, video, t, key, sha256, fighter, repeat, source, request_id):
     if key == "u":
         if repeat is not None and repeat is not True and not isinstance(repeat, str):
             raise ValueError("Invalid undo mode")
-        rows = active_marks(fight, video, sha256)
+        rows = _active(events)
         last = next(
             (
                 r
@@ -161,7 +200,7 @@ def _record(fight, video, t, key, sha256, fighter, repeat, source, request_id):
         item = {**last, "label": "undo", "target": last["id"]}
     else:
         if repeat is not None:
-            pending = queue(fight, video, sha256=sha256, repeat=True)["moments"]
+            pending = _repeats([r for r in _active(events) if r["source"] == "person"])["moments"]
             if source != "person" or not any((r["id"], r["t"]) == (repeat, t) for r in pending):
                 raise ValueError("Invalid or already answered repeat")
         item = {
@@ -177,8 +216,14 @@ def _record(fight, video, t, key, sha256, fighter, repeat, source, request_id):
         if key in ATTEMPTS or key in POSITIONS:
             item["type"] = ATTEMPTS.get(key) or POSITIONS[key]
     item.update(id=request_id or uuid4().hex, received=time.time())
-    with (ROOT / "index_feedback.jsonl").open("a") as stream:
-        stream.write(json.dumps(item, allow_nan=False) + "\n")
+    line = json.dumps(item, allow_nan=False).encode() + b"\n"
+    if stream.seek(0, os.SEEK_END):
+        stream.seek(-1, os.SEEK_END)
+        if stream.read(1) != b"\n":
+            line = b"\n" + line
+    stream.write(line)
+    stream.flush()
+    os.fsync(stream.fileno())
     return item
 
 

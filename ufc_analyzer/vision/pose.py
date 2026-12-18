@@ -110,15 +110,6 @@ class PoseTracker:
         self.last = [None, None]
         self.contact = None
 
-    def swap(self):
-        """Reverse the slot identities for subsequent frames."""
-        self.boxes = self.boxes[::-1]
-        self.velocity = self.velocity[::-1]
-        self.last.reverse()
-        self.joints.reverse()
-        if self.previous is not None:
-            self.colours = self.colours[::-1]
-
     def _cost(self, i, candidate, t):
         box, joints, _, colour = candidate
         appearance = np.linalg.norm(self.colours[i] - colour, axis=1).mean() / 255
@@ -184,21 +175,27 @@ class PoseTracker:
             return tuple(j if reliable(i, j) else None for i, j in enumerate(matches))
         return matches
 
-    def update(self, frame: Frame, *, people=None, live=None) -> Tracks | None:
-        self.contact = None
-        image, t = frame.image, frame.t
-        if people is None:
-            people = list(detections(self.session, image))
-        if live is not None and not live_shot(t, live, image, people):
+    def update(self, frame: Frame) -> Tracks:
+        return self._track(frame, list(detections(self.session, frame.image)))
+
+    def update_live(self, frame: Frame, live) -> Tracks | None:
+        people = list(detections(self.session, frame.image))
+        if not live_shot(frame.t, live, frame.image, people):
+            self.contact = None
             self.reidentify = True
             return None
+        return self._track(frame, people, broadcast=True)
+
+    def _track(self, frame, people, *, broadcast=False) -> Tracks:
+        self.contact = None
+        image, t = frame.image, frame.t
         unique = []
         for b, j, s in sorted(people, key=lambda p: -p[2]):
             if any(overlap(b, p[0]) > 0.48 for p in unique):
                 continue
             colour = _appearance(image, b, j)
             # Ignore small spectators and officials in dark shirts on broadcast shots.
-            if live is not None and (max(b[2:]) < 0.30 * image.shape[0] or colour[0].max() < 48):
+            if broadcast and (max(b[2:]) < 0.30 * image.shape[0] or colour[0].max() < 48):
                 continue
             unique.append((b, j, s, colour))
         current = scene(image)

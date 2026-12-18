@@ -173,3 +173,14 @@ def test_growth_and_freeze(index):
     lock.write_text(json.dumps(dict(json.loads(lock.read_text()), frozen=False)))
     with pytest.raises(ValueError, match="changed"):
         split(index)
+
+
+def test_cli_rejects_reencoded_bout_before_split(index, capsys):
+    entries = json.loads(index.read_text())
+    entries[2].update(date=entries[0]["date"], athlete_ids=entries[0]["athlete_ids"][::-1])
+    index.write_text(json.dumps(entries))
+    for command in ("split", "freeze"):
+        with pytest.raises(SystemExit):
+            main([command, str(index)])
+        assert "Duplicate bout" in capsys.readouterr().err
+        assert not index.with_suffix(".split.json").exists()

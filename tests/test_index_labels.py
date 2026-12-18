@@ -176,3 +176,64 @@ def test_label_write_and_repeat_routes(routes, tmp_path):
     undo = {**undo, "repeat": True, "request_id": "4" * 32}
     assert request("/mark", undo)[2] == request("/mark", undo)[2]
     assert request("/queue", data)[2] == {"moments": [moment], "agreed": 0, "checked": 0}
+
+
+def test_torn_log_preserves_marks_undo_and_queue(mark, tmp_path, caplog):
+    first = mark(1, "p")
+    path = tmp_path / "index_feedback.jsonl"
+    damaged = path.read_bytes() + b'{}\n{"fight":"f","video":"v.mp4","partial":"\xe2'
+    path.write_bytes(damaged)
+    (tmp_path / "review_queue.json").write_text(json.dumps([{"fight": "f", "video": "v.mp4", "t": 10}]))
+    later = mark(10, "1", request_id="b" * 32)
+    assert path.read_bytes().startswith(damaged + b"\n")
+    assert mark(10, "1", request_id="b" * 32) == later
+    assert feedback.active_marks("f", "v.mp4", HASH) == [first, later]
+    assert "index_feedback.jsonl:3" in caplog.text
+    assert not feedback.queue("f", "v.mp4", sha256=HASH)["moments"]
+    assert mark(11, "u")["target"] == later["id"]
+    assert feedback.queue("f", "v.mp4", sha256=HASH)["moments"] == [{"id": None, "t": 10}]
+    last = mark(12, "s")
+    assert feedback.active_marks("f", "v.mp4", HASH) == [first, last]
+
+
+def test_orphan_undo_does_not_remove_other_marks(mark, tmp_path):
+    first = mark(1, "p")
+    path = tmp_path / "index_feedback.jsonl"
+    with path.open("a") as log:
+        print(json.dumps(dict(first, label="undo", target="missing", id="c" * 32)), file=log)
+    assert feedback.active_marks("f", "v.mp4", HASH) == [first]
+
+
+def test_mark_synced_under_lock(mark, tmp_path, monkeypatch):
+    import fcntl
+    import os
+    from unittest.mock import Mock
+
+    path = tmp_path / "index_feedback.jsonl"
+
+    def synced(fd):
+        assert json.loads(path.read_bytes())["label"] == "possible"
+        with path.open() as reader, pytest.raises(BlockingIOError):
+            fcntl.flock(reader, fcntl.LOCK_SH | fcntl.LOCK_NB)
+
+    sync = Mock(side_effect=synced)
+    monkeypatch.setattr(os, "fsync", sync)
+    mark(1, "p")
+    sync.assert_called_once()
+
+
+def test_label_session_backs_up_existing_log(routes, tmp_path):
+    request, _ = routes
+    request("/mark", {"video": "v.mp4", "fighter": "A", "t": 3, "key": "p"})
+    before = (tmp_path / "index_feedback.jsonl").read_bytes()
+    ringside.indexed_fight("f", True)
+    request("/mark", {"video": "v.mp4", "fighter": "B", "t": 4, "key": "p"})
+    [backup] = tmp_path.glob("index_feedback.*.bak")
+    assert backup.read_bytes() == before
+
+
+def test_queue_save_leaves_other_writers_temp_untouched(tmp_path):
+    temp = tmp_path / "review_queue.tmp"
+    temp.write_bytes(b"in progress")
+    feedback.save(tmp_path / "review_queue.json", [{"t": 1}])
+    assert temp.read_bytes() == b"in progress"

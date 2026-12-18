@@ -153,14 +153,21 @@ class Fight:
             rounds.append(stats)
             ages["Round stats"] = round(now - ts, 1)
         pa, pb = self.priors
-        win = float(_sigmoid((pa[0] - pb[0]) * math.log(10) / 400))
-        p = {"a": win, "b": 1 - win}
+        # Score both slot orders in the same orientation to avoid sigmoid complement rounding.
         mass = {}
         if rounds:
             x, c = inplay.features(pa, pb, [a - b for a, b in rounds], self.total)
-            p = inplay.score(self.weights, x, c)
+            flipped = next((value for value in x if value), 0) < 0
+            p = inplay.score(self.weights, -x if flipped else x, c)
             row = SimpleNamespace(x=x, c=c, n=len(rounds), total=self.total)
             mass = timing(self.weights["timing"], row, p)
+        else:
+            gap = pa[0] - pb[0]
+            flipped = gap < 0
+            win = float(_sigmoid(abs(gap) * math.log(10) / 400))
+            p = {"a": win, "b": 1 - win}
+        if flipped:
+            p = {("b" if key[0] == "a" else "a") + key[1:]: value for key, value in p.items()}
         estimates = {}
         if phase == "Active" and n <= self.total:
             for k in ("submission60", "finish60", "submission"):
@@ -415,6 +422,7 @@ def indexed_fight(key, repeat):
     duration = count / fps
     if not item["start_offset"] < duration < math.inf:
         raise ValueError("Fight starts outside the video")
+    feedback.backup_marks()
     state = {
         "video": path.name,
         "sha256": item["sha256"],

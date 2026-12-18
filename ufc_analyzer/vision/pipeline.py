@@ -3,6 +3,7 @@
 import hashlib
 import json
 import math
+import os
 from contextlib import nullcontext
 from dataclasses import asdict
 from pathlib import Path
@@ -17,6 +18,8 @@ from .pose import PoseTracker
 from .stages import DangerModel, Perceiver, StateModel, Tracker
 from .types import Body, Frame, Tracks
 
+# Bump when pose assignment, broadcast filtering or sampling changes.
+TRACKER_VERSION = 4
 POSE_ROW = np.dtype(
     [
         ("t", "f8"),
@@ -30,14 +33,16 @@ POSE_ROW = np.dtype(
 )
 
 
-def _cache(source, pose, fps, boxes):
+def _cache(video_hash, pose, fps, boxes, *, live=None, boxes_at=None):
     key = json.dumps(
         [
-            3,
-            file_hash(source),
+            TRACKER_VERSION,
+            video_hash,
             file_hash(pose),
             float(fps) if fps else None,
             np.asarray(boxes, dtype=float).tolist(),
+            live,
+            boxes_at,
         ],
         allow_nan=False,
     )
@@ -52,6 +57,19 @@ def _cache(source, pose, fps, boxes):
     except (BadZipFile, KeyError, ValueError, EOFError) as exc:
         raise ValueError(f"Stale or invalid pose cache: {path}") from exc
     return path, key, rows
+
+
+def _save_cache(path, key, rows, **metadata):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+            temporary = Path(tmp.name)
+            np.savez_compressed(tmp, key=key, rows=np.array(rows), **metadata)
+        os.replace(temporary, path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
 
 def _pack(tracks, dropped, contact=None):
@@ -127,7 +145,7 @@ def run(source, boxes, *, fps=None, out=None, pose=None, overlay=None):
         raise ValueError("Expected a new AVI overlay path")
     cached = None
     if pose is not None:
-        path, key, cached = _cache(source, pose, fps, boxes)
+        path, key, cached = _cache(file_hash(source), pose, fps, boxes)
     pending = []
     if cached is None:
         tracker = Tracker(boxes) if pose is None else PoseTracker(boxes, pose)
@@ -217,10 +235,7 @@ def run(source, boxes, *, fps=None, out=None, pose=None, overlay=None):
                     stream.write(json.dumps(record, allow_nan=False) + "\n")
                 yield record
         if pending:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            with NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
-                np.savez_compressed(tmp, key=key, rows=np.array(pending))
-            Path(tmp.name).replace(path)
+            _save_cache(path, key, pending)
     finally:
         if cap is not None:
             cap.release()
@@ -234,7 +249,16 @@ def cache_rounds(item, source, model):
 
     import cv2
 
-    path = Path("data/pose") / (item["sha256"] + ".npz")
+    path, key, cached = _cache(
+        item["sha256"],
+        model,
+        None,
+        item["boxes"],
+        live=item["live"],
+        boxes_at=item.get("boxes_at", item["live"][0][0] + 3),
+    )
+    if cached is not None:
+        return path
     path.parent.mkdir(parents=True, exist_ok=True)
     tracker = PoseTracker(item["boxes"], model)
     cap = cv2.VideoCapture(str(source))
@@ -254,7 +278,7 @@ def cache_rounds(item, source, model):
                 if not ok:
                     raise ValueError(f"Cannot read frame at {t}")
                 frame = Frame(float(t), cv2.resize(image, (640, 360)))
-                tracks = tracker.update(frame, live=item["live"])
+                tracks = tracker.update_live(frame, item["live"])
                 if tracks is None:
                     excluded.append(t)
                 else:
@@ -263,14 +287,14 @@ def cache_rounds(item, source, model):
         cap.release()
     if not rows:
         raise ValueError("No live samples")
-    with path.open("xb") as stream:
-        np.savez_compressed(
-            stream,
-            rows=np.array(rows),
-            excluded=excluded,
-            sha256=item["sha256"],
-            size=[640, 360],
-            live=item["live"],
-            boxes=item["boxes"],
-        )
+    _save_cache(
+        path,
+        key,
+        rows,
+        excluded=excluded,
+        sha256=item["sha256"],
+        size=[640, 360],
+        live=item["live"],
+        boxes=item["boxes"],
+    )
     return path

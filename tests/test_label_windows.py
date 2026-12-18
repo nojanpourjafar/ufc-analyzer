@@ -86,3 +86,41 @@ def test_refresh_queue_after_clock_correction(tmp_path, monkeypatch):
     vision.queue_plays()
     feedback.scan(None, [])
     assert [q["t"] for q in feedback.read("review_queue.json", [])] == [22]
+
+
+def test_pilot_training_requires_separate_held_out_fight(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(feedback, "ROOT", tmp_path)
+    INDEX.parent.mkdir(parents=True)
+    entries = []
+    for year in ("2025", "2026"):
+        video = INDEX.parent / f"{year}.mp4"
+        video.write_bytes(year.encode())
+        entries.append(
+            {
+                "fight_id": year,
+                "path": video.name,
+                "athlete_ids": ["a", "b"],
+                "date": f"{year}-01-01",
+                "start_offset": 0,
+                "source": "test",
+                "license": "test",
+                "live": [[0, 100]],
+            }
+        )
+        feedback.mark(year, video.name, 20, "p", fighter="A", sha256=file_hash(video))
+    INDEX.write_text(json.dumps(entries))
+    out = Path("pilot.jsonl")
+    for holdout in ("2026", "unknown"):
+        with pytest.raises(SystemExit):
+            main(["export", "2026", "--pilot-holdout", holdout, "--out", str(out)])
+        assert not out.exists()
+    main(["export", "2026", "--pilot-holdout", "2025", "--out", str(out)])
+    row = json.loads(out.read_text())
+    assert row["fight"] == "2026" and row["pilot_holdout"] == "2025"
+    assert not INDEX.with_suffix(".split.json").exists()
+
+    split(INDEX, freeze=True)
+    with pytest.raises(SystemExit):
+        main(["export", "2026", "--pilot-holdout", "2025", "--out", "frozen.jsonl"])
+    assert not Path("frozen.jsonl").exists()

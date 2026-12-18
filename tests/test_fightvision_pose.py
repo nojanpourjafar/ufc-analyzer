@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from scripts.ufc_fightvision import main
+from ufc_analyzer.vision import pipeline
 from ufc_analyzer.vision.pipeline import run
 from ufc_analyzer.vision.pose import PoseTracker, detections, letterbox
 from ufc_analyzer.vision.types import Frame
@@ -73,7 +74,7 @@ def positions(tracks):
 
 
 def test_crossing_and_referee(step):
-    tracker, update = step
+    _, update = step
     assert positions(update(0, [(40, BLUE), (240, RED)])) == [40, 240]
     assert positions(update(1, [(130, REF), (200, RED), (80, BLUE)])) == [80, 200]
     assert positions(update(2, [(120, BLUE), (160, RED)])) == [120, 160]
@@ -86,8 +87,11 @@ def test_crossing_and_referee(step):
     assert not hidden.cut and positions(hidden) == [None, None]
     cut = update(7, [(40, RED), (240, BLUE)], 180)
     assert cut.cut and positions(cut) == [240, 40]
-    tracker.swap()
-    assert positions(update(8, [(240, BLUE), (40, RED)], 180)) == [40, 240]
+    assert positions(update(8, [(240, BLUE), (40, RED)], 180)) == [240, 40]
+    reversed_tracker = PoseTracker(BOXES[::-1], "model")
+    people = [(40, BLUE), (240, RED)]
+    reversed_tracker.update(Frame(0, scene(people)))
+    assert positions(reversed_tracker.update(Frame(1, scene(people)))) == [240, 40]
 
 
 def test_ambiguous_cut_stays_lost(step):
@@ -223,6 +227,7 @@ def test_round_cache_filters_breaks_and_stops_on_low_disk(clip, session, monkeyp
 
     from ufc_analyzer.vision.pipeline import cache_rounds
 
+    Path("model").write_bytes(b"small")
     item = {"sha256": "abc", "boxes": BOXES, "live": [[0, 14], [20, 29]]}
 
     class Capture:
@@ -243,8 +248,56 @@ def test_round_cache_filters_breaks_and_stops_on_low_disk(clip, session, monkeyp
     with pytest.raises(OSError, match="12 GiB"):
         cache_rounds(item, clip, "model")
     monkeypatch.setattr(shutil, "disk_usage", lambda path: SimpleNamespace(free=15 * 2**30))
-    with np.load(cache_rounds(item, clip, "model")) as cache:
+    first = cache_rounds(item, clip, "model")
+    with np.load(first) as cache:
         assert cache["rows"]["t"].tolist() == [3, 6, 11, 26]
+    with monkeypatch.context() as m:
+        m.setattr(cv2, "VideoCapture", lambda *_: pytest.fail("decoded twice"))
+        assert cache_rounds(item, clip, "model") == first
+    Path("model").write_bytes(b"medium")
+    second = cache_rounds(item, clip, "model")
+    monkeypatch.setattr(pipeline, "TRACKER_VERSION", 99)
+    third = cache_rounds(item, clip, "model")
+    paths = {first, second, third}
+    for change in ({"boxes": BOXES[::-1]}, {"live": [[0, 14]]}, {"boxes_at": 6}):
+        paths.add(cache_rounds({**item, **change}, clip, "model"))
+    assert len(paths) == 6 and all(p.is_file() for p in paths)
+
+
+def test_tracker_version_invalidates_run(clip, session, monkeypatch):
+    Path("model").write_bytes(b"small")
+    list(run(clip, BOXES, pose="model"))
+    monkeypatch.setattr(pipeline, "TRACKER_VERSION", 99, raising=False)
+    list(run(clip, BOXES, pose="model"))
+    assert len(list(Path("data/pose").glob("*.npz"))) == 2
+
+
+@pytest.mark.parametrize("rounds", [True, False])
+def test_cache_write_failure_leaves_no_partial_file(clip, session, monkeypatch, rounds):
+    import shutil
+
+    Path("model").write_bytes(b"small")
+    monkeypatch.setattr(shutil, "disk_usage", lambda path: SimpleNamespace(free=15 * 2**30))
+
+    def interrupted(stream, **kwargs):
+        stream.write(b"partial")
+        raise OSError("interrupted")
+
+    monkeypatch.setattr(np, "savez_compressed", interrupted)
+    with pytest.raises(OSError, match="interrupted"):
+        if rounds:
+            item = {"sha256": "abc", "boxes": BOXES, "live": [[-3, 1]]}
+            pipeline.cache_rounds(item, clip, "model")
+        else:
+            list(run(clip, BOXES, pose="model"))
+    assert not list(Path("data/pose").iterdir())
+
+
+def test_pose_tracker_protocol():
+    import inspect
+
+    assert list(inspect.signature(PoseTracker.update).parameters) == ["self", "frame"]
+    assert not hasattr(PoseTracker, "swap")
 
 
 def test_sparse_recovery_without_scene_change(step):
@@ -263,9 +316,9 @@ def test_horizontal_recovery_requires_visible_face(step):
     joints[:, :2] = [60, 60]
     joints[11:13, 0] = 120
     people = [(box, joints, 0.95)]
-    assert positions(tracker.update(Frame(5, image), people=people)) == [40, None]
+    assert positions(tracker._track(Frame(5, image), people=people)) == [40, None]
     joints[0, 2] = 0.2
-    assert positions(tracker.update(Frame(10, image), people=people)) == [None, None]
+    assert positions(tracker._track(Frame(10, image), people=people)) == [None, None]
 
 
 def test_contact_is_separate_from_identities_and_clears(step):
@@ -280,10 +333,45 @@ def test_contact_is_separate_from_identities_and_clears(step):
         joints[:, :2] = [x + 30, 60]
         joints[[6, 12], 0] += 25
         people.append((np.array([x, 20, 100, 120]), joints, 0.95))
-    tracks = tracker.update(Frame(5, image), people=people)
+    tracks = tracker._track(Frame(5, image), people=people)
     assert tracker.contact == (100, 20, 125, 120)
     row = _pack(tracks, 0, tracker.contact)
     assert tuple(row["contact"]) == tracker.contact
     assert positions(_unpack(row)) == [None, None]
-    tracker.update(Frame(10, image), people=[people[0]] * 2)
+    tracker._track(Frame(10, image), people=[people[0]] * 2)
     assert tracker.contact is None
+
+
+def test_track_uses_registered_seed_even_with_stale_pose_file(tmp_path, monkeypatch, session):
+    from unittest.mock import patch
+
+    from scripts import ufc_clip_demo as demo
+
+    monkeypatch.chdir(tmp_path)
+    cache = tmp_path / "data/pose/fight.npz"
+    cache.parent.mkdir(parents=True)
+    cache.touch()
+    boxes = [[80, 60, 64, 240], [480, 60, 64, 240]]
+    item = {"fight_id": "fight", "path": "fight.mp4", "live": [[0, 300]], "boxes": boxes, "boxes_at": 5}
+    image = np.zeros((360, 640, 3), np.uint8)
+    image[60:300, 80:144] = BLUE
+    image[60:300, 480:544] = RED
+    with patch.object(demo.cv2, "VideoCapture") as capture:
+        capture.return_value.get.return_value = demo.FPS
+        capture.return_value.read.return_value = True, image
+        rows = list(demo.track(item, 10, 11))
+    assert capture.return_value.set.call_args_list[0].args == (cv2.CAP_PROP_POS_MSEC, 5000)
+    assert positions(rows[0][1]) == [80, 480]
+    assert len(rows) == demo.FPS and rows[0][0].t == 10
+
+
+def test_render_clock_uses_round_offset_for_every_fight():
+    from unittest.mock import patch
+
+    from scripts import ufc_clip_demo as demo
+
+    item = {"fight_id": "401867610", "names": ["A", "B"], "date": "2025-01-01"}
+    frame = Frame(1208, np.zeros((360, 640, 3), np.uint8))
+    with patch.object(demo.ImageDraw.ImageDraw, "text") as draw:
+        next(demo.render([(frame, None, 0.1)], item, 3, offset=1000))
+    assert "1:32" in [call.args[1] for call in draw.call_args_list]
