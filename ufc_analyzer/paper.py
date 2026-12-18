@@ -24,6 +24,28 @@ def reason_text(side_name, model_p, price, edge, source):
     return f"Model {100 * model_p:.1f}% vs ask {round(100 * price)}¢ · net {100 * edge:+.1f} pts after fees · {where}"
 
 
+def move_delay(rows, t, now, threshold):
+    """Seconds from t to the first stored quote, up to now, whose mid differs from the mid at t by threshold or more.
+
+    Returns (delay, None) on a hit, (None, reason) otherwise. Only quotes at or before now are read."""
+    mids = [
+        (r["ts"], (r["bid"] + r["ask"]) / 2)
+        for r in rows
+        if r.get("bid") is not None and r.get("ask") is not None and r["ts"] <= now
+    ]
+    base = next((m for ts, m in reversed(mids) if ts <= t), None)
+    if base is None:
+        return None, "no price at the mark"
+    hit = next((ts for ts, m in mids if ts > t and abs(m - base) >= threshold), None)
+    return (None, "waiting for a price move") if hit is None else (round(hit - t, 1), None)
+
+
+def median(values):
+    v = sorted(values)
+    n = len(v)
+    return None if not v else v[n // 2] if n % 2 else (v[n // 2 - 1] + v[n // 2]) / 2
+
+
 class Ledger:
     def __init__(self, root, session):
         self.path = Path(root) / (re.sub(r"[^A-Za-z0-9_.-]", "_", session) + ".jsonl")
@@ -36,6 +58,36 @@ class Ledger:
                     self.trades.append(json.loads(line))
                 except ValueError:
                     pass  # shortcut: a line torn by a crash is skipped, not repaired
+
+    def fork(self):
+        """A fresh ledger beside this one for a rewound timeline. This file is left as it is."""
+        base = re.sub(r"-r\d+$", "", self.session)
+        n = 2
+        while Ledger(self.path.parent, f"{base}-r{n}").path.exists():
+            n += 1
+        return Ledger(self.path.parent, f"{base}-r{n}")
+
+    def settle(self, winner, clock, now, reason):
+        """Close every open position at 100c (the winning side) or 0c. Settlement pays no fee."""
+        rows = []
+        with self.lock:
+            for side, h in self.positions().items():
+                price = 1.0 if side == winner else 0.0
+                rows.append(
+                    self._append(
+                        {
+                            "ts": now,
+                            "clock": clock,
+                            "action": "settle",
+                            "side": side,
+                            "qty": h["qty"],
+                            "price": price,
+                            "fee": 0.0,
+                            "reason": {"list": None, "price": price, "text": reason},
+                        }
+                    )
+                )
+        return rows
 
     def _append(self, row):
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -115,5 +167,6 @@ class Ledger:
             "realized": round(realized, 4),
             "open": round(unrealized, 4),
             "pnl": round(realized + unrealized - fees, 4),
+            "settled": any(t["action"] == "settle" for t in self.trades),
             "trades": self.trades[::-1][:50],
         }

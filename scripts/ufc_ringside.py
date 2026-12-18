@@ -3,6 +3,7 @@
 import argparse
 import json
 import math
+import os
 import re
 import sys
 import time
@@ -18,6 +19,7 @@ from threading import Lock, Thread
 from types import SimpleNamespace
 from urllib.parse import unquote, urlsplit
 from urllib.request import Request, urlopen
+from uuid import uuid4
 
 import numpy as np
 
@@ -43,6 +45,9 @@ FIELDS = (
     "timeInControl",
 )
 DEFAULT = "600057024/401836543"
+MOVE = 0.02  # a mid-to-mid price move this big (dollars) counts as the market reacting
+METHODS = {"Submission": "sub", "KO/TKO/DQ": "ko"}
+LABELS = Path("data/labels")
 
 
 def matching(markets, fight):
@@ -75,6 +80,20 @@ def rank(probs, quotes, now, replay=False):
     return sorted(rows, key=lambda r: -r["p"]), sorted(
         [r for r in rows if r["edge"] >= 0.05], key=lambda r: -r["edge"]
     )
+
+
+def method_books(c, suffix, names):
+    """Per-fighter KO/TKO and submission books for one card slot, from whatever the collectors stored."""
+    sides = {name_key(n): s for n, s in zip(names, "ab")}
+    out = {}
+    sql = "select ticker, metadata from markets where ticker like ?"
+    for ticker, raw in c.execute(sql, (f"KXUFCMOV-{suffix}-%",)):
+        m = json.loads(raw)
+        kind = METHODS.get((m.get("custom_strike") or {}).get("Method"))
+        side = sides.get(name_key((m.get("yes_sub_title") or "").rsplit(" by ", 1)[0]))
+        if kind and side:
+            out[side, kind] = Book(read_books(c, ticker))
+    return out
 
 
 def buy_ask(p):
@@ -182,6 +201,67 @@ class Fight:
         self.cached = None
         self.end = None
         self.ledger = None
+        self.results = {}  # side -> "yes"/"no" from the winner markets
+        self.methods = {}  # (side, "ko"/"sub") -> Book
+
+    def method_view(self, now):
+        """KO and submission quotes per fighter, or the reason there is none."""
+        if self.start is None:
+            return {"note": "Live mode reads winner markets only, so no method prices.", "a": {}, "b": {}}
+        view = {"note": "", "a": {}, "b": {}}
+        for side in "ab":
+            for kind in ("ko", "sub"):
+                book = self.methods.get((side, kind))
+                q = book and book.at(now, 59)
+                if q:
+                    view[side][kind] = {"bid": q["bid"], "ask": q["ask"]}
+                else:
+                    why = (
+                        "no method market for this fight"
+                        if book is None
+                        else "no prices stored"
+                        if not book.times
+                        else "no quote yet"
+                    )
+                    view[side][kind] = {"reason": why}
+        if not self.methods:
+            view["note"] = "no method market for this fight"
+        elif not any(b.times for b in self.methods.values()):
+            view["note"] = "Method markets exist for this fight but no prices were stored for them."
+        return view
+
+    def settle(self):
+        """Once the replay reaches the official result, close open paper positions at 100c / 0c."""
+        if self.ledger is None or self.start is None or not self.ledger.positions():
+            return
+        yes = [s for s, r in self.results.items() if r == "yes"]
+        if len(yes) == 1:
+            win = yes[0]
+            why = f"Official result: {self.names[win == 'b']} won, so that side pays 100¢ and the other 0¢"
+        elif len(self.results) == 2 and set(self.results.values()) == {"no"}:
+            win, why = None, "Official result: no winner (draw or no contest), both sides pay 0¢"
+        else:
+            return
+        s = self.state(self.end)
+        left = int(max(0, s["n"] * 300 - s["seconds"]))
+        self.ledger.settle(win, f"R{s['n']} {left // 60}:{left % 60:02d}", self.end, why)
+
+    def rewind(self):
+        """Start a new ledger session when the replay jumps back, so timelines never mix."""
+        if self.ledger is not None and self.ledger.trades:
+            self.ledger = self.ledger.fork()
+
+    def delays(self, marks, o):
+        """Per mark, seconds until the winner price moved by MOVE or more, using only quotes up to offset o."""
+        rows = [q for q in self.books["a"].quotes.values() if q] if "a" in self.books else []
+        now = self.at(o)
+        out = [paper.move_delay(rows, self.start + m, now, MOVE) for m in marks]
+        got = [d for d, _ in out if d is not None]
+        return {
+            "threshold": MOVE,
+            "rows": [{"delay": d, "reason": r} for d, r in out],
+            "median": paper.median(got),
+        }
 
     def at(self, o):
         """Fight time for a replay offset, or now when live."""
@@ -281,6 +361,8 @@ class Fight:
             "events": bool(self.pbp),
             "history": [round(pa[0]), round(pb[0])],
             "market": market,
+            "method": self.method_view(now),
+            "result": self.results,
             "vision": vision(now),
             "offset": now - self.start if replay else None,
             "duration": self.end - self.start if replay and self.end else None,
@@ -297,6 +379,10 @@ class Fight:
         if self.ledger is None:
             raise ValueError("Paper ledger is off")
         now = self.at(o)
+        if self.start is not None and now >= self.end:
+            raise ValueError("The fight is over")
+        if self.ledger.trades and now < self.ledger.trades[-1]["ts"]:
+            self.rewind()
         s = self.state(now)
         q = s["market"].get(side)
         if not q:
@@ -382,17 +468,50 @@ def replay_fight(key):
     markets = [
         json.loads(r[0]) for r in c.execute("select metadata from markets where ticker like 'KXUFCFIGHT-%'")
     ]
-    for ticker, side in matching(markets, fight).items():
+    pairs = matching(markets, fight)
+    for ticker, side in pairs.items():
         fight.books[side] = Book(read_books(c, ticker))
+    fight.results = {pairs[m["ticker"]]: m.get("result") for m in markets if m["ticker"] in pairs}
+    if pairs:
+        fight.methods = method_books(c, next(iter(pairs)).split("-")[1], fight.names)
     c.close()
     return fight
 
 
-def pose_for(video):
-    """Stored skeletons for an indexed video file name, or None. Reads caches only, never decodes video."""
-    from ufc_analyzer.vision.dataset import INDEX
+def save_mark(fight, args):
+    """Append a person's 'saw a moment' / 'saw the finish' mark (or an undo of one) to the local label file."""
+    video, t, label = args["video"], args["t"], args["label"]
+    if not isinstance(video, str) or not video or Path(video).name != video or video in (".", ".."):
+        raise ValueError("Use a video basename")
+    if label not in ("moment", "finish", "undo") or type(t) not in (int, float) or not 0 <= t < 86400:
+        raise ValueError("Invalid mark")
+    row = {
+        "id": uuid4().hex,
+        "fight": fight,
+        "video": video,
+        "t": t,
+        "replay_offset": args.get("o"),
+        "label": label,
+        "source": "person",
+        "received": time.time(),
+    }
+    path = LABELS / "ringside_marks.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as f:
+        f.write(json.dumps(row, allow_nan=False) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+    return row
 
-    # Plain read: the footage itself may be offloaded, and only its name and hash are needed here.
+
+def pose_for(video):
+    """Stored skeletons for an indexed video file name, or None when no cache exists for the current tracker.
+
+    Reads the pipeline's own cache through the same loader the windows use. Never decodes video."""
+    from ufc_analyzer.vision import pipeline
+    from ufc_analyzer.vision.dataset import INDEX
+    from ufc_analyzer.vision.pose import DEFAULT_MODEL
+
     item = (
         next((r for r in json.loads(INDEX.read_text()) if Path(r["path"]).name == video), None)
         if INDEX.exists()
@@ -400,34 +519,39 @@ def pose_for(video):
     )
     if not item:
         return None
-    named = Path("data/pose") / (item["fight_id"] + ".npz")
-    for file in (
-        [named] if named.exists() else sorted(Path("data/pose").glob("*.npz")) if item.get("sha256") else []
-    ):
-        with np.load(file, allow_pickle=False) as z:
-            if item.get("sha256") and ("sha256" not in z.files or z["sha256"].item() != item["sha256"]):
-                continue
-            r, rows = z["rows"], []
-            for row in r:
-                bodies = [
-                    np.round(row["joints"][i], 1).tolist() if row["confidence"][i] > 0 else None
-                    for i in (0, 1)
-                ]
-                box = row["contact"] if "contact" in r.dtype.names and row["contact"][2] > 0 else None
-                rows.append(
-                    {
-                        "t": float(row["t"]),
-                        "bodies": bodies,
-                        "contact": None if box is None else [round(float(v), 1) for v in box],
-                    }
-                )
-            return {
-                "fight": item["fight_id"],
-                "names": item.get("names"),
-                "size": z["size"].tolist(),
-                "rows": rows,
+    live = item.get("live")
+    try:  # same key as scripts/ufc_windows.load_tracks, so a tracker version bump hides old files
+        path, _, rows = pipeline._cache(
+            item["sha256"],
+            DEFAULT_MODEL,
+            None,
+            item["boxes"],
+            live=live,
+            boxes_at=item.get("boxes_at", live[0][0] + 3),
+        )
+        with np.load(path, allow_pickle=False) as z:
+            size = z["size"].tolist() if "size" in z.files else None
+    except (ValueError, KeyError, TypeError, IndexError, OSError):
+        return None
+    if rows is None:
+        return None
+    tracks = [pipeline._unpack(r) for r in rows]
+    return {
+        "size": size,
+        "fight": item["fight_id"],
+        "names": item.get("names"),
+        "rows": [
+            {
+                "t": tr.t,
+                "bodies": [
+                    np.round(b.joints, 1).tolist() if b.status == "tracked" and b.joints is not None else None
+                    for b in tr.bodies
+                ],
+                "contact": None if tr.contact is None else [round(float(v), 1) for v in tr.contact.box],
             }
-    return None
+            for tr in tracks
+        ],
+    }
 
 
 def get(url, timed=False):
@@ -715,13 +839,18 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_error(400)
                 now = min(fight.end, fight.start + int(url.query))
             with fight.lock:
+                if fight.start is not None and now >= fight.end:
+                    fight.settle()
                 state = fight.state(now)
                 state["paper"] = fight.ledger and fight.ledger.summary(
                     {k: v["bid"] for k, v in state["market"].items()}
                 )
             self.send(state)
         elif url.path == "/pose":
-            self.send(pose_for(unquote(url.query)) or {"rows": []})
+            self.send(
+                pose_for(unquote(url.query))
+                or {"rows": [], "missing": "pose not built for this tracker version"}
+            )
         elif url.path == "/timeline" and fight.start is not None:
             with fight.lock:
                 self.send(fight.timeline())
@@ -756,7 +885,9 @@ class Handler(BaseHTTPRequestHandler):
                 if getattr(selected, "ledger", None) is None:
                     raise ValueError("Paper ledger is off")
                 with selected.lock:
-                    if self.path == "/paper/buy":
+                    if self.path == "/paper/rewind":
+                        selected.rewind()
+                    elif self.path == "/paper/buy":
                         selected.trade(
                             "buy", args["side"], args.get("qty", 10), args.get("list"), args.get("o", 0)
                         )
@@ -780,6 +911,21 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         return self.send_error(404)
                     return self.send(selected.paper(args.get("o", 0)))
+            if self.path == "/delay" and getattr(selected, "start", None) is not None:
+                args = json.loads(raw)
+                marks, o = args["marks"], args["o"]
+                if not (
+                    isinstance(marks, list)
+                    and len(marks) <= 200
+                    and all(type(m) in (int, float) for m in marks)
+                ):
+                    raise ValueError("Invalid marks")
+                if type(o) not in (int, float):
+                    raise ValueError("Invalid offset")
+                with selected.lock:
+                    return self.send(selected.delays(marks, o))
+            if self.path == "/ringside/mark" and getattr(selected, "start", None) is not None:
+                return self.send(save_mark(selected.key, json.loads(raw)))
             if hasattr(selected, "contact"):
                 from scripts import ufc_feedback as feedback
 

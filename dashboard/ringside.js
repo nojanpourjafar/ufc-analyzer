@@ -87,24 +87,28 @@ function renderMarket(m){
     const q=m[i?"b":"a"],tr=document.createElement("tr");
     cell(tr,"th",d.names[i]);
     cell(tr,"td",q?cents(q.mid):"—");cell(tr,"td",q?Math.round(q.bid*100)+" / "+Math.round(q.ask*100)+"¢":"—");
-    cell(tr,"td",q?signed(q.change60==null?null:q.change60*100,"¢"):"—");cell(tr,"td","—");cell(tr,"td","—");
+    cell(tr,"td",q?signed(q.change60==null?null:q.change60*100,"¢"):"—");
+    for(const kind of ["ko","sub"]){const w=d.method?.[i?"b":"a"]?.[kind];cell(tr,"td",w?.bid!=null?Math.round(w.bid*100)+" / "+Math.round(w.ask*100)+"¢":w?.reason||"not read in live mode");}
     body.append(tr);
     document.querySelector('[data-market="'+i+'"]').textContent=q?"Kalshi "+cents(q.mid)+" · model "+pct(d.p[i?"b":"a"]):"No Kalshi price · model "+pct(d.p[i?"b":"a"]);
   }
-  show("kalshinote",Object.keys(m).length?"Market data is for comparison only. It never feeds the model.":
-    "No Kalshi quotes at this moment (missing, stale or suspended). Everything else keeps running.");
+  show("kalshinote",(Object.keys(m).length?"Market data is for comparison only. It never feeds the model.":
+    "No Kalshi quotes at this moment (missing, stale or suspended). Everything else keeps running.")+(d.method?.note?" · "+d.method.note:""));
 }
 function renderPaper(){
   const a=d.paper;
   if(!a)return show("account","Paper ledger off · start the server with a paper directory");
   const held=a.positions.map(p=>p.qty+" "+d.names[p.side==="a"?0:1]+" at "+cents(p.avg)+(p.bid==null?" (no quote)":" · bid "+cents(p.bid))).join(" · ")||"Flat";
-  show("account",held+" · Fees "+money(a.fees)+" · Session "+money(a.pnl)+" · Ledger "+a.session);
+  show("account",held+" · Fees "+money(a.fees)+" · "+(a.settled?"Final session P&L ":"Session ")+money(a.pnl)+" · Ledger "+a.session);
   const body=$("trades");body.replaceChildren();
   for(const t of a.trades){
     const tr=document.createElement("tr");
-    [t.clock,(t.action==="buy"?"Buy ":"Sell ")+t.qty+" "+d.names[t.side==="a"?0:1]+" · "+cents(t.price)+" · fee "+money(t.fee),t.reason.text].forEach(x=>cell(tr,"td",x));
+    [t.clock,(t.action==="buy"?"Buy ":t.action==="settle"?"Settled ":"Sell ")+t.qty+" "+d.names[t.side==="a"?0:1]+" · "+cents(t.price)+" · fee "+money(t.fee),t.reason.text].forEach(x=>cell(tr,"td",x));
     body.append(tr);
   }
+}
+function rewound(to){ // a jump back starts a fresh ledger session on the server
+  if(d?.replay&&to<offset-1)fetch("/paper/rewind",{method:"POST",body:JSON.stringify({o:Math.floor(to)})}).then(r=>r.json()).then(r=>{if(!r.error){d.paper=r;renderPaper();}}).catch(()=>{});
 }
 async function paperPost(path,body){
   try{
@@ -134,15 +138,19 @@ function renderWhy(){
     p.textContent=e.when+" · "+e.text+move;box.append(p);
   }
 }
+let delayInfo=null;
+async function loadDelays(){
+  const list=marks.filter(m=>m.market);
+  if(!d?.replay||!list.length){delayInfo=null;return;}
+  try{delayInfo=await (await fetch("/delay",{method:"POST",body:JSON.stringify({marks:list.map(m=>m.o),o:offset})})).json();
+    if(delayInfo.rows)list.forEach((m,i)=>{m.delay=delayInfo.rows[i].delay;m.why=delayInfo.rows[i].reason;});}catch{delayInfo=null;}
+}
 function renderMarks(){
-  for(const m of marks)if(m.market&&m.delay==null&&d.replay){
-    const base=line.findLast(p=>p.o<=m.o&&p.mid!=null);
-    const hit=base&&line.find(p=>p.o>m.o&&p.o<=offset&&p.mid!=null&&Math.abs(p.mid-base.mid)>=.01);
-    if(hit)m.delay=hit.o-m.o;
-  }
   const m=marks.at(-1);
-  show("mark",m?m.text+(m.market?(m.delay!=null?" → price move after "+m.delay+"s (15s samples)":" · waiting for a price move"):""):
-    "No marks yet. Marks save with a loaded video, otherwise they stay in this session.");
+  if(!m)return show("mark","No marks yet. Marks save with a loaded video, otherwise they stay in this session.");
+  const thr=delayInfo?Math.round(delayInfo.threshold*100):2,list=marks.filter(x=>x.market);
+  const med=delayInfo?.median!=null?" · median delay "+Math.round(delayInfo.median)+"s over "+list.filter(x=>x.delay!=null).length+" of "+list.length+" marks (price move of "+thr+"¢ or more, measured on this replay)":"";
+  show("mark",m.text+(m.market?(m.delay!=null?" → price moved "+thr+"¢+ after "+Math.round(m.delay)+"s":" · "+(m.why||"waiting for a price move")):"")+med);
 }
 
 function render(next){
@@ -203,6 +211,7 @@ function render(next){
   }
   renderPaper();renderWhy();renderMarks();renderPlot();
 }
+setInterval(()=>loadDelays().then(()=>d&&!d.review&&renderMarks()),2000);
 
 function pause(){playing=false;show("play","Play");}
 function toggle(){if(!d?.replay)return say("Live feed is always running");playing=!playing;lastTick=performance.now();show("play",playing?"Pause":"Play");}
@@ -221,14 +230,14 @@ async function update(){
   }catch{show("notice","Monitor disconnected · showing the last good frame");for(const id of ["likely","value"])show(id,"No pick · disconnected");}
   finally{busy=false;}
 }
-$("reset").onclick=()=>{pause();offset=0;update();};
+$("reset").onclick=()=>{pause();rewound(0);offset=0;update();};
 $("forward").onclick=()=>{offset+=60;update();};
 $("full").onclick=()=>setRange(false);$("recent").onclick=()=>setRange(true);
 function setRange(r){recent=r;$("recent").setAttribute("aria-pressed",String(r));$("full").setAttribute("aria-pressed",String(!r));if(d&&!d.review)renderPlot();}
 $("plot").onclick=e=>{
   if(!d?.replay||!duration)return;
   const box=e.currentTarget.getBoundingClientRect(),f=(e.clientX-box.left)/box.width;
-  offset=recent?Math.max(0,offset-120)+120*f:duration*f;update();
+  const to=recent?Math.max(0,offset-120)+120*f:duration*f;rewound(to);offset=to;update();
 };
 update();setInterval(update,1000);
 
@@ -251,7 +260,7 @@ async function loadPose(file){
     const r=await (await fetch("/pose?"+encodeURIComponent(file),{signal:AbortSignal.timeout(8000)})).json();
     if(name!==file)return;
     pose=r.rows.length?r:null;
-    show("posenote",pose?"Pose from stored samples · every few seconds":"No pose for this video");
+    show("posenote",pose?"Pose from stored samples · one per second":r.missing||"No pose for this video");
   }catch{show("posenote","No pose for this video");}
 }
 const EDGES=[[0,1],[0,2],[1,3],[2,4],[5,6],[5,7],[7,9],[6,8],[8,10],[5,11],[6,12],[11,12],[11,13],[13,15],[12,14],[14,16]];
@@ -261,10 +270,10 @@ function drawPose(){
   g.clearRect(0,0,w,h);
   if(!pose||video.hidden||!video.videoWidth)return;
   const row=pose.rows.reduce((b,r)=>Math.abs(r.t-video.currentTime)<Math.abs(b.t-video.currentTime)?r:b);
-  if(Math.abs(row.t-video.currentTime)>3){show("posenote","No pose sample near this moment");return;}
+  if(Math.abs(row.t-video.currentTime)>1.5){show("posenote","No pose sample near this moment");return;}
   show("posenote","Pose sample at "+mmss(row.t)+" · "+pose.rows.length+" samples");
   const k=Math.min(w/video.videoWidth,h/video.videoHeight),ox=(w-video.videoWidth*k)/2,oy=(h-video.videoHeight*k)/2;
-  const sx=video.videoWidth*k/pose.size[0],sy=video.videoHeight*k/pose.size[1];
+  const [pw,ph]=pose.size||[video.videoWidth,video.videoHeight],sx=video.videoWidth*k/pw,sy=video.videoHeight*k/ph;
   const X=x=>ox+x*sx,Y=y=>oy+y*sy,ink=getComputedStyle(document.body).getPropertyValue("--ink"),dark=swapped?1:0;
   if(row.contact){
     const [x,y,bw,bh]=row.contact;
@@ -332,12 +341,12 @@ setInterval(async()=>{
 },1000);
 
 // Marks: saved through the local label route when a video is loaded, otherwise kept for this session
-async function save(key,text,market){
+async function save(key,text,market,label){
   const when=d?.replay?"R"+d.n+" "+mmss(Math.max(0,d.n*300-d.seconds)):"Live";
   const m={text:when+" · "+text,market,o:offset,delay:null};
-  if(name&&video.readyState>=1&&key){
+  if(name&&video.readyState>=1&&(key||label)){
     try{
-      const r=await (await fetch("/mark",{method:"POST",body:JSON.stringify({key,t:video.currentTime,video:name})})).json();
+      const r=await (await fetch(label?"/ringside/mark":"/mark",{method:"POST",body:JSON.stringify(label?{label,o:offset,t:video.currentTime,video:name}:{key,t:video.currentTime,video:name})})).json();
       if(r.error){say(r.error);return;}
       m.text+=" · saved at "+video.currentTime.toFixed(1)+"s";
     }catch{say("Could not reach local labels");}
@@ -356,13 +365,13 @@ async function queue(){
 }
 const commands={
   p:toggle,
-  b(){if(!d?.replay)return say("Replay needs a replay session");setRange(true);offset=Math.max(0,offset-120);playing=true;lastTick=performance.now();show("play","Pause");update();say("Replaying the last two minutes");},
+  b(){if(!d?.replay)return say("Replay needs a replay session");setRange(true);rewound(Math.max(0,offset-120));offset=Math.max(0,offset-120);playing=true;lastTick=performance.now();show("play","Pause");update();say("Replaying the last two minutes");},
   f:sellAll,
   v:()=>buy("value"),
   l:()=>buy("likely"),
   s(){swapped=!swapped;if(d){tag();say("Names swapped · dark shorts now "+d.names[swapped?1:0]);}},
-  m:()=>save("","Moment",true),
-  e:()=>save("","Finish",true),
+  m:()=>save("","Moment",true,"moment"),
+  e:()=>save("","Finish",true,"finish"),
   u:()=>save("p","Submission possible · "+(d?d.names[fighter==="a"?0:1]:"")+" · "+TYPES[typeIndex]),
   q:queue,
   1(){fighter="a";save("a","Fighter · "+d?.names[0]);},
@@ -371,8 +380,8 @@ const commands={
   x:()=>save("f","False alarm"),
   z(){
     if(!marks.length)return say("No new marks");
-    marks.pop();renderMarks();say("Last mark removed");
-    if(name&&video.readyState>=1)fetch("/mark",{method:"POST",body:JSON.stringify({key:"u",t:video.currentTime,video:name})}).catch(()=>{});
+    const gone=marks.pop();renderMarks();say("Last mark removed");
+    if(name&&video.readyState>=1)fetch(gone.market?"/ringside/mark":"/mark",{method:"POST",body:JSON.stringify(gone.market?{label:"undo",o:offset,t:video.currentTime,video:name}:{key:"u",t:video.currentTime,video:name})}).catch(()=>{});
   }
 };
 document.querySelectorAll("[data-key]").forEach(b=>b.onclick=commands[b.dataset.key]);
