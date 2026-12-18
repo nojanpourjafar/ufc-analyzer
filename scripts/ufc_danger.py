@@ -105,6 +105,7 @@ def main(argv=None):
             heads["possible"] = dg.fit_head([a for a, _ in labeled], [b for _, b in labeled])
         dg.DangerStage(heads, horizon=args.horizon).save(args.out)
         report["trained_heads"] = [k for k, h in heads.items() if h]
+    (args.out / "report.json").write_text(json.dumps(report, indent=1))
     print(json.dumps(report, indent=1))
     return 0
 
