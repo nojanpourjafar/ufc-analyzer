@@ -1,4 +1,4 @@
-"""Train and score the contact position/control model from cached tracks and founder labels.
+"""Train and score the contact position/control model from the pose cache and founder labels.
 
     python -m scripts.ufc_train_position [--version NAME]
 
@@ -8,13 +8,14 @@ withheld, with the missing pilot minimums listed, until enough labels exist.
 
 import argparse
 import json
-import pickle
 from pathlib import Path
 
 import numpy as np
 
+from scripts.ufc_windows import load_all
 from ufc_analyzer.vision import contact_features as cf
 from ufc_analyzer.vision import gates
+from ufc_analyzer.vision.dataset import INDEX
 from ufc_analyzer.vision.position_model import (
     CONTROLS,
     POSITIONS,
@@ -29,20 +30,15 @@ SEED = 20261218
 C = 1.0
 
 
-def build(labels, tracks_dir):
-    """Features per labeled window from cached tracks (a pickled list of Tracks per fight)."""
-    cache, rows, parts, missing = {}, [], [], set()
+def build(labels, tracks):
+    """Features per labeled window from the cached tracks of each fight (None when the cache is missing)."""
+    rows, parts, missing = [], [], set()
     for row in labels:
-        fight = row["fight"]
-        path = Path(tracks_dir) / f"{fight}.pkl"
-        if fight not in cache:
-            cache[fight] = pickle.loads(path.read_bytes()) if path.exists() else None  # local cache we wrote
-        if cache[fight] is None:
-            missing.add(fight)
+        if tracks.get(row["fight"]) is None:
+            missing.add(row["fight"])
             continue
-        shared, a, b, has = cf.window_features(cache[fight], row["t1"])
         rows.append(row)
-        parts.append((shared, a, b, has))
+        parts.append(cf.window_features(tracks[row["fight"]], row["t1"]))
     if not rows:
         return rows, None, sorted(missing)
     m = Matrix(*(np.array(x) for x in zip(*parts)))
@@ -52,8 +48,7 @@ def build(labels, tracks_dir):
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--labels", default=ROOT / "labels" / "contact.jsonl")
-    ap.add_argument("--tracks", default=ROOT / "cache" / "tracks")
-    ap.add_argument("--videos", default=ROOT / "videos" / "index.json")
+    ap.add_argument("--videos", default=INDEX)
     ap.add_argument("--out", default=ROOT / "models" / "position")
     ap.add_argument("--draws", type=int, default=1000)
     args = ap.parse_args(argv)
@@ -61,7 +56,7 @@ def main(argv=None):
     index = json.loads(Path(args.videos).read_text())
     athletes = {e["fight_id"]: e["athlete_ids"] for e in index}
     labels = [r for r in read_labels(args.labels) if r["fight"] in athletes]
-    rows, m, missing = build(labels, args.tracks)
+    rows, m, missing = build(labels, load_all(args.videos))
     report = {
         "labels": len(labels),
         "usable": len(rows),
