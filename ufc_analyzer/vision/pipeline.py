@@ -16,16 +16,19 @@ import numpy as np
 from .dataset import file_hash
 from .pose import PoseTracker
 from .stages import DangerModel, Perceiver, StateModel, Tracker
-from .types import Body, Frame, Tracks
+from .types import Body, ContactRegion, Frame, Tracks
 
 # Bump when pose assignment, broadcast filtering or sampling changes.
-TRACKER_VERSION = 4
+TRACKER_VERSION = 5
 POSE_ROW = np.dtype(
     [
         ("t", "f8"),
         ("dropped", "i8"),
         ("cut", "?"),
         ("contact", "f8", (4,)),
+        ("since", "f8"),
+        ("members", "u1"),
+        ("identity", "i1", (2,)),
         ("boxes", "f8", (2, 4)),
         ("confidence", "f8", (2,)),
         ("joints", "f4", (2, 17, 3)),
@@ -74,8 +77,13 @@ def _save_cache(path, key, rows, **metadata):
 
 def _pack(tracks, dropped, contact=None):
     row = np.zeros((), POSE_ROW)
-    if contact is not None:
+    if region := tracks.contact:
+        row["contact"] = region.box
+        row["since"], row["members"] = region.since, region.members
+        row["identity"] = region.identity or (-1, -1)
+    elif contact is not None:
         row["contact"] = contact
+        row["since"], row["members"], row["identity"] = tracks.t, 2, -1
     row["t"], row["dropped"], row["cut"] = tracks.t, dropped, tracks.cut
     for i, body in enumerate(tracks.bodies):
         if body.status == "tracked":
@@ -88,7 +96,16 @@ def _unpack(row):
         Body("tracked", tuple(box.tolist()), joints, float(score)) if score else Body("lost", None, None, 0.0)
         for box, joints, score in zip(row["boxes"], row["joints"], row["confidence"])
     )
-    return Tracks(float(row["t"]), bodies, bool(row["cut"]))
+    contact = None
+    if row["contact"][2] > 0:
+        identity = tuple(row["identity"].tolist())
+        contact = ContactRegion(
+            tuple(row["contact"].tolist()),
+            float(row["since"]),
+            int(row["members"]),
+            None if identity[0] < 0 else identity,
+        )
+    return Tracks(float(row["t"]), bodies, bool(row["cut"]), contact)
 
 
 def _draw(image, tracks, contact=None):
@@ -178,13 +195,7 @@ def run(source, boxes, *, fps=None, out=None, pose=None, overlay=None):
                     frame = Frame(float(cached[processed]["t"]), np.empty((0, 0, 3), np.uint8))
                 t0 = perf_counter()
                 tracks = tracker.update(frame) if cached is None else _unpack(cached[processed])
-                contact = None
-                if cached is not None:
-                    region = cached[processed]["contact"]
-                    if region[2] > 0:
-                        contact = tuple(region.tolist())
-                elif pose is not None:
-                    contact = tracker.contact
+                contact = tracks.contact.box if tracks.contact else None
                 t1 = perf_counter()
                 perception = perceiver.update(frame, tracks)
                 t2 = perf_counter()
@@ -210,7 +221,7 @@ def run(source, boxes, *, fps=None, out=None, pose=None, overlay=None):
                 else:
                     dropped = int(cached[processed - 1]["dropped"])
                 if pose is not None and cached is None:
-                    pending.append(_pack(tracks, dropped, contact))
+                    pending.append(_pack(tracks, dropped))
                 serialized = asdict(tracks)
                 for body in serialized["bodies"]:
                     if body["joints"] is not None:
@@ -282,7 +293,7 @@ def cache_rounds(item, source, model):
                 if tracks is None:
                     excluded.append(t)
                 else:
-                    rows.append(_pack(tracks, round(t * rate) - len(rows), tracker.contact))
+                    rows.append(_pack(tracks, round(t * rate) - len(rows)))
     finally:
         cap.release()
     if not rows:

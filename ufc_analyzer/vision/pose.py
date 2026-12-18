@@ -8,6 +8,7 @@ import numpy as np
 from scripts.ufc_vision import overlap
 
 from .broadcast import live_shot
+from .contact import ContactTracker
 from .stages import changed, scene, validate_boxes
 from .types import Body, Frame, Tracks
 
@@ -72,7 +73,7 @@ def _appearance(image, box, joints):
 
 def contact_region(image, people):
     """Possible contact only. Two distinct overlapping torsos give no slot identity."""
-    height, width = image.shape[:2]
+    height = image.shape[0]
     torso = [5, 6, 11, 12]
     large = [
         (b, j[torso, :2])
@@ -92,8 +93,7 @@ def contact_region(image, people):
             continue
         start = np.minimum(a[:2], b[:2])
         end = np.maximum(a[:2] + a[2:], b[:2] + b[2:])
-        if start[0] < width / 2 < end[0]:
-            return tuple(np.r_[start, end - start].tolist())
+        return tuple(np.r_[start, end - start].tolist())
     return None
 
 
@@ -109,6 +109,7 @@ class PoseTracker:
         self.reidentify = False
         self.last = [None, None]
         self.contact = None
+        self.contacts = ContactTracker()
 
     def _cost(self, i, candidate, t):
         box, joints, _, colour = candidate
@@ -180,8 +181,11 @@ class PoseTracker:
 
     def update_live(self, frame: Frame, live) -> Tracks | None:
         people = list(detections(self.session, frame.image))
-        if not live_shot(frame.t, live, frame.image, people):
+        if not live_shot(frame.t, live, frame.image, people) and (
+            people or not any(start <= frame.t < end for start, end in live)
+        ):
             self.contact = None
+            self.contacts.reset()
             self.reidentify = True
             return None
         return self._track(frame, people, broadcast=True)
@@ -214,21 +218,32 @@ class PoseTracker:
         self.previous = current
         self.reidentify |= cut or t - min(self.last) > 1
 
-        bodies = []
-        for i, match in enumerate(self._assign(unique, t)):
-            if match is None:
-                bodies.append(Body("lost", None, None, 0.0))
+        candidates = [Body("tracked", tuple(b.tolist()), j, s) for b, j, s, _ in unique]
+        bodies = tuple(
+            candidates[m] if m is not None else Body("lost", None, None, 0.0) for m in self._assign(unique, t)
+        )
+        if any(body.box is None for body in bodies):
+            self.contact = contact_region(image, people)
+        tracks = self.contacts.update(
+            Tracks(t, bodies, cut),
+            image,
+            overlap_box=self.contact,
+            candidates=(
+                b for b in candidates if b.confidence >= 0.5 and max(b.box[2:]) >= 0.4 * image.shape[0]
+            ),
+        )
+        for i, body in enumerate(tracks.bodies):
+            if body.box is None:
                 continue
-            box, joints, score, _ = unique[match]
+            box = np.asarray(body.box)
             dt = t - self.last[i]
             if dt > 0 and not self.reidentify:
                 self.velocity[i] = (box[:2] - self.boxes[i, :2]) / dt
             else:
                 self.velocity[i] = 0
-            self.boxes[i], self.joints[i], self.last[i] = box, joints, t
-            bodies.append(Body("tracked", tuple(box.tolist()), joints, score))
-        if all(body.status == "tracked" for body in bodies):
+            self.boxes[i], self.joints[i], self.last[i] = box, body.joints, t
+        if tracks.contact is not None:
+            self.reidentify = True
+        elif all(body.status == "tracked" for body in tracks.bodies):
             self.reidentify = False
-        else:
-            self.contact = contact_region(image, people)
-        return Tracks(t, tuple(bodies), cut)
+        return tracks
