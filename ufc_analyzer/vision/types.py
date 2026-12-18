@@ -9,7 +9,9 @@ from typing import Literal, Protocol
 
 import numpy as np
 
-Position = Literal["standing", "clinch", "ground", "unknown"]
+# "standing" means apart. "back" is back control, standing or on the mat.
+Position = Literal["standing", "clinch", "ground", "back", "scramble", "unknown"]
+Slot = Literal[0, 1]
 Status = Literal["tracked", "lost"]
 
 
@@ -30,10 +32,21 @@ class Body:
 
 
 @dataclass(frozen=True)
+class ContactRegion:
+    """Both fighters tangled together: one region instead of two guessed skeletons."""
+
+    box: tuple[float, float, float, float]  # x, y, width, height in pixels, union of both fighters
+    since: float  # t when contact began; a camera cut ends it
+    members: Literal[0, 1, 2]  # bodies the detector saw inside (0 = region carried from before)
+    identity: tuple[Slot, Slot] | None  # slot owning each shorts signature, None when unsure
+
+
+@dataclass(frozen=True)
 class Tracks:
     t: float
-    bodies: tuple[Body, Body]
+    bodies: tuple[Body, Body]  # both "lost" while contact is set
     cut: bool  # the camera changed since the previous frame
+    contact: ContactRegion | None = None
 
 
 @dataclass(frozen=True)
@@ -41,8 +54,14 @@ class Perception:
     t: float
     position: Position
     position_confidence: float
-    top: Literal[0, 1] | None  # who is on top, on the ground only
+    top: Slot | None  # fighter in control (on top, or taking the back); None if none, unclear or lost
     actions: tuple[dict[str, float], dict[str, float]]  # label -> probability, per fighter
+    contact: ContactRegion | None = None
+    position_probs: dict[str, float] | None = None  # position -> probability, sums to 1
+    control_probs: tuple[float, float, float] | None = None  # slot 0, slot 1, nobody
+    position_trained: bool = False  # False while position comes from a placeholder
+    actions_trained: bool = False
+    model_version: str | None = None
 
 
 @dataclass(frozen=True)
