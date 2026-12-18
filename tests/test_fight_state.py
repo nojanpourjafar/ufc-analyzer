@@ -117,3 +117,64 @@ def test_no_odds_anywhere():
     import inspect
 
     assert not [p for p in inspect.signature(fs.StateModel.start).parameters if re.search("odds|price", p)]
+
+
+IW = {"mu": [0.5] + [0.0] * 10, "sd": [0.3] + [1.0] * 10, "beta": [0.1, 0.2, 0.3, 0, 0, 0.4] + [0.0] * 6}
+PLAYS = [
+    {"id": str(i), "type": {"text": k}, "period": {"number": n}, "clock": {"value": left}}
+    for i, (k, n, left) in enumerate(
+        [("Takedown", 1, 250.0), ("Takedown", 1, 210.0), ("Knockdown", 1, 200.0), ("Walkout", 0, 0.0)]
+    )
+]
+
+
+def in_round(m, plays=PLAYS):
+    m.inround = IW
+    m.plays(plays)
+    return m
+
+
+def test_play_events_use_countdown_clock():
+    assert fs.play_events(PLAYS) == [(50.0, "takedown"), (90.0, "takedown"), (100.0, "knockdown")]
+
+
+def test_in_round_moves_win_inside_a_round_and_matches_formula():
+    m = in_round(fight(A, B, []))
+    base = fs.forecast(W, A, B, [], 3)[0]["a"]
+    s = state(m, 1, 120.0)
+    z = np.log(base / (1 - base))
+    u = fs.in_round_inputs(fs.play_events(PLAYS), 120.0)
+    assert s.win[0] == pytest.approx(1 / (1 + np.exp(-fs.in_round_logit(z, u, IW))), abs=1e-12)
+    assert s.win[0] != pytest.approx(base)
+    assert state(m, 1, 180.0).momentum is not None  # live momentum from 60 active s on
+
+
+def test_in_round_swap_symmetry():
+    s = state(in_round(fight(A, B, [R1])), 2, 100.0)
+    t = state(in_round(fight(B, A, [-R1])), 2, 100.0)
+    assert s.win[0] == pytest.approx(t.win[1], abs=1e-12)
+
+
+def test_future_plays_never_change_output_at_t():
+    rng = np.random.default_rng(0)
+    shuffled = [dict(p) for p in PLAYS]
+    for p in shuffled:  # move every play after t=120 to a random later time and shuffle the order
+        if p["period"]["number"] == 1 and p["clock"]["value"] < 180:
+            p["clock"] = {"value": float(rng.uniform(0, 179))}
+    rng.shuffle(shuffled)
+    a = state(in_round(fight(A, B, [])), 1, 120.0)
+    b = state(in_round(fight(A, B, []), shuffled), 1, 120.0)
+    assert a.win == b.win and a.reasons == b.reasons
+
+
+def test_reason_names_the_plays_that_moved_it():
+    s = state(in_round(fight(A, B, [])), 1, 120.0)
+    got = [r for r in s.reasons if "last 60 s" in r]
+    assert [r.split(":")[0] for r in got] == ["1 takedown in last 60 s", "1 knockdown in last 60 s"]
+    assert all(re.fullmatch(r"1 \w+ in last 60 s: [+-]\d+ pp", r) for r in got)
+
+
+def test_no_plays_falls_back_to_round_breaks():
+    m = fight(A, B, [])
+    m.inround = IW
+    assert state(m, 1, 120.0).win == state(fight(A, B, []), 1, 120.0).win
