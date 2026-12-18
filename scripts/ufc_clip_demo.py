@@ -15,14 +15,14 @@ import itertools
 
 from scripts.ufc_ringside import data, name_key, replay_fight
 from ufc_analyzer.vision.dataset import INDEX, load_index
-from ufc_analyzer.vision.pose import PoseTracker
+from ufc_analyzer.vision.pose import DEFAULT_MODEL, PoseTracker
 from ufc_analyzer.vision.types import Frame
 
 OUT = Path("data/demo")
 FPS = 15
 
 
-def track(item, start, end):
+def track(item, start, end, model=DEFAULT_MODEL):
     cap = cv2.VideoCapture(str(INDEX.parent / item["path"]))
     try:
         rate = cap.get(cv2.CAP_PROP_FPS)
@@ -35,7 +35,7 @@ def track(item, start, end):
                 ]
                 if len(pair) and archive["sha256"].item() == item["sha256"]:
                     item = dict(item, boxes=pair[0]["boxes"], boxes_at=float(pair[0]["t"]))
-        tracker = PoseTracker(item["boxes"], "data/models/rtmo-s/end2end.onnx")
+        tracker = PoseTracker(item["boxes"], model)
 
         def read():
             ok, image = cap.read()
@@ -309,6 +309,7 @@ def main():
     parser.add_argument("fight")
     parser.add_argument("start", type=float)
     parser.add_argument("end", type=float)
+    parser.add_argument("--pose", type=Path, default=DEFAULT_MODEL)
     args = parser.parse_args()
     item = next((x for x in load_index(INDEX) if x["fight_id"] == args.fight), None)
     if not item or not all(k in item for k in ("live", "boxes", "names")):
@@ -324,7 +325,7 @@ def main():
     if not 1 <= args.end - args.start <= 10 or prior + args.end - a > 300:
         parser.error("Choose 1–10 seconds within one round")
     OUT.mkdir(exist_ok=True, parents=True)
-    rows = list(track(item, args.start, args.end))
+    rows = list(track(item, args.start, args.end, args.pose))
     skip = len(rows) - round((args.end - args.start) * FPS)
     both = sum(1 for _, t, _ in rows[skip:] if t and all(b.status == "tracked" for b in t.bodies))
     print(f"Both tracked {both}/{len(rows) - skip}")

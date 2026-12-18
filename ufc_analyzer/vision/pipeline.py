@@ -22,6 +22,7 @@ POSE_ROW = np.dtype(
         ("t", "f8"),
         ("dropped", "i8"),
         ("cut", "?"),
+        ("contact", "f8", (4,)),
         ("boxes", "f8", (2, 4)),
         ("confidence", "f8", (2,)),
         ("joints", "f4", (2, 17, 3)),
@@ -32,7 +33,7 @@ POSE_ROW = np.dtype(
 def _cache(source, pose, fps, boxes):
     key = json.dumps(
         [
-            2,
+            3,
             file_hash(source),
             file_hash(pose),
             float(fps) if fps else None,
@@ -53,8 +54,10 @@ def _cache(source, pose, fps, boxes):
     return path, key, rows
 
 
-def _pack(tracks, dropped):
+def _pack(tracks, dropped, contact=None):
     row = np.zeros((), POSE_ROW)
+    if contact is not None:
+        row["contact"] = contact
     row["t"], row["dropped"], row["cut"] = tracks.t, dropped, tracks.cut
     for i, body in enumerate(tracks.bodies):
         if body.status == "tracked":
@@ -70,9 +73,13 @@ def _unpack(row):
     return Tracks(float(row["t"]), bodies, bool(row["cut"]))
 
 
-def _draw(image, tracks):
+def _draw(image, tracks, contact=None):
     import cv2
 
+    if contact is not None:
+        x, y, w, h = map(int, contact)
+        cv2.rectangle(image, (x, y), (x + w, y + h), (0, 230, 230), 2)
+        cv2.putText(image, "Possible contact", (x, max(18, y)), 0, 0.6, (0, 230, 230), 2)
     edges = [
         (0, 1),
         (0, 2),
@@ -153,6 +160,13 @@ def run(source, boxes, *, fps=None, out=None, pose=None, overlay=None):
                     frame = Frame(float(cached[processed]["t"]), np.empty((0, 0, 3), np.uint8))
                 t0 = perf_counter()
                 tracks = tracker.update(frame) if cached is None else _unpack(cached[processed])
+                contact = None
+                if cached is not None:
+                    region = cached[processed]["contact"]
+                    if region[2] > 0:
+                        contact = tuple(region.tolist())
+                elif pose is not None:
+                    contact = tracker.contact
                 t1 = perf_counter()
                 perception = perceiver.update(frame, tracks)
                 t2 = perf_counter()
@@ -169,7 +183,7 @@ def run(source, boxes, *, fps=None, out=None, pose=None, overlay=None):
                         )
                         if not writer.isOpened():
                             raise ValueError("Cannot open overlay writer")
-                    _draw(image, tracks)
+                    _draw(image, tracks, contact)
                     writer.write(image)
                 processed += 1
                 if cap is not None:
@@ -178,7 +192,7 @@ def run(source, boxes, *, fps=None, out=None, pose=None, overlay=None):
                 else:
                     dropped = int(cached[processed - 1]["dropped"])
                 if pose is not None and cached is None:
-                    pending.append(_pack(tracks, dropped))
+                    pending.append(_pack(tracks, dropped, contact))
                 serialized = asdict(tracks)
                 for body in serialized["bodies"]:
                     if body["joints"] is not None:
@@ -186,6 +200,7 @@ def run(source, boxes, *, fps=None, out=None, pose=None, overlay=None):
                 record = {
                     "t": frame.t,
                     "tracks": serialized,
+                    "possible_contact": contact,
                     "perception": asdict(perception),
                     "danger": asdict(danger),
                     "state": asdict(state),
@@ -243,7 +258,7 @@ def cache_rounds(item, source, model):
                 if tracks is None:
                     excluded.append(t)
                 else:
-                    rows.append(_pack(tracks, round(t * rate) - len(rows)))
+                    rows.append(_pack(tracks, round(t * rate) - len(rows), tracker.contact))
     finally:
         cap.release()
     if not rows:

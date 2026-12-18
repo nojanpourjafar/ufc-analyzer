@@ -42,7 +42,7 @@ def read(name, default):
     return json.loads(path.read_text()) if path.exists() else default
 
 
-def mark(fight, video, t, key, *, sha256=None, fighter=None, repeat=None, source="person"):
+def mark(fight, video, t, key, *, sha256=None, fighter=None, repeat=None, source="person", request_id=None):
     """Indexed marks include a slot. Legacy side keys attach to the last mark."""
     if (
         not isinstance(fight, str)
@@ -61,7 +61,7 @@ def mark(fight, video, t, key, *, sha256=None, fighter=None, repeat=None, source
     with LOCK:
         ROOT.mkdir(exist_ok=True)
         if sha256 is not None:
-            return _record(fight, video, t, key, sha256, fighter, repeat, source)
+            return _record(fight, video, t, key, sha256, fighter, repeat, source, request_id)
         labels = read("feedback.json", [])
         if key in "abu":
             i = next(
@@ -99,24 +99,28 @@ def marks(fight, video):
     return [r for r in read("feedback.json", []) if (r["fight"], r["video"]) == (fight, video)]
 
 
-def active_marks(fight, video, sha256):
-    """Replay the indexed event log without changing the original marks."""
+def _events(fight, video, sha256):
     path = ROOT / "index_feedback.jsonl"
-    active = {}
     if path.exists():
         with path.open() as stream:
             for line in stream:
                 row = json.loads(line)
-                if (row["fight"], row["video"], row["sha256"]) != (fight, video, sha256):
-                    continue
-                if row["label"] == "undo":
-                    active.pop(row["target"])
-                else:
-                    active[row["id"]] = row
+                if (row["fight"], row["video"], row["sha256"]) == (fight, video, sha256):
+                    yield row
+
+
+def active_marks(fight, video, sha256):
+    """Replay the indexed event log without changing the original marks."""
+    active = {}
+    for row in _events(fight, video, sha256):
+        if row["label"] == "undo":
+            active.pop(row["target"])
+        else:
+            active[row["id"]] = row
     return [r for r in active.values() if r["repeat"] is None or r["repeat"] in active]
 
 
-def _record(fight, video, t, key, sha256, fighter, repeat, source):
+def _record(fight, video, t, key, sha256, fighter, repeat, source, request_id):
     if (
         not isinstance(sha256, str)
         or not re.fullmatch("[a-f0-9]{64}", sha256)
@@ -124,6 +128,22 @@ def _record(fight, video, t, key, sha256, fighter, repeat, source):
         or (key != "u" and fighter not in ("A", "B"))
     ):
         raise ValueError("Invalid hash, source or fighter")
+    if request_id is not None:
+        if not isinstance(request_id, str) or not re.fullmatch("[a-f0-9]{32}", request_id):
+            raise ValueError("Invalid request ID")
+        for row in _events(fight, video, sha256):
+            if row["id"] == request_id:
+                if key == "u":
+                    same = row["label"] == "undo" and (row["repeat"] is None) == (repeat is None)
+                else:
+                    same = (
+                        row["label"] == INDEX_KEYS[key]
+                        and row.get("type") == (ATTEMPTS.get(key) or POSITIONS.get(key))
+                        and (row["t"], row["fighter"], row["repeat"]) == (t, fighter, repeat)
+                    )
+                if row["source"] != source or not same:
+                    raise ValueError("Request ID already used for another action")
+                return row
     if key == "u":
         if repeat is not None and repeat is not True and not isinstance(repeat, str):
             raise ValueError("Invalid undo mode")
@@ -142,7 +162,7 @@ def _record(fight, video, t, key, sha256, fighter, repeat, source):
     else:
         if repeat is not None:
             pending = queue(fight, video, sha256=sha256, repeat=True)["moments"]
-            if source != "person" or not any(r["id"] == repeat for r in pending):
+            if source != "person" or not any((r["id"], r["t"]) == (repeat, t) for r in pending):
                 raise ValueError("Invalid or already answered repeat")
         item = {
             "fight": fight,
@@ -156,7 +176,7 @@ def _record(fight, video, t, key, sha256, fighter, repeat, source):
         }
         if key in ATTEMPTS or key in POSITIONS:
             item["type"] = ATTEMPTS.get(key) or POSITIONS[key]
-    item.update(id=uuid4().hex, received=time.time())
+    item.update(id=request_id or uuid4().hex, received=time.time())
     with (ROOT / "index_feedback.jsonl").open("a") as stream:
         stream.write(json.dumps(item, allow_nan=False) + "\n")
     return item

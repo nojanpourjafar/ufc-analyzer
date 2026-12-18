@@ -1,6 +1,7 @@
 """RTMO person detections and conservative two-fighter identity assignment."""
 
-from itertools import product
+from itertools import combinations, product
+from pathlib import Path
 
 import numpy as np
 
@@ -9,6 +10,8 @@ from scripts.ufc_vision import overlap
 from .broadcast import live_shot
 from .stages import changed, scene, validate_boxes
 from .types import Body, Frame, Tracks
+
+DEFAULT_MODEL = Path("data/models/rtmo-s/end2end.onnx")
 
 
 def letterbox(image):
@@ -67,6 +70,33 @@ def _appearance(image, box, joints):
     return np.array(patches)
 
 
+def contact_region(image, people):
+    """Possible contact only. Two distinct overlapping torsos give no slot identity."""
+    height, width = image.shape[:2]
+    torso = [5, 6, 11, 12]
+    large = [
+        (b, j[torso, :2])
+        for b, j, score in people
+        if score >= 0.5
+        and max(b[2:]) >= 0.4 * height
+        and min(j[torso, 2]) > 0.5
+        and _appearance(image, b, j)[0].max() >= 48
+    ]
+    for (a, j), (b, k) in combinations(large, 2):
+        if overlap(a, b) < 0.55:
+            continue
+        if np.min(np.linalg.norm(j[:, None] - k, axis=2)) > 0.12 * min(max(a[2:]), max(b[2:])):
+            continue
+        delta = j - k
+        if np.linalg.norm(delta.mean(0)) < 0.12 * max(max(a[2:]), max(b[2:])):
+            continue
+        start = np.minimum(a[:2], b[:2])
+        end = np.maximum(a[:2] + a[2:], b[:2] + b[2:])
+        if start[0] < width / 2 < end[0]:
+            return tuple(np.r_[start, end - start].tolist())
+    return None
+
+
 class PoseTracker:
     def __init__(self, boxes, model):
         from onnxruntime import InferenceSession
@@ -78,6 +108,7 @@ class PoseTracker:
         self.previous = None
         self.reidentify = False
         self.last = [None, None]
+        self.contact = None
 
     def swap(self):
         """Reverse the slot identities for subsequent frames."""
@@ -137,18 +168,24 @@ class PoseTracker:
                     return False
                 box, joints, score, colour = people[j]
                 shorts = np.linalg.norm(self.colours[:, 1] - colour[1], axis=1)
-                return (
-                    score >= 0.65
-                    and box[3] > box[2]
-                    and joints[11:13, 1].mean() - joints[5:7, 1].mean() > 0.18 * box[3]
-                    and shorts[i] < 105
-                    and shorts[1 - i] - shorts[i] > 32
-                )
+                torso = joints[11:13, :2].mean(0) - joints[5:7, :2].mean(0)
+                if box[2] >= box[3]:
+                    # A mixed body can have confident hips even when the face is hidden.
+                    if (
+                        score <= 0.85
+                        or min(joints[[0, 5, 6, 11, 12], 2]) <= 0.8
+                        or np.linalg.norm(torso) <= 0.18 * box[2]
+                    ):
+                        return False
+                elif torso[1] <= 0.18 * box[3]:
+                    return False
+                return score >= 0.65 and shorts[i] < 105 and shorts[1 - i] - shorts[i] > 32
 
             return tuple(j if reliable(i, j) else None for i, j in enumerate(matches))
         return matches
 
     def update(self, frame: Frame, *, people=None, live=None) -> Tracks | None:
+        self.contact = None
         image, t = frame.image, frame.t
         if people is None:
             people = list(detections(self.session, image))
@@ -195,4 +232,6 @@ class PoseTracker:
             bodies.append(Body("tracked", tuple(box.tolist()), joints, score))
         if all(body.status == "tracked" for body in bodies):
             self.reidentify = False
+        else:
+            self.contact = contact_region(image, people)
         return Tracks(t, tuple(bodies), cut)

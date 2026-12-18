@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ufc_analyzer.vision.dataset import INDEX, add, check, load_index, split, training_entry
 from ufc_analyzer.vision.pipeline import cache_rounds, run
+from ufc_analyzer.vision.pose import DEFAULT_MODEL
 
 
 def export_windows(fight, out):
@@ -88,13 +89,15 @@ def main(argv=None):
     export.add_argument("--out", type=Path, required=True)
     cache = commands.add_parser("cache")
     cache.add_argument("fight")
-    cache.add_argument("--pose", type=Path, required=True)
+    cache.add_argument("--pose", type=Path, default=DEFAULT_MODEL)
     video = commands.add_parser("run")
     video.add_argument("video")
     video.add_argument("--boxes", type=float, nargs=8, required=True, help="X Y W H X Y W H")
     video.add_argument("--fps", type=float)
     video.add_argument("--out", type=Path, help="new JSONL file")
-    video.add_argument("--pose", type=Path, help="RTMO ONNX model")
+    video.add_argument(
+        "--pose", type=Path, nargs="?", const=DEFAULT_MODEL, help="RTMO ONNX model (default RTMO-s)"
+    )
     video.add_argument("--overlay", type=Path, help="new AVI file")
     for command in ("split", "freeze"):
         commands.add_parser(command).add_argument("index")

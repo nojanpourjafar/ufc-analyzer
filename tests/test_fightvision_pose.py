@@ -252,3 +252,38 @@ def test_sparse_recovery_without_scene_change(step):
     update(0, [(40, BLUE), (240, RED)])
     later = update(50, [(40, RED), (240, BLUE)])
     assert not later.cut and positions(later) == [240, 40]
+
+
+def test_horizontal_recovery_requires_visible_face(step):
+    tracker, update = step
+    update(0, [(40, BLUE), (240, RED)])
+    image = scene([], BLUE)
+    box = np.array([40, 40, 120, 50])
+    joints = np.ones((17, 3))
+    joints[:, :2] = [60, 60]
+    joints[11:13, 0] = 120
+    people = [(box, joints, 0.95)]
+    assert positions(tracker.update(Frame(5, image), people=people)) == [40, None]
+    joints[0, 2] = 0.2
+    assert positions(tracker.update(Frame(10, image), people=people)) == [None, None]
+
+
+def test_contact_is_separate_from_identities_and_clears(step):
+    from ufc_analyzer.vision.pipeline import _pack, _unpack
+
+    tracker, update = step
+    update(0, [(40, BLUE), (240, RED)])
+    image = scene([], REF)
+    people = []
+    for x in (100, 125):
+        joints = np.ones((17, 3))
+        joints[:, :2] = [x + 30, 60]
+        joints[[6, 12], 0] += 25
+        people.append((np.array([x, 20, 100, 120]), joints, 0.95))
+    tracks = tracker.update(Frame(5, image), people=people)
+    assert tracker.contact == (100, 20, 125, 120)
+    row = _pack(tracks, 0, tracker.contact)
+    assert tuple(row["contact"]) == tracker.contact
+    assert positions(_unpack(row)) == [None, None]
+    tracker.update(Frame(10, image), people=[people[0]] * 2)
+    assert tracker.contact is None

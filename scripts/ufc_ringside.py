@@ -412,17 +412,22 @@ def indexed_fight(key, repeat):
             raise ValueError("Unreadable fight video")
     finally:
         cap.release()
+    duration = count / fps
+    if not item["start_offset"] < duration < math.inf:
+        raise ValueError("Fight starts outside the video")
     state = {
         "video": path.name,
+        "sha256": item["sha256"],
         "fight": key,
         "names": item.get("names", item["athlete_ids"]),
         "fps": fps,
+        "duration": duration,
         "start": item["start_offset"],
         "repeat": repeat,
         "keys": {**feedback.INDEX_KEYS, **feedback.ATTEMPTS, **feedback.POSITIONS},
     }
     return SimpleNamespace(
-        key=key, names=state["names"], path=path, sha256=item["sha256"], duration=count / fps, player=state
+        key=key, names=state["names"], path=path, sha256=item["sha256"], duration=duration, player=state
     )
 
 
@@ -447,7 +452,7 @@ class Handler(BaseHTTPRequestHandler):
             start, end = 0, size - 1
             requested = self.headers.get("Range")
             if requested:
-                match = re.fullmatch(r"bytes=(\d*)-(\d*)", requested)
+                match = re.fullmatch(r"bytes=(\d{0,20})-(\d{0,20})", requested)
                 if match and any(match.groups()):
                     left, right = match.groups()
                     if left:
@@ -565,12 +570,21 @@ class Handler(BaseHTTPRequestHandler):
                     if self.path == "/queue":
                         extra["repeat"] = repeat
                     else:
-                        if not 0 <= args["t"] < selected.duration:
+                        if type(args["t"]) not in (int, float) or not 0 <= args["t"] < selected.duration:
                             raise ValueError("Outside video")
                         target = args.get("repeat")
-                        if bool(target) != repeat:
+                        valid_target = target is None
+                        if repeat:
+                            valid_target = (
+                                target is True
+                                if args["key"] == "u"
+                                else isinstance(target, str) and bool(target)
+                            )
+                        if not valid_target:
                             raise ValueError("Wrong review mode")
-                        extra.update(fighter=args.get("fighter"), repeat=target)
+                        extra.update(
+                            fighter=args.get("fighter"), repeat=target, request_id=args.get("request_id")
+                        )
                 if self.path == "/mark":
                     self.send(feedback.mark(fight, video, args["t"], args["key"], **extra))
                 else:

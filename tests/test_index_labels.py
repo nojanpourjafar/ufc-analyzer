@@ -1,9 +1,13 @@
 import json
 from functools import partial
+from io import BytesIO
+from types import SimpleNamespace
 
 import pytest
 
 from scripts import ufc_feedback as feedback
+from scripts import ufc_ringside as ringside
+from ufc_analyzer.vision import dataset
 
 HASH = "a" * 64
 
@@ -55,3 +59,120 @@ def test_candidates_are_only_proposals(mark, tmp_path):
     assert queue()["moments"] == [{"t": 3, "id": None}]
     mark(3, "f")
     assert not queue()["moments"]
+
+
+@pytest.fixture
+def routes(tmp_path, monkeypatch):
+    cv2 = pytest.importorskip("cv2")
+    index = tmp_path / "index.json"
+    video = index.parent / "v.mp4"
+    video.write_bytes(b"0123456789")
+    index.write_text(
+        json.dumps(
+            [
+                {
+                    "fight_id": "f",
+                    "path": video.name,
+                    "date": "2024-01-01",
+                    "athlete_ids": ["a", "b"],
+                    "names": ["Red", "Blue"],
+                    "start_offset": 1,
+                    "source": "synthetic",
+                    "license": "synthetic",
+                }
+            ]
+        )
+    )
+    monkeypatch.setattr(dataset, "INDEX", index)
+    monkeypatch.setattr(feedback, "ROOT", tmp_path)
+    monkeypatch.setattr(
+        cv2,
+        "VideoCapture",
+        lambda _: SimpleNamespace(
+            get=lambda prop: 30 if prop == cv2.CAP_PROP_FPS else 3000, release=lambda: None
+        ),
+    )
+    host = "127.0.0.1:8765"
+    server = SimpleNamespace(host=host, fight=ringside.indexed_fight("f", False))
+
+    def request(path, data=None, **overrides):
+        body = json.dumps(data).encode() if data is not None else b""
+        headers = {"Host": host, "Origin": f"http://{host}", "Content-Length": len(body), **overrides}
+        method = "POST" if data is not None else "GET"
+        raw = f"{method} {path} HTTP/1.0\r\n" + "".join(f"{k}: {v}\r\n" for k, v in headers.items())
+        response = BytesIO()
+        connection = SimpleNamespace(
+            makefile=lambda *_: BytesIO(raw.encode() + b"\r\n" + body), sendall=response.write
+        )
+        ringside.Handler(connection, ("127.0.0.1", 2020), server)
+        head, content = response.getvalue().split(b"\r\n\r\n", 1)
+        if b"Content-Type: application/json" in head:
+            content = json.loads(content)
+        return int(head.split(maxsplit=2)[1]), head, content
+
+    return request, server
+
+
+def test_label_media_routes(routes):
+    request, server = routes
+    assert b"Fight labels" in request("/")[2]
+    state = request("/state")[2]
+    assert state["names"] == ["Red", "Blue"] and state["fps"] == 30 and state["duration"] == 100
+    assert state["start"] == 1 and state["sha256"] == dataset.file_hash(server.fight.path)
+    assert set(state["keys"]) == set(feedback.INDEX_KEYS)
+    assert request("/video")[2] == b"0123456789"
+    for range_, body, expected in [
+        ("bytes=2-4", b"234", b"bytes 2-4/10"),
+        ("bytes=6-", b"6789", b"bytes 6-9/10"),
+        ("bytes=-2", b"89", b"bytes 8-9/10"),
+    ]:
+        code, headers, got = request("/video", Range=range_)
+        assert (code, got) == (206, body) and b"Content-Range: " + expected in headers
+    for range_ in ("bytes=10-", "bytes=3-2", "bytes=1-2,4-5", "bytes=-0", "bytes=" + "9" * 5000 + "-"):
+        code, headers, _ = request("/video", Range=range_)
+        assert code == 416 and b"Content-Range: bytes */10" in headers
+    assert request("/index.json")[0] == 404
+    assert request("/video", Host="example.invalid")[0] == 403
+
+
+def test_label_write_and_repeat_routes(routes, tmp_path):
+    request, server = routes
+    data = {"video": "v.mp4", "fighter": "A", "t": 3, "key": "p"}
+    assert request("/mark", data, Origin="http://example.invalid")[0] == 403
+    assert request("/frame", data)[0] == 404
+    for override in ({"video": "../v.mp4"}, {"video": "x.mp4"}, {"t": True}, {"t": 100}, {"repeat": False}):
+        assert "error" in request("/mark", {**data, **override})[2]
+    assert not (tmp_path / "index_feedback.jsonl").exists()
+
+    mark = {**data, "request_id": "1" * 32}
+    first = request("/mark", mark)[2]
+    assert first == request("/mark", mark)[2]
+    assert "error" in request("/mark", {**mark, "fighter": "B"})[2]
+    assert (first["fight"], first["sha256"], first["source"], first["label"]) == (
+        "f",
+        server.fight.sha256,
+        "person",
+        "possible",
+    )
+    undo = {**data, "key": "u", "request_id": "2" * 32}
+    assert request("/mark", undo)[2] == request("/mark", undo)[2]
+    assert not feedback.active_marks("f", "v.mp4", server.fight.sha256)
+    assert request("/mark", mark)[2] == first
+    assert not feedback.active_marks("f", "v.mp4", server.fight.sha256)
+
+    for t in range(10):
+        assert request("/mark", {**data, "key": "1", "t": t})[2]["label"] == "attempt"
+    (tmp_path / "review_queue.json").write_text(json.dumps([{"fight": "f", "video": "v.mp4", "t": 20}]))
+    assert request("/queue", data)[2]["moments"] == [{"t": 20, "id": None}]
+    server.fight = ringside.indexed_fight("f", True)
+    [moment] = request("/queue", data)[2]["moments"]
+    assert set(moment) == {"id", "t"}
+    answer = {**data, "key": "1", "t": moment["t"], "repeat": moment["id"], "request_id": "3" * 32}
+    assert "error" in request("/mark", {**answer, "t": moment["t"] + 1})[2]
+    assert "error" in request("/mark", {**answer, "repeat": True})[2]
+    assert "error" in request("/mark", {**answer, "key": "u"})[2]
+    assert request("/mark", answer)[2] == request("/mark", answer)[2]
+    assert request("/queue", data)[2] == {"moments": [], "agreed": 1, "checked": 1}
+    undo = {**undo, "repeat": True, "request_id": "4" * 32}
+    assert request("/mark", undo)[2] == request("/mark", undo)[2]
+    assert request("/queue", data)[2] == {"moments": [moment], "agreed": 0, "checked": 0}

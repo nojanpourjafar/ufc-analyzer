@@ -26,20 +26,29 @@ output { font-variant-numeric: tabular-nums }
 </div>
 <div>
   <button id="prev">Previous ([)</button><button id="next">Next (])</button>
+  <button id="refresh" hidden>Reload queue</button>
   <output id="queue"></output><output id="agreement"></output>
 </div>
 <div id="fighters">Select a fighter</div>
-<div><button id="undo">Undo (U)</button><output id="save">Loading…</output></div>
+<div>
+  <button id="undo">Undo (U)</button>
+  <button id="retry" hidden>Retry save</button><button id="skip" hidden>Remove pending action</button>
+  <output id="save">Loading…</output>
+</div>
 <div id="labels"></div>
 <script type="module">
 const $ = id => document.getElementById(id);
 const clip = $("clip");
-let state, fighter, busy = false, moments = [], index = -1;
+let state, fighter, storageKey, failure, saving = false, pending = [];
+let moments = [], selected, queueVersion = 0;
 const status = text => $("save").textContent = text;
 async function request(path, data) {
-  const response = await fetch(path, data && {
-    method: "POST", body: JSON.stringify({video: state.video, ...data}),
-    headers: {"Content-Type": "application/json"}
+  const response = await fetch(path, {
+    signal: AbortSignal.timeout(15000),
+    ...(data && {
+      method: "POST", body: JSON.stringify({video: state.video, ...data}),
+      headers: {"Content-Type": "application/json"}
+    })
   });
   if (!response.ok) throw Error("HTTP " + response.status);
   const result = await response.json();
@@ -52,71 +61,125 @@ function select(slot) {
     button.setAttribute("aria-pressed", button.value === slot);
 }
 function seek(t) {
+  if (!clip.readyState) return;
   clip.pause();
-  clip.currentTime = Math.max(0, Math.min(clip.duration, t));
+  clip.currentTime = playableTime(t);
 }
-function jump(i) {
-  if (busy || !moments.length) return;
-  index = (i + moments.length) % moments.length;
-  seek(moments[index].t);
+function playableTime(t) {
+  const end = Math.min(clip.duration, state.duration);
+  return Math.max(0, t < end ? t : end - 1 / state.fps);
+}
+const position = () => moments.findIndex(m => m.id === selected?.id && m.t === selected?.t);
+function showQueue() {
+  const i = position();
+  $("queue").textContent = i >= 0 ? (i + 1) + " / " + moments.length :
+    moments.length ? moments.length + " queued" : "Queue empty";
+}
+function jump(direction) {
+  if (!clip.readyState || !moments.length || (state.repeat && pending.length)) return;
+  const i = position();
+  const next = i >= 0 ? (i + direction + moments.length) % moments.length : -1;
+  selected = moments[next] || (direction > 0
+    ? moments.find(m => m.t > selected?.t) || moments[0]
+    : moments.findLast(m => m.t < selected?.t) || moments.at(-1));
+  seek(selected.t);
   if (state.repeat) select(null);
-  $("queue").textContent = (index + 1) + " / " + moments.length;
+  showQueue();
 }
 async function refresh() {
-  const result = await request("/queue", {});
-  moments = result.moments;
-  index = -1;
-  $("queue").textContent = moments.length ? moments.length + " queued" : "Queue empty";
-  if (state.repeat) {
-    const {agreed, checked} = result;
-    $("agreement").textContent = checked
-      ? "Agreement " + agreed + " / " + checked + " (" + Math.round(100 * agreed / checked) + "%)"
-      : "No repeats checked yet";
-  }
-}
-async function mark(key) {
-  if (busy || !clip.readyState || clip.error) return;
-  const undo = key === "u";
-  if (!undo && state.repeat && !moments[index]) return status("No repeat selected");
-  if (!undo && !fighter) return status("Select A or B first");
-  const t = clip.currentTime, slot = fighter;
-  const repeat = state.repeat ? (undo ? true : moments[index].id) : null;
-  busy = true;
-  status("Saving…");
+  const version = ++queueVersion;
   try {
-    await request("/mark", {t, key, fighter: slot, repeat});
-    status(undo ? "Undone" : state.repeat ? "Repeat saved" :
-      "Saved " + slot + " · " + state.keys[key] + " · " + t.toFixed(3) + " s");
-  } catch (error) {
-    busy = false;
-    return status("Save failed · " + error.message);
-  }
-  const previous = moments[index]?.t;
-  try {
-    await refresh();
-    busy = false;
-    if (state.repeat) jump(0);
-    else if (previous != null) {
-      const next = moments.findIndex(m => m.t > previous);
-      index = next < 0 ? moments.length - 1 : next - 1;
+    const {moments: rows, agreed, checked} = await request("/queue", {});
+    if (version !== queueVersion) return;
+    moments = rows.sort((a, b) => a.t - b.t);
+    $("refresh").hidden = true;
+    showQueue();
+    if (state.repeat) {
+      if (!selected) jump(1);
+      $("agreement").textContent = checked
+        ? "Agreement " + agreed + " / " + checked + " (" + Math.round(100 * agreed / checked) + "%)"
+        : "No repeats checked yet";
     }
   } catch (error) {
-    busy = false;
-    moments = [];
-    $("queue").textContent = "Queue unavailable · reload to retry";
+    if (version !== queueVersion) return;
+    $("queue").textContent = "Queue refresh failed · " + error.message;
+    $("refresh").hidden = false;
   }
+}
+function persist() {
+  try {
+    sessionStorage.setItem(storageKey, JSON.stringify(pending));
+  } catch {
+    // Pending actions still stay in memory and warn on navigation.
+  }
+}
+function mark(key) {
+  if (!clip.readyState || clip.error) return status("Video is unavailable");
+  const undo = key === "u";
+  if (state.repeat && pending.length) return status("Repeat pending · wait or retry before another action");
+  if (!undo && state.repeat && position() < 0) return status("No repeat selected");
+  if (!undo && !fighter) return status("Select A or B first");
+  const t = state.repeat && !undo ? selected.t : playableTime(clip.currentTime);
+  const repeat = state.repeat ? (undo ? true : selected.id) : null;
+  pending.push({t, key, fighter, repeat, request_id: crypto.randomUUID().replaceAll("-", "")});
+  persist();
+  if (failure) status("Save failed · " + failure + " · " + pending.length + " pending");
+  else {
+    status("Saving · " + pending.length + " pending");
+    save();
+  }
+}
+async function save() {
+  if (saving || !pending.length) return;
+  saving = true;
+  failure = null;
+  $("retry").hidden = $("skip").hidden = true;
+  let result;
+  try {
+    while (pending.length) {
+      status("Saving · " + pending.length + " pending");
+      result = await request("/mark", pending[0]);
+      pending.shift();
+      persist();
+    }
+    status(result.label === "undo" ? "Undone" : state.repeat ? "Repeat saved" :
+      "Saved " + result.fighter + " · " + (result.type || result.label) + " · " + result.t.toFixed(3) + " s");
+  } catch (error) {
+    failure = error.message;
+    status("Save failed · " + failure + " · " + pending.length + " pending");
+    $("retry").hidden = $("skip").hidden = false;
+  } finally {
+    saving = false;
+  }
+  if (state.repeat && result) {
+    selected = null;
+    moments = [];
+    select(null);
+  }
+  if (result) refresh();
 }
 function init() {
   const actions = {
     " ": () => clip.paused ? clip.play().catch(error => status(error.message)) : clip.pause(),
     ",": () => seek(clip.currentTime - 1 / state.fps),
     ".": () => seek(clip.currentTime + 1 / state.fps),
-    "[": () => jump(index < 0 ? -1 : index - 1),
-    "]": () => jump(index + 1),
+    "[": () => jump(-1),
+    "]": () => jump(1),
     u: () => mark("u")
   };
   for (const [id, key] of Object.entries({play:" ", back:",", forward:".", prev:"[", next:"]", undo:"u"}))
     $(id).onclick = actions[key];
+  $("refresh").onclick = refresh;
+  $("retry").onclick = save;
+  $("skip").onclick = () => {
+    pending.shift();
+    persist();
+    failure = null;
+    $("retry").hidden = $("skip").hidden = true;
+    status("Pending action removed");
+    refresh();
+    save();
+  };
   $("speed").onchange = event => { clip.playbackRate = Number(event.target.value) };
   function add(group, key, text, action) {
     const button = document.createElement("button");
@@ -140,26 +203,34 @@ function init() {
     const key = event.shiftKey ? event.key : event.key.toLowerCase();
     if (!Object.hasOwn(actions, key)) return;
     event.preventDefault();
-    if (!event.repeat && !busy) actions[key]();
+    if (!event.repeat) actions[key]();
   });
 }
-clip.onerror = () => status("Cannot play this video");
-clip.ontimeupdate = () => $("time").textContent = clip.currentTime.toFixed(3) + " s";
-clip.onloadedmetadata = async () => {
-  seek(state.start);
-  try {
-    await refresh();
-    if (state.repeat) jump(0);
-    status("Ready");
-  } catch (error) {
-    status("Queue unavailable · " + error.message);
+window.addEventListener("beforeunload", event => {
+  if (pending.length) {
+    event.preventDefault();
+    event.returnValue = true;
   }
-  init();
-};
+});
+clip.onerror = () => { if (!pending.length) status("Cannot play this video"); };
+clip.ontimeupdate = () => $("time").textContent = clip.currentTime.toFixed(3) + " s";
+clip.addEventListener("loadedmetadata", () => {
+  seek(state.start);
+  if ($("save").textContent === "Loading…") status("Ready");
+  refresh();
+}, {once: true});
 try {
   state = await request("/state");
+  storageKey = JSON.stringify([state.fight, state.sha256, state.repeat]);
+  try {
+    pending = JSON.parse(sessionStorage.getItem(storageKey)) || [];
+  } catch {
+    // Labeling also works with browser storage disabled.
+  }
   $("title").textContent = (state.repeat ? "Blind repeats · " : "Labels · ") + state.fight;
+  init();
   clip.src = "/video";
+  save();
 } catch (error) {
   status("Cannot load fight · " + error.message);
 }
