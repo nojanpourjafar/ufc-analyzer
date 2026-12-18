@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Contact labels</title>
+<style>
+body { font: 1rem/1.5 system-ui, sans-serif; margin: 1rem auto; max-width: 64rem; padding: 0 1rem }
+h1 { font-size: 1.5rem; margin: 0 0 .5rem }
+video { display: block; width: 100%; aspect-ratio: 16 / 9; max-height: 50vh; background: black }
+span { display: flex; flex-wrap: wrap; gap: .5rem }
+div { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .75rem 0 }
+button, select { font: inherit; padding: .25rem .5rem; cursor: pointer }
+[aria-pressed=true] { background: #164f42; color: white }
+.a, .b { padding: .25rem .5rem; font-weight: bold }
+.a { background: #ff6684; color: #101317 }
+.b { background: #006753; color: white }
+b.row { min-width: 6rem }
+output { font-variant-numeric: tabular-nums }
+#save { font-weight: bold }
+</style>
+<h1>Contact labels · <output id="progress">Loading…</output></h1>
+<video id="clip" muted playsinline preload="auto" aria-label="Fight footage"></video>
+<div id="who"></div>
+<div><b class="row">Position</b><span id="position"></span></div>
+<div><b class="row">Control</b><span id="control"></span></div>
+<div><b class="row">Also</b><span id="extra"></span></div>
+<div>
+  <button id="enter"><b>Enter</b> · save and next</button>
+  <button id="undo">U · undo last saved</button>
+  <button id="play">Space · play / pause</button>
+  <button id="replay">R · replay</button>
+  <label>Speed <select id="speed">
+    <option value=".5">½×</option><option selected value="1">1×</option><option value="1.5">1.5×</option>
+  </select></label>
+  <output id="save">Loading…</output>
+</div>
+<p>Judge the whole window. A and B are the fighters as first seen at the start of this fight, left side and right side.
+Control is the fighter in the dominant spot (top on the ground, behind on the back); “none” if neither; “unclear” if you cannot tell who is who.</p>
+<script type="module">
+const $ = id => document.getElementById(id);
+const clip = $("clip");
+const POS = {a: "apart", c: "clinch", g: "ground", b: "back", s: "scramble"};
+const CTL = {1: "A", 2: "B", 3: "none", 4: "unclear"};
+const EXTRA = {x: "submission possible", f: "false alarm"};
+let names, view, choice, saving = false;
+const status = text => $("save").textContent = text;
+const id = () => crypto.randomUUID().replaceAll("-", "");
+async function post(path, data = {}) {
+  const response = await fetch(path, {
+    method: "POST", body: JSON.stringify(data), headers: {"Content-Type": "application/json"},
+    signal: AbortSignal.timeout(15000)
+  });
+  const result = await response.json();
+  if (!response.ok || result.error) throw Error(result.error || "HTTP " + response.status);
+  return result;
+}
+function draw() {
+  for (const [group, field] of [["position", "position"], ["control", "control"]])
+    for (const button of $(group).children) button.setAttribute("aria-pressed", choice[field] === button.value);
+  for (const button of $("extra").children) button.setAttribute("aria-pressed", choice[button.value] === true);
+  if (view.item) sessionStorage.setItem("draft", JSON.stringify({key: view.item.key, choice}));
+}
+function pick(field, value) {
+  choice[field] = typeof value === "boolean" ? value : choice[field] === value ? null : value;
+  draw();
+}
+function show(next) {
+  view = next;
+  clip.pause();
+  const item = view.item;
+  $("progress").textContent = item ? (view.done + 1) + " of " + view.total : "All windows labeled";
+  if (!item) return status("Done");
+  const [a, b] = names[item.fight];
+  $("who").innerHTML = "";
+  for (const [cls, slot, name] of [["a", "A", a], ["b", "B", b]]) {
+    const chip = document.createElement("span");
+    chip.className = cls;
+    chip.textContent = slot + " · " + name;
+    $("who").append(chip);
+  }
+  const draft = JSON.parse(sessionStorage.getItem("draft") || "null");
+  choice = draft?.key === item.key ? draft.choice : {position: null, control: null, x: false, f: false};
+  choice.rid = choice.rid || id();
+  draw();
+  load(item);
+  status("Ready");
+}
+function load(item) {
+  const src = "/video?" + item.fight;
+  const go = () => { clip.currentTime = item.t0; clip.play().catch(() => {}); };
+  if (clip.getAttribute("src") === src && clip.readyState) go();
+  else { clip.src = src; clip.addEventListener("loadedmetadata", go, {once: true}); }
+}
+clip.ontimeupdate = () => {
+  const item = view?.item;
+  if (item && clip.currentTime >= item.t1) clip.currentTime = item.t0;
+};
+async function submit() {
+  if (saving || !view.item) return;
+  if (!choice.position) return status("Choose a position first");
+  if (choice.position !== "apart" && !choice.control) return status("Choose who has control (1 A, 2 B, 3 none, 4 unclear)");
+  saving = true;
+  status("Saving…");
+  try {
+    const next = await post("/save", {
+      key: view.item.key, position: choice.position, control: choice.control || "none",
+      submission: choice.x, false_alarm: choice.f, request_id: choice.rid
+    });
+    sessionStorage.removeItem("draft");
+    show(next);
+    status("Saved");
+  } catch (error) {
+    status("Save failed · " + error.message + " · press Enter to retry");
+  } finally { saving = false; }
+}
+async function undo() {
+  if (saving) return;
+  saving = true;
+  try { sessionStorage.removeItem("draft"); show(await post("/undo", {request_id: id()})); status("Undone"); }
+  catch (error) { status("Undo failed · " + error.message); }
+  finally { saving = false; }
+}
+function add(group, value, text, handler) {
+  const button = document.createElement("button");
+  button.value = value;
+  button.textContent = text;
+  button.onclick = handler;
+  $(group).append(button);
+}
+for (const [k, v] of Object.entries(POS)) add("position", v, k.toUpperCase() + " · " + v, () => pick("position", v));
+for (const [k, v] of Object.entries(CTL)) add("control", v, k + " · " + v, () => pick("control", v));
+for (const [k, v] of Object.entries(EXTRA)) add("extra", k, k.toUpperCase() + " · " + v, () => pick(k, !choice[k]));
+$("enter").onclick = submit;
+$("undo").onclick = undo;
+$("play").onclick = () => clip.paused ? clip.play() : clip.pause();
+$("replay").onclick = () => { clip.currentTime = view.item.t0; clip.play(); };
+$("speed").onchange = e => { clip.playbackRate = Number(e.target.value); };
+document.addEventListener("keydown", event => {
+  if (event.ctrlKey || event.metaKey || event.altKey || !view?.item && event.key !== "u") return;
+  if (event.target.tagName === "SELECT") return;
+  const k = event.key.toLowerCase();
+  const acts = {
+    Enter: submit, " ": $("play").onclick, r: $("replay").onclick, u: undo,
+    ...Object.fromEntries(Object.entries(POS).map(([key, v]) => [key, () => pick("position", v)])),
+    ...Object.fromEntries(Object.entries(CTL).map(([key, v]) => [key, () => pick("control", v)])),
+    x: () => pick("x", !choice.x), f: () => pick("f", !choice.f)
+  };
+  const act = acts[event.key === "Enter" || event.key === " " ? event.key : k];
+  if (!act) return;
+  event.preventDefault();
+  if (!event.repeat) act();
+});
+window.addEventListener("beforeunload", event => { if (saving) { event.preventDefault(); event.returnValue = true; } });
+try {
+  names = (await (await fetch("/state")).json()).names;
+  show(await post("/next"));
+} catch (error) { status("Cannot load · " + error.message); }
+</script>
+</html>

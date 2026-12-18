@@ -439,6 +439,26 @@ def indexed_fight(key, repeat):
     )
 
 
+def contact_session():
+    from scripts import ufc_feedback as feedback
+    from ufc_analyzer.vision.dataset import INDEX, load_index
+
+    entries = load_index(INDEX)
+    for e in entries:
+        e["live"] = e.get("live") or []
+    feedback.backup_marks()
+    return SimpleNamespace(
+        contact=True,
+        key="contact",
+        names=[],
+        plan=feedback.contact_plan(entries),
+        fights={
+            e["fight_id"]: {"path": INDEX.parent / e["path"], "names": e.get("names", e["athlete_ids"])}
+            for e in entries
+        },
+    )
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -500,6 +520,14 @@ class Handler(BaseHTTPRequestHandler):
         fight = self.server.fight
         if self.headers.get("Host") != self.server.host:
             return self.send_error(403)
+        if hasattr(fight, "contact"):
+            if url.path == "/state":
+                return self.send({"names": {k: v["names"] for k, v in fight.fights.items()}})
+            if url.path == "/video" and url.query in fight.fights:
+                return self.video(fight.fights[url.query]["path"])
+            if url.path == "/":
+                return self.send((UI / "contact.html").read_text(), "text/html")
+            return self.send_error(404)
         if hasattr(fight, "player"):
             if url.path == "/state":
                 return self.send(fight.player)
@@ -545,7 +573,29 @@ class Handler(BaseHTTPRequestHandler):
             fight = self.server.fight.key
             selected = self.server.fight
             indexed = hasattr(selected, "player")
-            if self.path == "/frame" and not indexed:
+            if hasattr(selected, "contact"):
+                from scripts import ufc_feedback as feedback
+
+                args = json.loads(raw)
+                if self.path == "/next":
+                    self.send(feedback.contact_next(selected.plan))
+                elif self.path == "/save":
+                    feedback.contact_save(
+                        selected.plan,
+                        args["key"],
+                        args["position"],
+                        args["control"],
+                        submission=args.get("submission"),
+                        false_alarm=args.get("false_alarm"),
+                        request_id=args.get("request_id"),
+                    )
+                    self.send(feedback.contact_next(selected.plan))
+                elif self.path == "/undo":
+                    feedback.contact_undo(args.get("request_id"))
+                    self.send(feedback.contact_next(selected.plan))
+                else:
+                    self.send_error(404)
+            elif self.path == "/frame" and not indexed:
                 import cv2
 
                 t = float(self.headers["Time"])
@@ -617,6 +667,7 @@ def main():
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--live", nargs="?", const="auto", metavar="EVENT/FIGHT")
     mode.add_argument("--label", help="Open an indexed fight for local labeling")
+    mode.add_argument("--contact", action="store_true", help="Label 3 s windows (position and control)")
     p.add_argument("--repeat", action="store_true", help="Blind repeat with --label")
     mode.add_argument("--review", help="Local footage only, use manifest fight ID")
     mode.add_argument("--replay", default=DEFAULT)
@@ -626,14 +677,18 @@ def main():
     if args.repeat and not args.label:
         p.error("--repeat requires --label")
     key = args.label or args.review or args.live or args.replay
+    if args.contact:
+        key = "contact"
     try:
         if args.live == "auto":
             key = active_bout()
-        if not (args.review or args.label) and not re.fullmatch(r"[0-9]+/[0-9]+", key):
+        if not (args.review or args.label or args.contact) and not re.fullmatch(r"[0-9]+/[0-9]+", key):
             p.error("Use numeric EVENT/FIGHT")
         if re.fullmatch(r"[0-9]+/[0-9]+", key):
             key = key.replace("/", "/competitions/")
-        if args.label:
+        if args.contact:
+            fight = contact_session()
+        elif args.label:
             fight = indexed_fight(args.label, args.repeat)
         elif args.review:
             c = data.db()

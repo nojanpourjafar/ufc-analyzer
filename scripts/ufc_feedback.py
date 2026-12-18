@@ -10,6 +10,7 @@ import json
 import logging
 import math
 import os
+import random
 import re
 import time
 from collections import defaultdict, deque
@@ -265,6 +266,175 @@ def queue(fight, video, *, sha256=None, repeat=False):
     if sha256 is None:
         return pending
     return {"moments": [{"id": q.get("id"), "t": q["t"]} for q in pending], "agreed": 0, "checked": 0}
+
+
+WINDOW = 3.0
+SEED = 20261218
+CONTACT_POSITIONS = ("apart", "clinch", "ground", "back", "scramble")
+CONTACT_CONTROLS = ("A", "B", "none", "unclear")
+CONTACT_FIELDS = ("fight", "sha256", "t0", "t1", "origin")
+
+
+def grid(entries):
+    """Non-overlapping 3 s windows inside the live intervals, as plain dicts."""
+    return [
+        {"id": f"{e['fight_id']}:{a + WINDOW * k:g}", "fight": e["fight_id"], "sha256": e["sha256"]}
+        | {"t0": a + WINDOW * k, "t1": a + WINDOW * (k + 1)}
+        for e in sorted(entries, key=lambda e: e["fight_id"])
+        for a, b in e["live"]
+        for k in range(int((b - a) // WINDOW))
+    ]
+
+
+def audit_windows(entries, share=0.3, bins=10):
+    """Random share of windows, stratified by fight and time bin. Frozen: never rebuilt once written."""
+    path = ROOT / "labels" / "audit.json"
+    if path.exists():
+        return json.loads(path.read_text())
+    rng = random.Random(SEED)
+    chosen = []
+    for fight in sorted({w["fight"] for w in grid(entries)}):
+        rows = sorted((w for w in grid(entries) if w["fight"] == fight), key=lambda w: w["t0"])
+        for b in range(bins):
+            part = [w for i, w in enumerate(rows) if i * bins // len(rows) == b]
+            chosen += rng.sample(part, round(share * len(part)))
+    repeats = sorted(w["id"] for w in rng.sample(chosen, round(0.1 * len(chosen))))
+    result = {"seed": SEED, "share": share, "windows": chosen, "repeats": repeats}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    save(path, result)
+    return result
+
+
+def contact_plan(entries):
+    """Fixed serving order mixing audit and proposal windows. The page never learns which is which."""
+    audit = audit_windows(entries)
+    taken = {w["id"] for w in audit["windows"]}
+    items = [{**w, "origin": "audit"} for w in audit["windows"]]
+    for q in read("review_queue.json", []):
+        w = next((w for w in grid(entries) if w["fight"] == q["fight"] and w["t0"] <= q["t"] < w["t1"]), None)
+        if w and w["id"] not in taken:
+            taken.add(w["id"])
+            items.append({**w, "origin": "proposal"})
+    rng = random.Random(SEED + 1)
+    blocks = []
+    for fight in sorted({i["fight"] for i in items}):
+        rows = sorted((i for i in items if i["fight"] == fight), key=lambda i: i["t0"])
+        blocks += [rows[i : i + 12] for i in range(0, len(rows), 12)]
+    rng.shuffle(blocks)
+    order = [{**w, "key": w["id"], "blind": False} for block in blocks for w in block]
+    spots = []
+    for r in audit["repeats"]:  # a blind repeat comes at least 40 windows after its original
+        i = next(i for i, w in enumerate(order) if w["id"] == r)
+        spots.append(
+            (min(len(order), i + 40 + rng.randrange(20)), {**order[i], "key": "r:" + r, "blind": True})
+        )
+    for at, item in sorted(spots, key=lambda s: -s[0]):
+        order.insert(at, item)
+    return order
+
+
+def contact_events():
+    path = ROOT / "labels" / "contact.jsonl"
+    if not path.exists():
+        return []
+    rows = []
+    with LOCK, path.open("rb") as stream:
+        fcntl.flock(stream, fcntl.LOCK_SH)
+        for number, line in enumerate(stream, 1):
+            try:
+                row = json.loads(line)
+                if not isinstance(row["id"], str) or not (
+                    "undo" in row or (row["position"] in CONTACT_POSITIONS and row["source"])
+                ):
+                    raise ValueError
+                rows.append(row)
+            except (ValueError, KeyError, TypeError):
+                logging.getLogger(__name__).warning("Skipping corrupt contact label at line %d", number)
+    return rows
+
+
+def contact_active():
+    active = {}
+    for row in contact_events():
+        if "undo" in row:
+            active = {k: v for k, v in active.items() if v["id"] != row["undo"]}
+        else:
+            active[row["key"]] = row
+    return active
+
+
+def contact_next(plan):
+    """Next unlabeled window in plan order; a blind repeat waits until its original is labeled."""
+    done = contact_active()
+    item = next((w for w in plan if w["key"] not in done and (not w["blind"] or w["id"] in done)), None)
+    shown = {k: item[k] for k in ("key", "fight", "t0", "t1")} if item else None
+    return {"item": shown, "done": len(done), "total": len(plan)}
+
+
+def contact_save(plan, key, position, control, *, submission=False, false_alarm=False, request_id=None):
+    """Append one founder label. Idempotent on request_id; a saved mark is fsynced before replying."""
+    window = next((w for w in plan if w["key"] == key), None)
+    if window is None or position not in CONTACT_POSITIONS or control not in CONTACT_CONTROLS:
+        raise ValueError("invalid contact label")
+    if not isinstance(request_id, str) or not re.fullmatch("[a-f0-9]{32}", request_id):
+        raise ValueError("Invalid request ID")
+    row = {
+        "id": request_id,
+        "key": key,
+        "window": window["id"],
+        **{k: window[k] for k in CONTACT_FIELDS},
+        "blind": window["blind"],
+        "position": position,
+        "control": "none" if position == "apart" else control,
+        "submission": bool(submission),
+        "false_alarm": bool(false_alarm),
+        "source": "person",
+        "received": time.time(),
+    }
+    return _contact_append(row, request_id)
+
+
+def contact_undo(request_id):
+    rows = list(contact_active().values())
+    if not rows:
+        raise ValueError("nothing to undo")
+    return _contact_append({"id": request_id, "undo": rows[-1]["id"], "received": time.time()}, request_id)
+
+
+def _contact_append(row, request_id):
+    if not isinstance(request_id, str) or not re.fullmatch("[a-f0-9]{32}", request_id):
+        raise ValueError("Invalid request ID")
+    path = ROOT / "labels" / "contact.jsonl"
+    with LOCK:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a+b") as stream:
+            fcntl.flock(stream, fcntl.LOCK_EX)
+            if any(r.get("id") == request_id for r in contact_events_locked(stream)):
+                return {"saved": True}
+            line = json.dumps(row, allow_nan=False).encode() + b"\n"
+            if stream.seek(0, os.SEEK_END):
+                stream.seek(-1, os.SEEK_END)
+                if stream.read(1) != b"\n":
+                    line = b"\n" + line
+            stream.write(line)
+            stream.flush()
+            os.fsync(stream.fileno())
+    return {"saved": True}
+
+
+def contact_events_locked(stream):
+    stream.seek(0)
+    for line in stream:
+        try:
+            yield json.loads(line)
+        except ValueError:
+            continue
+
+
+def swap_ab(row):
+    """The same label with fighters A and B exchanged (for symmetric training pairs)."""
+    flip = {"A": "B", "B": "A"}
+    return {**row, "control": flip.get(row["control"], row["control"])}
 
 
 class Signal:
