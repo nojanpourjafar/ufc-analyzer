@@ -273,6 +273,7 @@ SEED = 20261218
 CONTACT_POSITIONS = ("apart", "clinch", "ground", "back", "scramble")
 CONTACT_CONTROLS = ("A", "B", "none", "unclear")
 CONTACT_FIELDS = ("fight", "sha256", "t0", "t1", "origin")
+SUBMISSION_TYPES = ("choke", "arm lock", "leg lock", "other")
 
 
 def grid(entries):
@@ -305,16 +306,54 @@ def audit_windows(entries, share=0.3, bins=10):
     return result
 
 
+def pose_contact_starts(entries):
+    """(fight, t) where the cached tracker saw two apart fighters, then lost one or saw their boxes touch."""
+    found = []
+    for e in entries:
+        path = ROOT / "pose" / f"{e['fight_id']}.npz"
+        if not path.exists():
+            continue
+        try:
+            with np.load(path) as z:
+                if str(z["sha256"]) != e["sha256"]:
+                    continue
+                rows = z["rows"]
+        except (OSError, ValueError, KeyError):
+            continue
+        seen = (rows["confidence"] > 0).all(axis=1)
+        touch = [bool(ok and _touching(b)) for ok, b in zip(seen, rows["boxes"])]
+        for i in range(1, len(rows)):
+            near = not rows["cut"][i] and rows["t"][i] - rows["t"][i - 1] < 10
+            if near and seen[i - 1] and not touch[i - 1] and (not seen[i] or touch[i]):
+                found.append((e["fight_id"], float(rows["t"][i])))
+    return found
+
+
+def _touching(boxes):
+    (ax, ay, aw, ah), (bx, by, bw, bh) = boxes
+    return min(ax + aw, bx + bw) > max(ax, bx) and min(ay + ah, by + bh) > max(ay, by)
+
+
 def contact_plan(entries):
     """Fixed serving order mixing audit and proposal windows. The page never learns which is which."""
     audit = audit_windows(entries)
     taken = {w["id"] for w in audit["windows"]}
     items = [{**w, "origin": "audit"} for w in audit["windows"]]
-    for q in read("review_queue.json", []):
-        w = next((w for w in grid(entries) if w["fight"] == q["fight"] and w["t0"] <= q["t"] < w["t1"]), None)
-        if w and w["id"] not in taken:
-            taken.add(w["id"])
-            items.append({**w, "origin": "proposal"})
+    live = grid(entries)
+    found = [(q["fight"], q["t"]) for q in read("review_queue.json", [])] + pose_contact_starts(entries)
+    extra = []
+    for fight, t in found:
+        i = next((i for i, w in enumerate(live) if w["fight"] == fight and w["t0"] <= t < w["t1"]), None)
+        # the window holding the moment and the one after it
+        for w in live[i : i + 2] if i is not None else []:
+            if w["fight"] == fight and w["id"] not in taken:
+                taken.add(w["id"])
+                extra.append({**w, "origin": "proposal"})
+    # proposals stay at most a quarter of what is served; a fixed seed keeps the pick stable
+    cap = len(items) // 3
+    if len(extra) > cap:
+        extra = sorted(random.Random(SEED + 2).sample(extra, cap), key=lambda w: w["id"])
+    items += extra
     rng = random.Random(SEED + 1)
     blocks = []
     for fight in sorted({i["fight"] for i in items}):
@@ -368,13 +407,34 @@ def contact_next(plan):
     done = contact_active()
     item = next((w for w in plan if w["key"] not in done and (not w["blind"] or w["id"] in done)), None)
     shown = {k: item[k] for k in ("key", "fight", "t0", "t1")} if item else None
-    return {"item": shown, "done": len(done), "total": len(plan)}
+    return {"item": shown, "done": len(done), "total": len(plan), "pace": contact_pace(done.values())}
 
 
-def contact_save(plan, key, position, control, *, submission=False, false_alarm=False, request_id=None):
+def contact_pace(rows):
+    """Windows labeled today (local time) and in the last hour."""
+    now = time.time()
+    midnight = time.mktime(time.localtime(now)[:3] + (0, 0, 0, 0, 0, -1))
+    received = [r.get("received", 0) for r in rows]
+    return {"today": sum(t >= midnight for t in received), "hour": sum(t >= now - 3600 for t in received)}
+
+
+def contact_save(
+    plan,
+    key,
+    position,
+    control,
+    *,
+    submission=False,
+    false_alarm=False,
+    attacker=None,
+    sub_type=None,
+    request_id=None,
+):
     """Append one founder label. Idempotent on request_id; a saved mark is fsynced before replying."""
     window = next((w for w in plan if w["key"] == key), None)
     if window is None or position not in CONTACT_POSITIONS or control not in CONTACT_CONTROLS:
+        raise ValueError("invalid contact label")
+    if attacker not in (None, "A", "B") or sub_type not in (None, *SUBMISSION_TYPES):
         raise ValueError("invalid contact label")
     if not isinstance(request_id, str) or not re.fullmatch("[a-f0-9]{32}", request_id):
         raise ValueError("Invalid request ID")
@@ -388,6 +448,8 @@ def contact_save(plan, key, position, control, *, submission=False, false_alarm=
         "control": "none" if position == "apart" else control,
         "submission": bool(submission),
         "false_alarm": bool(false_alarm),
+        "attacker": attacker if submission else None,
+        "sub_type": sub_type if submission else None,
         "source": "person",
         "received": time.time(),
     }

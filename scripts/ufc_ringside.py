@@ -587,6 +587,8 @@ class Handler(BaseHTTPRequestHandler):
                         args["control"],
                         submission=args.get("submission"),
                         false_alarm=args.get("false_alarm"),
+                        attacker=args.get("attacker"),
+                        sub_type=args.get("sub_type"),
                         request_id=args.get("request_id"),
                     )
                     self.send(feedback.contact_next(selected.plan))

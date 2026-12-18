@@ -81,3 +81,44 @@ def test_swap_ab_exchanges_control_only(entries):
     assert {k: v for k, v in swapped.items() if k != "control"} == {
         k: v for k, v in row.items() if k != "control"
     }
+
+
+def test_submission_details_are_optional_validated_and_dropped_without_submission(entries):
+    plan = feedback.contact_plan(entries)
+    save = feedback.contact_save
+    save(
+        plan,
+        plan[0]["key"],
+        "ground",
+        "A",
+        submission=True,
+        attacker="B",
+        sub_type="choke",
+        request_id=rid(1),
+    )
+    save(plan, plan[1]["key"], "ground", "A", submission=True, request_id=rid(2))
+    save(plan, plan[2]["key"], "ground", "A", attacker="A", sub_type="leg lock", request_id=rid(3))
+    rows = list(feedback.contact_active().values())
+    assert [(r["attacker"], r["sub_type"]) for r in rows] == [("B", "choke"), (None, None), (None, None)]
+    for bad in ({"attacker": "C"}, {"sub_type": "kick"}):
+        with pytest.raises(ValueError):
+            save(plan, plan[3]["key"], "ground", "A", submission=True, request_id=rid(9), **bad)
+    assert feedback.contact_next(plan)["pace"] == {"today": 3, "hour": 3}
+
+
+def test_proposals_come_from_pose_cache_never_audit_and_stay_under_a_quarter(entries):
+    import numpy as np
+
+    kind = [("t", "f8"), ("cut", "?"), ("boxes", "f8", (2, 4)), ("confidence", "f8", (2,))]
+    rows = np.zeros(4, kind)
+    rows["t"] = [100, 106, 112, 118]
+    rows["boxes"] = [[[0, 0, 10, 10], [50, 0, 10, 10]]] * 2 + [[[0, 0, 10, 10], [5, 0, 10, 10]]] * 2
+    rows["confidence"] = [[1, 1], [1, 1], [1, 1], [1, 0]]
+    (feedback.ROOT / "pose").mkdir()
+    np.savez(feedback.ROOT / "pose" / "a.npz", rows=rows, sha256=np.array("a" * 64))
+    assert feedback.pose_contact_starts(entries) == [("a", 112.0)]
+    audit = {w["id"] for w in feedback.audit_windows(entries)["windows"]}
+    plan = feedback.contact_plan(entries)
+    proposals = [w for w in plan if w["origin"] == "proposal"]
+    assert proposals and not {w["id"] for w in proposals} & audit
+    assert len(proposals) <= len(plan) / 3

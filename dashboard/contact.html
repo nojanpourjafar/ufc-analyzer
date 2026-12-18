@@ -4,43 +4,76 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Contact labels</title>
 <style>
-body { font: 1rem/1.5 system-ui, sans-serif; margin: 1rem auto; max-width: 64rem; padding: 0 1rem }
-h1 { font-size: 1.5rem; margin: 0 0 .5rem }
-video { display: block; width: 100%; aspect-ratio: 16 / 9; max-height: 50vh; background: black }
-span { display: flex; flex-wrap: wrap; gap: .5rem }
-div { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .75rem 0 }
-button, select { font: inherit; padding: .25rem .5rem; cursor: pointer }
-[aria-pressed=true] { background: #164f42; color: white }
-.a, .b { padding: .25rem .5rem; font-weight: bold }
-.a { background: #ff6684; color: #101317 }
-.b { background: #006753; color: white }
-b.row { min-width: 6rem }
-output { font-variant-numeric: tabular-nums }
-#save { font-weight: bold }
+/* Marquee: ink ground, chalk text, one accent for fighter A, radius 0, borders not shadows */
+*{box-sizing:border-box}
+:root{--ink:#101317;--chalk:#fff;--mid:#656a6c;--stone:#bec1be;--mat:#999e9e;--accent:#ff6684}
+html,body{height:100%;margin:0}
+body{background:var(--ink);color:var(--chalk);font:16px/1.5 Arial,sans-serif;display:flex;flex-direction:column;letter-spacing:0}
+header{display:flex;align-items:center;gap:24px;padding:8px 32px;border-bottom:1px solid var(--mid)}
+h1{margin:0;font:italic 700 25px/1.05 Arial,sans-serif;letter-spacing:-.03em}
+#bar{flex:1;height:8px;background:var(--mid)}
+#bar i{display:block;height:100%;width:0;background:var(--accent)}
+output{font-variant-numeric:tabular-nums}
+#progress{color:var(--stone)}
+#save{color:var(--mat);min-width:12ch;text-align:right}
+.stage{position:relative;flex:1;min-height:0;background:#000}
+video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+#who{position:absolute;top:12px;left:32px;right:32px;display:flex;justify-content:space-between;pointer-events:none}
+#who span{background:var(--ink);padding:4px 12px;font:italic 700 20px/1.25 Arial,sans-serif;letter-spacing:-.03em;border-top:4px solid var(--chalk)}
+#who .a{border-color:var(--accent);color:var(--accent)}
+.desk{display:grid;grid-template-columns:5fr 4fr 6fr;gap:32px;padding:12px 32px 8px;border-top:1px solid var(--mid)}
+.desk section{display:flex;flex-direction:column;gap:8px}
+h2{margin:0;font:700 12px/1.25 Arial,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--stone)}
+span.keys{display:flex;flex-wrap:wrap;gap:8px}
+.keys+.keys{margin-top:0}
+button,select{font:inherit;color:var(--chalk);background:var(--ink);border:1px solid var(--mat);border-radius:0;padding:4px 12px;cursor:pointer}
+button:hover{border-color:var(--chalk)}
+button:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+kbd{font:700 16px Arial,sans-serif;border:1px solid currentColor;padding:0 8px;margin-right:8px}
+.desk button{font-size:20px;font-weight:700}
+[aria-pressed=true]{background:var(--chalk);color:var(--ink);border-color:var(--chalk)}
+button[value=A][aria-pressed=true]{background:var(--accent);border-color:var(--accent)}
+.foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 32px 12px}
+#enter{background:var(--chalk);color:var(--ink);border-color:var(--chalk);font-weight:700}
+.foot p{margin:0 0 0 auto;max-width:66ch;color:var(--stone);font-size:14px;line-height:1.45}
+[hidden]{display:none!important}
+@media(max-height:820px){.foot p{display:none}}
 </style>
-<h1>Contact labels · <output id="progress">Loading…</output></h1>
-<video id="clip" muted playsinline preload="auto" aria-label="Fight footage"></video>
-<div id="who"></div>
-<div><b class="row">Position</b><span id="position"></span></div>
-<div><b class="row">Control</b><span id="control"></span></div>
-<div><b class="row">Also</b><span id="extra"></span></div>
-<div>
-  <button id="enter"><b>Enter</b> · save and next</button>
-  <button id="undo">U · undo last saved</button>
-  <button id="play">Space · play / pause</button>
-  <button id="replay">R · replay</button>
+<header>
+  <h1>Contact labels</h1>
+  <div id="bar" role="progressbar" aria-label="Windows labeled"><i></i></div>
+  <output id="progress">Loading…</output>
+  <output id="save">Loading…</output>
+</header>
+<div class="stage">
+  <video id="clip" muted playsinline preload="auto" aria-label="Fight footage"></video>
+  <div id="who"></div>
+</div>
+<div class="desk">
+  <section><h2>Position</h2><span class="keys" id="position"></span></section>
+  <section><h2>Control</h2><span class="keys" id="control"></span></section>
+  <section><h2>Submission</h2>
+    <span class="keys" id="extra"></span>
+    <span class="keys" id="sub" hidden><span class="keys" id="attacker"></span><span class="keys" id="type"></span></span>
+  </section>
+</div>
+<div class="foot">
+  <button id="enter"><kbd>Enter</kbd>save and next</button>
+  <button id="undo"><kbd>U</kbd>undo last saved</button>
+  <button id="play"><kbd>Space</kbd>play / pause</button>
+  <button id="replay"><kbd>R</kbd>replay</button>
   <label>Speed <select id="speed">
     <option value=".5">½×</option><option selected value="1">1×</option><option value="1.5">1.5×</option>
   </select></label>
-  <output id="save">Loading…</output>
+  <p>Judge the whole window. A and B are the fighters as first seen at the start of this fight, left and right. Control is the fighter in the dominant spot (top on the ground, behind on the back); “none” if neither, “unclear” if you cannot tell who is who.</p>
 </div>
-<p>Judge the whole window. A and B are the fighters as first seen at the start of this fight, left side and right side.
-Control is the fighter in the dominant spot (top on the ground, behind on the back); “none” if neither; “unclear” if you cannot tell who is who.</p>
 <script type="module">
 const $ = id => document.getElementById(id);
 const clip = $("clip");
 const POS = {a: "apart", c: "clinch", g: "ground", b: "back", s: "scramble"};
 const CTL = {1: "A", 2: "B", 3: "none", 4: "unclear"};
+const ATK = {q: "A", w: "B"};
+const SUB = {5: "choke", 6: "arm lock", 7: "leg lock", 8: "other"};
 const EXTRA = {x: "submission possible", f: "false alarm"};
 let names, view, choice, saving = false;
 const status = text => $("save").textContent = text;
@@ -58,6 +91,9 @@ function draw() {
   for (const [group, field] of [["position", "position"], ["control", "control"]])
     for (const button of $(group).children) button.setAttribute("aria-pressed", choice[field] === button.value);
   for (const button of $("extra").children) button.setAttribute("aria-pressed", choice[button.value] === true);
+  $("sub").hidden = !choice.x;
+  for (const [group, field] of [["attacker", "attacker"], ["type", "sub_type"]])
+    for (const button of $(group).children) button.setAttribute("aria-pressed", choice[field] === button.value);
   if (view.item) sessionStorage.setItem("draft", JSON.stringify({key: view.item.key, choice}));
 }
 function pick(field, value) {
@@ -68,7 +104,9 @@ function show(next) {
   view = next;
   clip.pause();
   const item = view.item;
-  $("progress").textContent = item ? (view.done + 1) + " of " + view.total : "All windows labeled";
+  $("bar").firstChild.style.width = (100 * view.done / view.total) + "%";
+  $("progress").textContent = (item ? (view.done + 1) + " of " + view.total : "All windows labeled")
+    + " · today " + view.pace.today + " · last hour " + view.pace.hour;
   if (!item) return status("Done");
   const [a, b] = names[item.fight];
   $("who").innerHTML = "";
@@ -79,7 +117,7 @@ function show(next) {
     $("who").append(chip);
   }
   const draft = JSON.parse(sessionStorage.getItem("draft") || "null");
-  choice = draft?.key === item.key ? draft.choice : {position: null, control: null, x: false, f: false};
+  choice = draft?.key === item.key ? draft.choice : {position: null, control: null, x: false, f: false, attacker: null, sub_type: null};
   choice.rid = choice.rid || id();
   draw();
   load(item);
@@ -104,7 +142,8 @@ async function submit() {
   try {
     const next = await post("/save", {
       key: view.item.key, position: choice.position, control: choice.control || "none",
-      submission: choice.x, false_alarm: choice.f, request_id: choice.rid
+      submission: choice.x, false_alarm: choice.f,
+      attacker: choice.x ? choice.attacker : null, sub_type: choice.x ? choice.sub_type : null, request_id: choice.rid
     });
     sessionStorage.removeItem("draft");
     show(next);
@@ -123,12 +162,17 @@ async function undo() {
 function add(group, value, text, handler) {
   const button = document.createElement("button");
   button.value = value;
-  button.textContent = text;
+  const [key, ...rest] = text.split(" · ");
+  button.innerHTML = "<kbd></kbd>";
+  button.firstChild.textContent = key;
+  button.append(rest.join(" · "));
   button.onclick = handler;
   $(group).append(button);
 }
 for (const [k, v] of Object.entries(POS)) add("position", v, k.toUpperCase() + " · " + v, () => pick("position", v));
 for (const [k, v] of Object.entries(CTL)) add("control", v, k + " · " + v, () => pick("control", v));
+for (const [k, v] of Object.entries(ATK)) add("attacker", v, k.toUpperCase() + " · " + v + " attacks", () => pick("attacker", v));
+for (const [k, v] of Object.entries(SUB)) add("type", v, k + " · " + v, () => pick("sub_type", v));
 for (const [k, v] of Object.entries(EXTRA)) add("extra", k, k.toUpperCase() + " · " + v, () => pick(k, !choice[k]));
 $("enter").onclick = submit;
 $("undo").onclick = undo;
@@ -143,6 +187,8 @@ document.addEventListener("keydown", event => {
     Enter: submit, " ": $("play").onclick, r: $("replay").onclick, u: undo,
     ...Object.fromEntries(Object.entries(POS).map(([key, v]) => [key, () => pick("position", v)])),
     ...Object.fromEntries(Object.entries(CTL).map(([key, v]) => [key, () => pick("control", v)])),
+    ...Object.fromEntries(Object.entries(ATK).map(([key, v]) => [key, () => choice.x && pick("attacker", v)])),
+    ...Object.fromEntries(Object.entries(SUB).map(([key, v]) => [key, () => choice.x && pick("sub_type", v)])),
     x: () => pick("x", !choice.x), f: () => pick("f", !choice.f)
   };
   const act = acts[event.key === "Enter" || event.key === " " ? event.key : k];
