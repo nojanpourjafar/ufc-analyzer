@@ -250,7 +250,7 @@ def test_round_cache_filters_breaks_and_stops_on_low_disk(clip, session, monkeyp
     monkeypatch.setattr(shutil, "disk_usage", lambda path: SimpleNamespace(free=15 * 2**30))
     first = cache_rounds(item, clip, "model")
     with np.load(first) as cache:
-        assert cache["rows"]["t"].tolist() == [3, 6, 11, 26]
+        assert cache["rows"]["t"].tolist() == [3, *range(6, 12), 26]
     with monkeypatch.context() as m:
         m.setattr(cv2, "VideoCapture", lambda *_: pytest.fail("decoded twice"))
         assert cache_rounds(item, clip, "model") == first
@@ -309,7 +309,7 @@ def test_sparse_recovery_without_scene_change(step):
 
 def test_horizontal_recovery_requires_visible_face(step):
     tracker, update = step
-    update(0, [(40, BLUE), (240, RED)])
+    update(0, [(40, BLUE), (240, RED)], background=BLUE)
     image = scene([], BLUE)
     box = np.array([40, 40, 120, 50])
     joints = np.ones((17, 3))
@@ -336,7 +336,7 @@ def test_contact_is_separate_from_identities_and_clears(step):
     tracks = tracker._track(Frame(5, image), people=people)
     assert tracker.contact == (100, 20, 125, 120)
     row = _pack(tracks, 0, tracker.contact)
-    assert tuple(row["contact"]) == tracker.contact
+    assert tuple(row["contact"]) == pytest.approx(tracks.contact.box)
     assert positions(_unpack(row)) == [None, None]
     tracker._track(Frame(10, image), people=[people[0]] * 2)
     assert tracker.contact is None

@@ -9,6 +9,7 @@ import numpy as np
 from ufc_analyzer.vision.types import Body, ContactRegion, Tracks
 
 WINDOW_SECONDS = 4.0
+SAMPLE_SECONDS = 1.0  # spacing of cached tracker samples; a window then holds about four of them
 SHARED = (
     "contact_frac",
     "both_tracked_frac",

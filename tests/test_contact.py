@@ -40,7 +40,7 @@ def test_overlap_enters_and_requires_five_apart_frames():
     tracker = ContactTracker()
     overlap = (body(96, 80), body(117, 80))
     result = tracker.update(Tracks(0, overlap, False), size=SIZE)
-    assert assert_contact(result, 2).box == (96, 20, 101, 120)
+    assert assert_contact(result, 2).box == pytest.approx((75.8, 8, 141.4, 144))
     assert result.contact.since == 0
     assert_contact(tracker.update(Tracks(1, (LEFT, RIGHT), False), size=SIZE), 2)
     assert_contact(tracker.update(Tracks(2, (LOST, LOST), False), size=SIZE), 0)
@@ -51,30 +51,51 @@ def test_overlap_enters_and_requires_five_apart_frames():
     assert result.contact is None
 
 
-@pytest.mark.parametrize("seed_pair", [False, True])
-@pytest.mark.parametrize("members", [0, 1])
-def test_three_collapsed_frames_enter_contact(seed_pair, members):
-    tracker = ContactTracker()
-    if seed_pair:
-        tracker.update(Tracks(0, (LEFT, RIGHT), False), size=SIZE)
-    collapsed = (body(142), LOST) if members else (LOST, LOST)
-    for t in (1, 2):
-        assert tracker.update(Tracks(t, collapsed, False), size=SIZE).contact is None
-    region = assert_contact(tracker.update(Tracks(3, collapsed, False), size=SIZE), members)
-    x, y, w, h = region.box
-    assert 0 <= x < x + w <= SIZE[0] and 0 <= y < y + h <= SIZE[1]
-    assert region.since == 1 and region.identity is None
+def test_weak_detections_enter_at_once_only_in_a_fresh_shot():
+    for members, (bodies, count) in enumerate([((LOST, LOST), 0), ((body(142), LOST), 1)]):
+        fresh = ContactTracker()
+        region = assert_contact(fresh.update(Tracks(1, bodies, False), size=SIZE), count)
+        assert region.since == 1 and region.identity is None
+        x, y, w, h = region.box
+        assert 0 <= x < x + w <= SIZE[0] and 0 <= y < y + h <= SIZE[1]
+        # After a pair was seen, weak frames still need three in a row.
+        seen = ContactTracker()
+        seen.update(Tracks(0, (LEFT, RIGHT), False), size=SIZE)
+        for t in (1, 2):
+            assert seen.update(Tracks(t, bodies, False), size=SIZE).contact is None
+        assert assert_contact(seen.update(Tracks(3, bodies, False), size=SIZE), count).since == 1
 
 
-def test_cut_ends_contact_and_resets_collapse_history():
+def test_cut_starts_a_new_region_and_never_carries_the_old_one():
     tracker = ContactTracker()
     overlap = (body(96, 80), body(117, 80))
     assert_contact(tracker.update(Tracks(0, overlap, False), size=SIZE), 2)
     result = tracker.update(Tracks(1, (LOST, LOST), True), size=SIZE)
-    assert result.cut and result.contact is None and tracker.identity is None
-    for t in (2, 3):
-        assert tracker.update(Tracks(t, (LOST, LOST), False), size=SIZE).contact is None
-    assert_contact(tracker.update(Tracks(4, (LOST, LOST), False), size=SIZE), 0)
+    assert result.cut and result.contact.since == 1 and tracker.identity is None
+    # Two fighters seen apart right after a cut are not contact.
+    tracker = ContactTracker()
+    assert_contact(tracker.update(Tracks(0, overlap, False), size=SIZE), 2)
+    result = tracker.update(Tracks(1, (LEFT, RIGHT), True), size=SIZE)
+    assert result.cut and result.contact is None
+
+
+def test_region_is_padded_inside_the_frame():
+    tracker = ContactTracker()
+    result = tracker.update(Tracks(0, (body(0, 80), body(20, 80)), False), size=SIZE)
+    x, y, w, h = result.contact.box
+    assert (x, y) == (0, 8) and x + w <= SIZE[0] and y + h <= SIZE[1]
+    assert w == pytest.approx(100 + 0.2 * 100) and h == pytest.approx(144)
+
+
+def test_empty_detections_expire_the_carried_region():
+    tracker = ContactTracker()
+    overlap = (body(96, 80), body(117, 80))
+    assert_contact(tracker.update(Tracks(0, overlap, False), size=SIZE), 2)
+    assert_contact(tracker.update(Tracks(5, (LOST, LOST), False), size=SIZE), 0)
+    assert tracker.update(Tracks(15.5, (LOST, LOST), False), size=SIZE).contact is None
+    assert tracker.update(Tracks(60, (LOST, LOST), False), size=SIZE).contact is None
+    # A detection afterwards starts from nothing rather than from the old box.
+    assert tracker.box is None
 
 
 @pytest.mark.parametrize(
@@ -141,8 +162,10 @@ def test_census_counts_only_observed_exits():
     item = {"fight_id": "test", "live": [[0, 7], [9, 10]], "boxes_at": 1}
     samples = [SimpleNamespace(t=t) for t in [1, 1.75, 2.75, 3.75, 4.75, 5.75, 6.75, 9.75]]
     assert census(item, tracker, samples) == {
+        "sample_seconds": 1,
         "fight_id": "test",
         "contact_seconds": 3,
+        "contact_seconds_corrected": 0,
         "apart_seconds": 3,
         "unobserved_seconds": 2,
         "exchanges": 3,

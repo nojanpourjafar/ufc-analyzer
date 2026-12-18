@@ -13,13 +13,14 @@ from zipfile import BadZipFile
 
 import numpy as np
 
+from .contact_features import SAMPLE_SECONDS
 from .dataset import file_hash
 from .pose import PoseTracker
 from .stages import DangerModel, Perceiver, StateModel, Tracker
 from .types import Body, ContactRegion, Frame, Tracks
 
 # Bump when pose assignment, broadcast filtering or sampling changes.
-TRACKER_VERSION = 5
+TRACKER_VERSION = 6
 POSE_ROW = np.dtype(
     [
         ("t", "f8"),
@@ -277,7 +278,7 @@ def cache_rounds(item, source, model):
     try:
         rate = cap.get(cv2.CAP_PROP_FPS)
         for i, (start, end) in enumerate(item["live"]):
-            times = np.arange(start + 6, end - 2, 5)
+            times = np.arange(start + 6, end - 2, SAMPLE_SECONDS)
             if i == 0 and item.get("boxes_at", start + 3) == start + 3:
                 times = np.r_[start + 3, times]
             for t in times:

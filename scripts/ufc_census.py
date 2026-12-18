@@ -1,4 +1,9 @@
-"""Estimate contact duration at one sample per live second on registered local fights."""
+"""Estimate contact duration at one sample per live second on registered local fights.
+
+The tracker confirms an exit after five apart samples, so at one sample per second every exit
+keeps four apart seconds inside contact. `contact_seconds_corrected` removes them. A weak-detection
+entry needs three samples, so a short exchange that never reaches three can still be missed.
+"""
 
 import json
 import sys
@@ -9,6 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from ufc_analyzer.vision.dataset import INDEX, load_index
 from ufc_analyzer.vision.pose import DEFAULT_MODEL, PoseTracker
 from ufc_analyzer.vision.types import Frame
+
+EXIT_LAG = 4  # apart samples still reported as contact before an exit is confirmed
 
 
 def frames(item):
@@ -68,8 +75,10 @@ def census(item, tracker, samples):
         active = tracks.contact is not None
     total = sum(end - start for start, end in live)
     return {
+        "sample_seconds": 1,
         "fight_id": item["fight_id"],
         "contact_seconds": contact,
+        "contact_seconds_corrected": max(contact - EXIT_LAG * exits, 0),
         "apart_seconds": apart,
         "unobserved_seconds": total - contact - apart,
         "exchanges": exchanges,
