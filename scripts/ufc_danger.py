@@ -1,0 +1,113 @@
+"""Build danger labels, train the danger heads and score G3 in one command.
+
+    python -m scripts.ufc_danger [--windows data/danger/windows.jsonl] [--out data/danger]
+
+windows.jsonl holds one row per window from the perception stage: fight, t (video seconds), round,
+clock (active seconds in the round), position_probs, control_probs. G3 is only reported at the minimum
+sample size; below it the report lists what is missing.
+"""
+
+import argparse
+import json
+import sqlite3
+import sys
+from collections import Counter
+from pathlib import Path
+
+import pandas as pd
+
+from ufc_analyzer.market import name_key
+from ufc_analyzer.vision import danger as dg
+
+DATA = Path(__file__).resolve().parent.parent / "data"
+
+
+def build_labels(data=DATA):
+    """(events, covered fights, round lengths). Covered = play-by-play exists, so no attempt there means none."""
+    events = dg.founder_events(data / "labels" / "contact.jsonl")
+    covered, lengths = set(), {}
+    results = pd.read_csv(data / "fights.csv")
+    results = results[results.method == "Submission"]
+    finish = {
+        (r.date, frozenset((name_key(r.fighter_a), name_key(r.fighter_b)))): r for r in results.itertuples()
+    }
+    db = data / "archive.sqlite"
+    if db.exists():
+        for key, day, a, b, plays in sqlite3.connect(db).execute("select id, day, a, b, plays from fights"):
+            fight = key.rsplit("/", 1)[-1]
+            plays = json.loads(plays) if plays else []
+            if not any(p["type"]["text"] == "Round Start" for p in plays):
+                continue
+            found, lengths[fight] = dg.pbp_events(fight, plays)
+            covered.add(fight)
+            events += found
+            row = finish.get((day, frozenset((name_key(a), name_key(b)))))
+            if row is not None:
+                events.append(dg.result_event(fight, row.round, row.minutes))
+    return events, covered, lengths
+
+
+def load_windows(path, covered, lengths):
+    rows, dropped = [], 0
+    for line in Path(path).read_text().splitlines() if Path(path).exists() else []:
+        r = json.loads(line)
+        r["fight"] = str(r["fight"])
+        if r["fight"] not in covered:
+            dropped += 1
+            continue
+        r["active"] = dg.active(r["round"], r["clock"], lengths[r["fight"]])
+        rows.append(r)
+    rows.sort(key=lambda r: (r["fight"], r["active"]))
+    return dg.add_dwell(rows), dropped
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument("--windows", type=Path, default=DATA / "danger" / "windows.jsonl")
+    p.add_argument("--out", type=Path, default=DATA / "danger")
+    p.add_argument("--horizon", type=float, default=dg.HORIZON)
+    p.add_argument("--draws", type=int, default=1000)
+    args = p.parse_args(argv)
+    events, covered, lengths = build_labels()
+    args.out.mkdir(parents=True, exist_ok=True)
+    (args.out / "labels.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+    report = {
+        "label_counts": {
+            f"{s}/{k}": n for (s, k), n in Counter((e["source"], e["kind"]) for e in events).items()
+        },
+        "fights_with_play_by_play": len(covered),
+        "attempts_total": sum(len(dg.attempt_times(events, f)) for f in covered),
+    }
+    rows, dropped = load_windows(args.windows, covered, lengths)
+    report["windows"] = {
+        "used": len(rows),
+        "dropped_no_labels": dropped,
+        "fights": len({r["fight"] for r in rows}),
+    }
+    if not rows:
+        report["status"] = f"no windows at {args.windows}: perception output not available yet"
+    else:
+        index = DATA / "videos" / "index.json"
+        athletes = (
+            {e["fight_id"]: e["athlete_ids"] for e in json.loads(index.read_text())} if index.exists() else {}
+        )
+        athletes = {f: athletes.get(f, [f]) for f in {r["fight"] for r in rows}}
+        report["g3"] = {
+            proto: dg.g3(rows, events, athletes, proto, args.horizon, args.draws)
+            for proto in ("fight", "fighter")
+        }
+        x = [dg.row_features(r) for r in rows]
+        heads = {"attempt": dg.fit_head(x, [r["y"] for r in rows]), "possible": None, "finish": None}
+        founder = [e for e in events if e["source"] == "person"]
+        labeled = [(xi, dg.possible_label(r, founder)) for xi, r in zip(x, rows)]
+        labeled = [(xi, y) for xi, y in labeled if y is not None]
+        if labeled:
+            heads["possible"] = dg.fit_head([a for a, _ in labeled], [b for _, b in labeled])
+        dg.DangerStage(heads, horizon=args.horizon).save(args.out)
+        report["trained_heads"] = [k for k, h in heads.items() if h]
+    print(json.dumps(report, indent=1))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
