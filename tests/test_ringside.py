@@ -104,3 +104,183 @@ def test_auto_selects_only_one_in_progress_bout(monkeypatch):
     bout["status"]["type"]["state"] = "post"
     with pytest.raises(ValueError, match="locked"):
         screen.active_bout()
+
+
+def replay_with_market():
+    f = fight()
+    f.start, f.end = 0, 400
+    f.books = {"a": Book([f.quotes["a"]])}
+    return f
+
+
+def test_missing_inputs_do_not_crash_the_screen_state():
+    import json
+
+    f = replay_with_market()
+    full = f.state(361)
+    assert full["market"]["a"]["bid"] == 0.24 and "b" not in full["market"]
+    f.books.clear()
+    f.rounds.clear()
+    bare = f.state(361)
+    assert bare["market"] == {} and bare["stats"] is None and not bare["likely"]
+    assert bare["vision"]["available"] and bare["vision"]["trained"] is False
+    json.dumps(bare, allow_nan=False)
+    line = f.timeline(step=100)
+    assert line["points"][-1]["mid"] is None and line["points"][0]["o"] == 0
+    assert {e["k"] for e in line["events"]} >= {"round start", "round end"}
+
+
+def test_buy_ask_clears_threshold():
+    assert screen.buy_ask(0.5) == 42 and screen.buy_ask(0.04) is None
+
+
+def test_ringside_files_are_served():
+    assert (screen.UI / "ringside.css").is_file() and "/ringside.css" in (
+        screen.UI / "ringside.html"
+    ).read_text()
+    assert "/style.css" not in (screen.UI / "ringside.html").read_text()
+
+
+def test_trade_reason_comes_from_server_inputs(tmp_path):
+    from ufc_analyzer import paper
+
+    f = replay_with_market()
+    f.ledger = paper.Ledger(tmp_path, "t")
+    with pytest.raises(ValueError, match="quote"):
+        f.trade("buy", "b", 10, "likely", 361)  # no quote on that side
+    row = f.trade("buy", "a", 10, "likely", 361)
+    assert row["price"] == 0.25 and row["reason"]["list"] == "likely" and "ask 25¢" in row["reason"]["text"]
+    assert row["reason"]["edge"] == pytest.approx(
+        row["reason"]["model_p"] - 0.25 - paper.fee(1, 0.25), abs=1e-6
+    )
+    sold = f.trade("sell", "a", 10, "sell all", 361)
+    assert sold["price"] == 0.24 and f.paper(361)["positions"] == []
+    assert f.paper(361)["pnl"] == pytest.approx(-0.1 - row["fee"] - sold["fee"])
+
+
+def test_settlement_pays_winner_100_and_loser_0(tmp_path):
+    f = replay_with_market()
+    from ufc_analyzer import paper
+
+    f.ledger = paper.Ledger(tmp_path, "t")
+    f.trade("buy", "a", 10, "likely", 361)
+    f.results = {"a": "yes", "b": "no"}
+    f.settle()
+    last = f.ledger.trades[-1]
+    assert (last["action"], last["price"], last["fee"]) == ("settle", 1.0, 0.0)
+    assert "A won" in last["reason"]["text"] and f.paper(399)["settled"]
+    assert f.paper(399)["positions"] == [] and f.paper(399)["pnl"] > 0
+    g = replay_with_market()
+    g.ledger = paper.Ledger(tmp_path, "u")
+    g.trade("buy", "a", 10, "likely", 361)
+    g.results = {"a": "no", "b": "yes"}
+    g.settle()
+    assert g.ledger.trades[-1]["price"] == 0.0 and g.paper(399)["pnl"] < -2.4
+    with pytest.raises(ValueError, match="over"):
+        g.trade("buy", "a", 1, "likely", 400)
+
+
+def test_no_settlement_without_a_known_result(tmp_path):
+    from ufc_analyzer import paper
+
+    f = replay_with_market()
+    f.ledger = paper.Ledger(tmp_path, "t")
+    f.trade("buy", "a", 10, "likely", 361)
+    f.settle()  # results unknown
+    assert f.ledger.positions()
+    f.results = {"a": "no", "b": "no"}
+    f.settle()
+    assert not f.ledger.positions() and "no winner" in f.ledger.trades[-1]["reason"]["text"]
+
+
+def test_rewind_starts_a_new_session_and_keeps_the_old_file(tmp_path):
+    from ufc_analyzer import paper
+
+    f = replay_with_market()
+    f.ledger = paper.Ledger(tmp_path, "t")
+    f.trade("buy", "a", 10, "likely", 365)
+    f.trade("sell", "a", 10, "sell all", 370)
+    f.trade("buy", "a", 10, "likely", 362)  # earlier fight time than the last row: a rewound timeline
+    assert f.ledger.session == "t-r2" and len(f.ledger.trades) == 1
+    assert len(paper.Ledger(tmp_path, "t").trades) == 2
+    f.rewind()  # B on a ledger that already has rows
+    assert f.ledger.session == "t-r3"
+    f.rewind()  # nothing traded yet: no empty session
+    assert f.ledger.session == "t-r3"
+
+
+def test_delay_is_time_to_next_price_move_and_causal():
+    f = replay_with_market()
+    f.books["a"] = Book(
+        [
+            {"ts": ts, "bid": m - 0.01, "ask": m + 0.01, "size": 1, "status": "active"}
+            for ts, m in [(0, 0.50), (60, 0.51), (120, 0.55)]
+        ]
+    )
+    out = f.delays([10], 300)
+    assert out["rows"][0]["delay"] == 110 and out["median"] == 110 and out["threshold"] == 0.02
+    assert f.delays([10], 100)["rows"][0] == {"delay": None, "reason": "waiting for a price move"}
+    assert f.delays([10, 30, 70], 300)["median"] == 90  # delays 110, 90, 50 -> median 90
+    assert f.delays([], 300)["median"] is None
+
+
+def test_method_prices_or_a_reason():
+    f = replay_with_market()
+    none = f.state(361)["method"]
+    assert none["note"] == "no method market for this fight"
+    assert none["a"]["ko"] == {"reason": "no method market for this fight"}
+    f.methods = {
+        ("a", "ko"): Book([]),
+        ("b", "sub"): Book([{"ts": 360, "bid": 0.1, "ask": 0.12, "size": 5, "status": "active"}]),
+    }
+    m = f.state(361)["method"]
+    assert m["a"]["ko"] == {"reason": "no prices stored"} and m["b"]["sub"] == {"bid": 0.1, "ask": 0.12}
+    assert m["a"]["sub"]["reason"] == "no method market for this fight" and m["note"] == ""
+    f.methods = {("a", "ko"): Book([])}
+    assert "no prices were stored" in f.state(361)["method"]["note"]
+
+
+def test_mark_label_is_saved_as_person_source(tmp_path, monkeypatch):
+    import json
+
+    monkeypatch.setattr(screen, "LABELS", tmp_path)
+    row = screen.save_mark("f1", {"video": "a.mp4", "t": 12.5, "label": "finish", "o": 40})
+    saved = json.loads((tmp_path / "ringside_marks.jsonl").read_text())
+    assert saved["source"] == "person" and saved["label"] == "finish" and saved["id"] == row["id"]
+    for bad in ({"video": "../a.mp4", "t": 1, "label": "finish"}, {"video": "a.mp4", "t": 1, "label": "x"}):
+        with pytest.raises(ValueError):
+            screen.save_mark("f1", bad)
+
+
+def test_pose_uses_the_current_cache_and_says_when_missing(tmp_path, monkeypatch):
+    import json
+
+    from ufc_analyzer.vision import dataset, pipeline
+
+    monkeypatch.chdir(tmp_path)
+    model = tmp_path / "m.onnx"
+    model.write_bytes(b"x")
+    monkeypatch.setattr("ufc_analyzer.vision.pose.DEFAULT_MODEL", model)
+    item = {
+        "path": "v.mp4",
+        "fight_id": "F",
+        "sha256": "ab" * 32,
+        "boxes": [[0, 0, 5, 5]] * 2,
+        "live": [[1, 9]],
+    }
+    index = tmp_path / "idx.json"
+    index.write_text(json.dumps([item]))
+    monkeypatch.setattr(dataset, "INDEX", index)
+    assert screen.pose_for("v.mp4") is None  # nothing built yet for this tracker version
+    path, key, _ = pipeline._cache(item["sha256"], model, None, item["boxes"], live=[[1, 9]], boxes_at=4)
+    row = np.zeros(2, pipeline.POSE_ROW)
+    row["t"] = [2, 3]
+    row["boxes"][0, 0] = [1, 1, 2, 2]
+    row["confidence"][0, 0] = 0.9
+    row["joints"][0, 0] = 5
+    pipeline._save_cache(path, key, row, size=np.array([640, 360]))
+    got = screen.pose_for("v.mp4")
+    assert got["size"] == [640, 360] and [r["t"] for r in got["rows"]] == [2, 3]
+    assert got["rows"][0]["bodies"][0] is not None and got["rows"][0]["bodies"][1] is None
+    monkeypatch.setattr(pipeline, "TRACKER_VERSION", 7)
+    assert screen.pose_for("v.mp4") is None  # a bump hides the old file

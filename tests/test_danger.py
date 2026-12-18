@@ -1,0 +1,112 @@
+"""Code checks on synthetic fixtures. They test the code and are never evidence about fights."""
+
+import re
+
+import numpy as np
+
+from scripts import ufc_danger
+from ufc_analyzer.vision import danger as dg
+from ufc_analyzer.vision.position_model import POSITIONS
+from ufc_analyzer.vision.types import Perception, Tracks
+
+
+def probs(top):
+    return {p: (0.8 if p == top else 0.05) for p in POSITIONS}
+
+
+def synthetic(n_fights=16, seed=0):
+    """Fights where attempts follow ground time; also returns events and athletes."""
+    rng = np.random.default_rng(seed)
+    rows, events, athletes = [], [], {}
+    for f in range(n_fights):
+        fight = str(f)
+        athletes[fight] = [f"a{f}", f"b{f}"]
+        for rnd in (1, 2):
+            for clock in range(0, 300, 3):
+                ground = 100 <= clock < 160
+                top = "ground" if ground else str(rng.choice(["apart", "clinch"]))
+                rows.append(
+                    {
+                        "fight": fight,
+                        "t": clock + 300 * rnd,
+                        "round": rnd,
+                        "clock": float(clock),
+                        "active": dg.active(rnd, float(clock)),
+                        "position_probs": probs(top),
+                        "control_probs": (0.7, 0.2, 0.1),
+                    }
+                )
+            events.append(
+                {
+                    "fight": fight,
+                    "kind": "attempt",
+                    "t": dg.active(rnd, 150.0),
+                    "attacker": None,
+                    "source": "pbp",
+                    "axis": "active",
+                }
+            )
+    rows.sort(key=lambda r: (r["fight"], r["active"]))
+    return dg.add_dwell(rows), events, athletes
+
+
+def perceive(ctrl):
+    return Perception(1.0, "ground", 0.9, 0, ({}, {}), position_probs=probs("ground"), control_probs=ctrl)
+
+
+def test_g3_beats_baselines_on_synthetic():
+    rows, events, athletes = synthetic()
+    out = dg.g3(rows, events, athletes, "fight", draws=100)
+    assert out["verdict"] == "pass"
+    assert out["model"]["recall"] > 0.9 and out["model"]["median_warning_s"] > 0
+    assert out["model"]["f1"] > out["constant"]["f1"]
+
+
+def test_refuses_below_minimum_samples():
+    rows, events, athletes = synthetic(n_fights=2)
+    out = dg.g3(rows, events, athletes, "fight")
+    assert out["verdict"] == "insufficient" and "model" not in out
+
+
+def test_untrained_returns_none():
+    stage = dg.DangerStage(clock_of=lambda t: (1, 0.0))
+    d = stage.update(Tracks(1.0, None, False), perceive((0.7, 0.2, 0.1)))
+    assert (d.submission_possible, d.submission_attempt, d.finish) == (None, None, None)
+
+
+def test_swap_symmetric():
+    rows, events, _ = synthetic()
+    x = np.array([dg.row_features(r) for r in rows])
+    y = [dg.attempt_target(r["active"], dg.attempt_times(events, r["fight"])) for r in rows]
+    heads = {"attempt": dg.fit_head(x, y), "possible": None, "finish": None}
+
+    def ask(ctrl):
+        stage = dg.DangerStage(heads, lambda t: (1, 130.0))
+        return stage.update(Tracks(1.0, None, False), perceive(ctrl)).submission_attempt
+
+    a, b = ask((0.7, 0.2, 0.1)), ask((0.2, 0.7, 0.1))
+    assert a is not None and np.allclose(a, b[::-1]) and a[0] > a[1]
+
+
+def test_features_leak_nothing():
+    allowed = "p_({})|control_mass|control_gap|log_dwell|clock|round".format("|".join(POSITIONS))
+    assert all(re.fullmatch(allowed, n) for n in dg.FEATURES)
+    rows, _, _ = synthetic(1)
+    noisy = [r | {"odds": 1.5, "name": "x", "elo": 9, "fighter_names": ["a", "b"]} for r in rows]
+    assert np.array_equal([dg.row_features(r) for r in rows], [dg.row_features(r) for r in noisy])
+
+
+def test_pbp_and_result_events():
+    plays = [
+        {"type": {"text": "Round Start"}, "period": {"number": 1}, "clock": {"value": 300.0}},
+        {"type": {"text": "Submission Attempt"}, "period": {"number": 2}, "clock": {"value": 116.0}},
+    ]
+    ev, length = dg.pbp_events("9", plays)
+    assert length == 300.0 and ev[0]["t"] == 300 + 184 and ev[0]["source"] == "pbp"
+    ev.append(dg.result_event("9", 2, 8.2))  # finish 8 s after the attempt: merged, not double counted
+    assert len(dg.attempt_times(ev, "9")) == 1
+
+
+def test_script_dry_run(tmp_path, capsys):
+    assert ufc_danger.main(["--windows", str(tmp_path / "none.jsonl"), "--out", str(tmp_path)]) == 0
+    assert "no windows" in capsys.readouterr().out

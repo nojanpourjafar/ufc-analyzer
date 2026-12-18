@@ -224,3 +224,26 @@ node dashboard/smoke.cjs
 ```
 
 The Node harness checks UI state and simulated inputs. It does not validate browser layout. A separate headless browser check confirmed both ranking rows at desktop size and no horizontal overflow at 390 px. Order-book history, publication times and authorized annotations are still missing.
+
+## Fight vision
+
+Video reading is experimental and untrained. Nothing here passes a gate yet; see `docs/MODEL_CARD.md`.
+
+**Label.** Footage stays under `data/videos/` and never leaves this Mac. Start the 3-second window labeler:
+
+```sh
+.venv/bin/python -m scripts.ufc_ringside --contact --open
+```
+
+Keys: position **A** apart, **C** clinch, **G** ground, **B** back, **S** scramble. Control **1** fighter A, **2** fighter B, **3** none, **4** unclear. A and B are the fighters as first seen, left and right. **X** marks a submission as possible, **F** a false alarm; after X, **Q**/**W** pick the attacker and **5** choke, **6** arm lock, **7** leg lock, **8** other. **Enter** saves, **Space** plays, **R** replays, **U** undoes the last save. Labels go to `data/labels/contact.jsonl`.
+
+**Retrain.** After the tracking fix and a labeling session:
+
+```sh
+.venv/bin/python -m scripts.ufc_train_position
+.venv/bin/python -m scripts.ufc_danger
+```
+
+Each writes a versioned folder with its report. Add `UFC_FULL=1` to the test command to make a missing video decoder a failure.
+
+**Docs.** `docs/MODEL_CARD.md` (inputs, gates, status), `docs/DATASET.md` (footage, labels, splits, seeds), `docs/LICENSES.md` (pose models, packages, footage).

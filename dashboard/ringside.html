@@ -1,44 +1,112 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Ringside · Fight monitor</title><link rel="stylesheet" href="/style.css">
-<style>
-.layout{grid-template-columns:minmax(0,1.2fr) minmax(360px,1fr)}
-header{border-bottom:1px solid var(--line);padding-bottom:8px}
-.fighters{margin-top:8px}article,aside{padding:16px}
-table,p{margin-bottom:8px}td,th{padding:4px 0}
-#video{max-height:32vh;background:var(--base)}
-#notice,#risk,#feedback{color:var(--accent)}
-#ages{max-width:none}
-#file{flex:1 1 180px}
-@media(max-width:850px){.layout{grid-template-columns:minmax(0,1fr)}}
-</style>
+<title>Ringside · Fight monitor</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/ringside.css">
+<body>
+<header>
+<h1 class="logo">Ringside</h1>
+<div class="flag"><b id="mode">Replay</b><b>Paper</b></div>
+<div class="clock"><strong id="clock">—</strong><span id="round">Loading fight…</span></div>
+<div class="ages" id="ages" role="status"></div>
+</header>
+<div class="reason"><span id="notice">Loading…</span><span id="basis"></span></div>
 <main>
-<header class="row"><h1>Ringside</h1><strong id="clock">Loading fight…</strong><span id="mode"></span></header>
-<p id="ages" role="status"></p>
-<div class="layout">
-<article>
-<div class="row fighters"><h2 id="a">A</h2><h2 id="b">B</h2></div>
-<div class="row scores"><strong id="pa">—</strong><strong id="pb">—</strong></div>
-<div class="distribution"><div id="share"></div></div>
-<span id="basis"></span>
-<table aria-label="Fighter statistics and joint probabilities"><tbody id="stats"></tbody></table>
-<strong id="risk"></strong><p id="mass"></p>
-<div id="transport" class="row" hidden>
-<button id="play">Play</button><button id="reset">Start</button><button id="forward">+60 s</button>
-<select id="speed" aria-label="Replay speed"><option>1</option><option>10</option><option>30</option></select><span>× speed</span></div>
-</article>
-<aside><div id="ranking">
-<div class="row"><h2>Winner · YES</h2><span>Paper only</span></div>
-<p id="notice"></p>
-<strong>Most likely to cash</strong><p id="likely"></p>
-<strong>Best value</strong><p id="value"></p>
-<p>Net estimate includes a 1¢ buffer and rounded taker fee. Value requires 5 points after costs. No verified edge.</p></div>
-<div class="row"><h2>Video · experimental</h2><span id="frame">Missing</span></div>
-<video id="video" hidden playsinline muted controls></video>
-<div class="row"><input type="file" id="file" accept="video/*" aria-label="Authorized footage"><button id="camera">Camera</button><button id="stop">Stop</button></div>
-<p id="source">Choose authorized footage. Video never affects odds or forecasts.</p>
-<strong id="signal"></strong>
-<div class="row"><button id="review">Next review</button><button id="tag">P · possible</button><button id="reject">F · false</button></div>
-<p id="feedback" role="status"></p>
-<p>1 rear naked choke · 2 guillotine · 3 armbar · 4 triangle · 5 other. Then A/B for fighter. U undoes.</p>
-<details><summary>Position and scoring keys</summary><p>S striking · C control · W leader. G guard · M mount · H half guard · D side control · K back control · E standing.</p></details>
-</aside></div></main><script src="/ringside.js"></script></html>
+<figure class="stage">
+<video id="video" playsinline muted controls hidden></video>
+<canvas id="pose" aria-hidden="true"></canvas><div class="posenote" id="posenote" role="status"></div>
+<div class="empty" id="empty"><h2>No video loaded</h2><p id="source">Choose authorized footage. Video never affects odds or forecasts.</p>
+<div class="actions"><input type="file" id="file" accept="video/*" aria-label="Authorized footage"><button id="camera">Camera</button></div></div>
+<div class="tag left" id="tag0"><strong data-n="0"></strong><span data-market="0"></span></div>
+<div class="tag right" id="tag1"><strong data-n="1"></strong><span data-market="1"></span></div>
+<div class="position"><b id="position"></b><br><span id="signal"></span></div>
+<div class="summary">
+<section><b data-n="0"></b><strong id="pa" class="delta">—</strong><span id="ma">—</span><div class="move"><b id="mba"></b></div></section>
+<section><b data-n="1"></b><strong id="pb">—</strong><span id="mb">—</span><div class="move"><b id="mbb"></b></div></section>
+</div>
+</figure>
+</main>
+<div class="split" role="img" id="splitbar" aria-label="Win split"><i id="split"></i></div>
+<div class="identity">
+<span id="shorts"></span>
+<button data-key="s"><kbd>S</kbd> Swap names</button>
+<span>Graphic · not read yet · Audio · not read yet · <span id="frame">Video missing</span> <button id="stop" hidden>Remove video</button></span>
+</div>
+<section class="tape only-fight">
+<div class="row">
+<h2><span data-n="0"></span> · Momentum</h2>
+<div class="legend"><span>60s change</span><span class="market">Kalshi</span><span class="buy">Buy line</span></div>
+<div class="actions"><button id="full" aria-pressed="true">Full fight</button><button id="recent" aria-pressed="false">Last 2 min</button></div>
+</div>
+<div class="chart">
+<div class="axis"><span id="ym1">+10</span><span>0 pp</span><span id="ym2">−10</span></div>
+<div class="graph">
+<svg class="plot" id="plot" viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label="Momentum and Kalshi price over the fight">
+<path d="M0 1H1000M0 50H1000M0 99H1000" stroke="var(--line)" fill="none" opacity=".55" vector-effect="non-scaling-stroke"/>
+<path class="buyline" id="buyline"/><path class="price" id="priceline"/><path class="change" id="changeline"/><path class="nowline" id="nowline"/>
+</svg>
+<div class="ticks" id="events"></div>
+<p id="chartnote"></p>
+</div>
+<div class="axis"><span id="yp1">—</span><span id="yp0">—</span><span id="yp2">—</span></div>
+</div>
+</section>
+<nav aria-label="Paper replay" class="only-fight">
+<div class="keyset">
+<button data-key="p"><kbd>P</kbd> <span id="play">Play</span></button>
+<button data-key="b"><kbd>B</kbd> Replay 2 min</button>
+<button data-key="f"><kbd>F</kbd> Sell all</button>
+<button data-key="v"><kbd>V</kbd> Buy best value</button><button data-key="l"><kbd>L</kbd> Buy most likely</button>
+<span id="transport" class="keyset" hidden><button id="reset">Start</button><button id="forward">+60 s</button>
+<select id="speed" aria-label="Replay speed"><option>1</option><option>10</option><option selected>30</option></select><span>× speed</span></span>
+</div>
+<div class="keyset">
+<button data-key="m"><kbd>M</kbd> Saw a moment</button>
+<button data-key="e"><kbd>E</kbd> Saw the finish</button>
+<button data-key="u" class="primary"><kbd>U</kbd> Submission possible</button>
+</div>
+<button data-key="q"><kbd>Q</kbd> <span id="queue">Review</span></button>
+</nav>
+<div class="details only-fight">
+<div>
+<section>
+<h2>Kalshi · paper prices</h2>
+<table><thead><tr><th>Winner</th><th>Mid</th><th>Bid / ask</th><th>60s</th><th>KO</th><th>Sub</th></tr></thead>
+<tbody id="kalshi"></tbody></table>
+<p id="kalshinote">Market data is for comparison only. It never feeds the model.</p>
+</section>
+<section>
+<h2>Paper account</h2>
+<p id="account">Flat · Fees $0.00 · Session $0.00</p>
+<table><thead><tr><th>Time</th><th>Trade</th><th>Reason</th></tr></thead><tbody id="trades"></tbody></table>
+</section>
+<section><h2>What moved the line</h2><div id="why"></div></section>
+<section><h2>Fight totals</h2><table aria-label="Fighter statistics and joint probabilities"><tbody id="stats"></tbody></table></section>
+</div>
+<div>
+<section><h2>Forecast · <span class="attention" id="forecasttag">not trained yet</span></h2>
+<p>Submission attempt in the next 30s</p>
+<div class="row"><strong id="sub0">—</strong><strong id="sub1">—</strong></div>
+<p id="risk"></p>
+<div class="lists">
+<div><h3>Most likely to cash</h3><ol id="likely"></ol></div>
+<div><h3>Best value</h3><ol id="value"></ol></div>
+</div>
+<p id="listnote">Net estimate includes a 1¢ buffer and rounded taker fee. Value requires 5 points after costs. No verified edge.</p>
+</section>
+<section id="review">
+<h2>Review queue</h2>
+<p id="clip">Choose a video, then press Q to load likely moments.</p>
+<div class="actions"><button id="yes">Confirm</button><button id="no">Reject</button></div>
+</section>
+<section id="labels">
+<h2>Label the exchange</h2>
+<div class="actions">
+<button data-key="1"><kbd>1</kbd> <span data-n="0"></span></button><button data-key="2"><kbd>2</kbd> <span data-n="1"></span></button>
+<button data-key="t"><kbd>T</kbd> <span id="type">Rear naked choke</span></button>
+<button data-key="x"><kbd>X</kbd> False alarm</button><button data-key="z"><kbd>Z</kbd> Undo</button>
+</div>
+<p id="mark">No marks yet. Marks save with a loaded video, otherwise they stay in this session.</p>
+</section>
+</div>
+</div>
+<output aria-live="polite"></output>
+<script src="/ringside.js"></script>
+</html>

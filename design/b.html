@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Ringside · Scorebook · sample data</title>
+<style>
+/* P */
+*{box-sizing:border-box}
+body{--ink:#101317;--chalk:#fff;--mid:#656a6c;--stone:#bec1be;--mat:#999e9e;--base:var(--ink);--fg:var(--chalk);--accent:#ff6684;--line:var(--mat);--display:Arial,sans-serif;--pad:32px;--h:clamp(400px,52vh,560px);margin:0;background:var(--base);color:var(--fg);font:16px/1.5 Arial,sans-serif;font-variant-numeric:tabular-nums}
+.book{--ink:#141915;--chalk:#f7f6ef;--base:var(--chalk);--fg:var(--ink);--accent:#006753;--line:var(--mid);--display:Georgia,serif;--h:clamp(372px,49vh,540px)}
+h1,h2,h3,p,figure{margin:0}
+p{max-width:66ch}
+h1,h2,h3,.tag strong{font-family:var(--display);line-height:1.05;letter-spacing:-.03em}
+h1{font-size:clamp(31px,3vw,39px)}
+h1{font-style:italic}
+h2,.tag strong{font-size:25px}
+h3{font-size:20px}
+header,.row,nav,.keyset,.identity,.actions,.summary{display:flex;align-items:center;gap:16px}
+header,nav,.row,.identity{justify-content:space-between}
+header{padding:12px var(--pad);border-bottom:1px solid var(--line)}
+.logo{display:flex;gap:8px;align-items:center}
+.logo:before{content:"";width:8px;height:25px;background:var(--accent);border-inline:4px solid var(--base);outline:3px solid var(--accent);margin:4px;transform:skew(-16deg)}
+.book .logo:before{display:none}
+header b,.attention,.delta{color:var(--accent)}
+.flag{display:flex;gap:8px;align-items:center}
+.flag b{border:1px solid;padding:0 8px}
+.clock{display:flex;align-items:center;gap:12px}
+.clock strong{font-size:39px;line-height:1.05;letter-spacing:-.03em}
+/* F */
+.stage{position:relative;overflow:hidden;height:var(--h)}
+.art{position:absolute;left:50%;transform:translateX(-50%);height:100%}
+.air .plate,.book .arena{display:none}
+.side0{color:var(--accent);--edge:var(--ink)}
+.side1{color:var(--fg);--edge:var(--ink)}
+.book .side0,.book .side1{--edge:var(--base)}
+.tag,.hit,.position{position:absolute;background:var(--base);line-height:1.25;padding:8px 12px}
+.tag{top:8px;min-width:210px;transform:translateX(-50%);border-top:4px solid var(--fg);text-align:center}
+.tag.left{left:calc(50% - var(--h)*.34);border-color:var(--accent)}
+.tag.right{left:calc(50% + var(--h)*.34)}
+.tag strong{display:block;margin-bottom:4px}
+.dot:before,.box:before{content:"";display:inline-block;width:12px;height:12px;margin-right:8px;background:var(--fg)}
+.dot:before{background:var(--accent);border-radius:50%}
+.hit{left:50%;transform:translateX(-50%);top:46%;border-left:4px solid var(--accent);font-weight:700}
+.position{bottom:16px;left:var(--pad)}
+.air .summary{position:absolute;inset:29% var(--pad) auto;justify-content:space-between}
+.summary section:last-child{text-align:right}
+.summary strong{font-size:49px;line-height:1.05;letter-spacing:-.03em;display:block}
+.air .summary section{padding:12px 16px;background:var(--base)}
+.split{display:flex;height:8px;background:var(--fg);margin-top:8px}
+.split i{width:61%;background:var(--accent);border-right:4px solid var(--base)}
+.air .split{margin:0}
+.book main{display:grid;grid-template-columns:32% 68%;border-bottom:2px solid}
+aside{padding:16px var(--pad);border-right:1px solid var(--line);display:flex;flex-direction:column;justify-content:space-between}
+.book .clock strong{font:700 49px/1 Georgia,serif}
+.book .summary{justify-content:space-between}
+.book .summary strong{font:700 31px/1.05 Georgia,serif}
+.book .hit{border:1px solid}
+.book .tag{border-bottom:1px solid var(--line)}
+.identity{padding:8px var(--pad);border-bottom:1px solid var(--line)}
+/* F */
+.tape{padding:12px var(--pad) 8px}
+.legend{display:flex;gap:16px;align-items:center}
+.legend span:before{content:"";width:24px;display:inline-block;border-top:3px solid var(--accent);margin-right:8px;vertical-align:middle}
+.legend .market:before{border-color:var(--fg);border-top-style:dashed}
+.legend .buy:before{border-color:var(--fg);border-top-style:dotted}
+.plot{width:100%;height:clamp(80px,11vh,128px);display:block;margin-top:8px}
+.ticks{line-height:1.25;position:relative;height:20px}
+button{font:inherit;color:inherit;background:var(--base);border:1px solid var(--line);padding:4px 8px;cursor:pointer;border-radius:0}
+button:hover,button[aria-pressed=true],.primary{background:var(--fg);color:var(--base)}
+button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.keyset,.actions{gap:8px;flex-wrap:wrap}
+kbd{font:700 16px Arial,sans-serif;border:1px solid;padding:0 4px;margin-right:4px}
+nav{padding:12px var(--pad);border-block:1px solid var(--line)}
+.book nav{border-top:0}
+.details{padding:24px var(--pad);display:grid;grid-template-columns:3fr 2fr;gap:32px}
+.details section+section{margin-top:24px}
+table{border-collapse:collapse;width:100%;text-align:right}
+th,td{border-bottom:1px solid var(--line);padding:8px 4px}
+th:first-child,td:first-child{text-align:left}
+h3,.details h2{margin-bottom:8px}
+ol{padding-left:24px;margin:8px 0}
+output{display:block;position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--fg);color:var(--base);padding:8px 16px;font-weight:700}
+output:empty{display:none}
+[hidden]{display:none!important}
+@media(max-width:1200px){
+body{--pad:16px}
+header,nav,.legend,.identity,.row{gap:8px}
+.air .summary section{padding:8px}
+.tag{padding:4px 8px}
+.book main{grid-template-columns:34% 66%}
+.book .summary{gap:8px}
+nav button{padding:4px}
+.details{gap:16px}
+}
+@media(max-width:960px){
+header,nav,.identity,.row,.legend{flex-wrap:wrap}
+.details,.book main{display:block}
+.air .summary{position:static}
+.air .stage{height:auto;padding-top:400px}
+.air .art{height:400px;top:0}
+.air .position{top:320px;bottom:auto}
+}
+/* T */
+.art{width:calc(var(--h)*4.16667)}
+.chart{display:flex;gap:8px}
+.graph{flex:1}
+.axis{display:flex;flex-direction:column;justify-content:space-between;height:clamp(80px,11vh,128px);margin-top:8px;line-height:1}
+.price,.change{fill:none;stroke-width:3;stroke:currentColor}
+.price{stroke-dasharray:8 5;stroke-width:2}
+.change{stroke:var(--accent)}
+.lists{display:flex;gap:16px;justify-content:space-between;margin-top:16px}
+.reason{display:flex;justify-content:space-between;padding:8px var(--pad);border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--base);z-index:1}
+.book .tag.left{left:calc(50% - var(--h)*.39)}
+.book .tag.right{left:calc(50% + var(--h)*.39)}
+.book .tag{padding:4px 8px;top:0}
+.book h2,.book h3{font-weight:400}
+@media(max-width:1200px){.reason{padding-block:4px}.tape{padding-top:8px}.air .tag{top:4px}header,nav{padding-block:8px}.identity{padding-block:4px}}
+
+/* T — centre marks no change, each half spans ten points */
+.move{height:8px;position:relative;margin-top:8px;background:var(--line)}
+.move:after{content:"";position:absolute;inset:0 20% 0 50%;border-left:2px solid var(--base);background:var(--accent)}
+.summary section:last-child .move:after{inset:0 50% 0 20%;border-left:none;border-right:2px solid var(--base);background:var(--fg)}
+.ticks>*{position:absolute;transform:translateX(-50%)}
+.ticks>:first-child{left:0;transform:none}
+.ticks>:last-child{right:0;transform:none}
+#events>:nth-child(2){left:17.5%}
+#events>:nth-child(3){left:39.5%}
+#events>:nth-child(4){left:64.9%;transform:translateX(-80%)}
+#events>:nth-child(5){left:75.2%}
+#events>:nth-child(6){left:92%;transform:translateX(-80%)}
+#late>:nth-child(2){left:50%}
+#late>:nth-child(3){left:69.2%}
+
+</style>
+</head>
+<body class="book">
+<!-- P source health -->
+<header>
+<h1 class="logo">Ringside</h1>
+<div class="flag"><b>Replay</b><b>Paper</b></div>
+
+<div>30 fps · Video 0.1s · Graphic 0.3s · Audio 0.1s · Kalshi 0.8s</div>
+</header>
+<div class="reason"><span>sample data · <b class="attention">Models not trained yet</b></span><span>Lightweight　 /　 Bout 07</span></div>
+<main>
+<!-- P judge sheet -->
+<aside>
+<div class="clock"><strong id="clock">2:18</strong> Round 2 of 3</div>
+<div><b>Standing · 94%</b><br/>Four unanswered jabs by <span data-slot="0">Ortiz</span></div>
+<div><h2>Win split</h2><div class="split" role="img" aria-label="Win split, 61 percent to 39 percent"><i></i></div></div>
+<div class="summary">
+<section><b class="dot" data-slot="0">Ortiz</b><strong class="delta">61%</strong>+6 pp / 60s<div class="move"></div></section>
+<section><b class="box" data-slot="1">Sato</b><strong>39%</strong>−6 pp / 60s<div class="move"></div></section>
+</div>
+<div>Submission attempt · next 30s<br/><b><span data-slot="0">Ortiz</span> 8%　 <span data-slot="1">Sato</span> 3%</b></div>
+</aside>
+<!-- F illustrated frame -->
+<figure class="stage">
+<svg class="art" role="img" aria-label="The fighter in dark shorts with circular joints jabs at the fighter in white shorts with square joints." viewBox="-550 0 2000 480" xmlns="http://www.w3.org/2000/svg">
+<defs>
+ <pattern id="mesh" width="32" height="46" patternUnits="userSpaceOnUse"><path d="M0 0L32 46M32 0L0 46" stroke="currentColor" fill="none" opacity=".16"/></pattern>
+ <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse"><path d="M0 6L6 0" stroke="currentColor" opacity=".45"/></pattern>
+ <pattern id="stands" width="115" height="65" patternUnits="userSpaceOnUse"><path fill="currentColor" opacity=".18" d="M0 58L4 42 18 35 14 27 14 17 20 10 32 12 35 23 31 35 47 43 56 63 63 46 77 39 73 30 74 20 85 17 93 22 93 32 89 39 107 44 115 64H0Z"/></pattern>
+ <pattern id="lights" width="72" height="10" patternUnits="userSpaceOnUse"><rect width="62" height="6" fill="currentColor"/></pattern>
+ <g id="glove"><path fill="var(--ink)" d="M-19 -10L-8 -11 -2 -18 15 -17 22 -9 21 6 11 14 0 13 -5 9 -20 10Z"/><path fill="var(--chalk)" d="M-18 -10H-9V10H-18ZM-3 -13L1 -16H14L19 -10 12 -12Z"/></g>
+</defs>
+<!-- F arena -->
+<g class="arena">
+<path fill="var(--mid)" opacity=".28" d="M-550 0H1450V305H-550Z"/>
+<path d="M-550 82H1450V290H-550Z" fill="url(#stands)"/>
+<path d="M-300 0H-96L285 326H-505ZM1200 0H996L615 326H1405ZM151 0H207L502 326H37ZM749 0H693L398 326H863Z" fill="currentColor" opacity=".055"/>
+<path d="M-550 32H1450V39H-550Z" fill="url(#lights)" opacity=".6"/>
+<path d="M-550 68L90 98H810L1450 68V333L810 283H90L-550 333Z" fill="url(#mesh)" stroke="var(--ink)" stroke-width="12"/>
+<path d="M90 99V288M810 99V288" stroke="var(--ink)" stroke-width="38"/>
+<path d="M-550 66L90 95H810L1450 66" fill="none" stroke="currentColor" opacity=".32" stroke-width="2"/>
+<path d="M-550 345L90 290H810L1450 345V480H-550Z" fill="var(--mat)"/>
+<path d="M-550 396L101 307H799L1450 396M-550 402L101 313H799L1450 402M-300 480L225 340H675L1200 480" stroke="var(--ink)" fill="none" opacity=".52" stroke-width="3"/>
+<path d="M53 480L306 367H594L847 480" stroke="var(--chalk)" fill="none" opacity=".36" stroke-width="12"/>
+</g>
+<g class="plate">
+<path fill="url(#mesh)" opacity=".45" d="M0 0H900V480H0Z"/>
+<path d="M0 351H900M0 454H900M450 0V480" stroke="currentColor" stroke-dasharray="5 7" opacity=".45"/>
+<ellipse cx="450" cy="421" rx="371" ry="55" fill="none" stroke="currentColor"/>
+<ellipse cx="450" cy="421" rx="359" ry="51" fill="none" stroke="currentColor"/>
+<path d="M125 130V110H145M755 110H775V130M125 425V445H145M755 445H775V425" fill="none" stroke="currentColor" stroke-width="3"/>
+</g>
+<path fill="var(--ink)" opacity=".32" d="M80 460L181 432 404 426 448 436 230 448ZM473 440L532 426 704 434 854 465 674 456Z"/>
+<!-- F figures -->
+<g fill="var(--mid)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round">
+<path d="M288 286L333 276 376 337 386 351 395 409 406 419 429 427 428 434 371 434 369 420 375 407 348 368 330 352 295 332Z"/>
+<path d="M244 275L295 296 252 352 245 372 211 413 201 432 215 446 228 450 227 456 172 455 169 444 181 424 207 362 211 349Z"/>
+<path d="M265 249L277 218 272 175 280 156 316 137 329 119 356 141 346 155 352 178 331 214 315 258Z"/>
+<path d="M319 138L314 107 328 91 350 90 367 99 372 117 369 125 375 135 368 137 362 151 343 150Z"/>
+<path d="M314 128L306 111 310 96 326 84 350 84 369 96 370 104 347 102 334 112 333 126 324 119 323 131Z" fill="var(--ink)"/>
+<path d="M360 121L368 122M357 140L366 141" stroke-width="3"/>
+<path d="M329 151L350 147 394 146 417 142 476 136 489 155 420 170 397 171 353 184 330 178Z"/>
+<path d="M282 158L268 170 273 192 314 222 329 219 366 178 346 164 319 189 303 164Z"/>
+<path fill="var(--ink)" d="M259 236L320 251 352 301 308 321 286 303 273 325 221 298 248 250Z"/>
+<path fill="var(--chalk)" d="M254 244L260 242 236 304 227 300ZM274 259L295 265 287 270 266 264Z" stroke="none"/>
+<path fill="var(--chalk)" opacity=".56" stroke="none" d="M210 368L221 351 239 354 216 377 188 422ZM284 156L303 145 318 149 300 156 277 180ZM355 151L402 148 475 138 445 149 407 154 372 164ZM285 180L315 199 323 210 306 205ZM354 345L376 349 384 384Z"/>
+<use href="#glove" transform="translate(492 142) rotate(-6)"/>
+<use href="#glove" transform="translate(365 160) rotate(-58)"/>
+</g>
+<g fill="var(--stone)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round">
+<path d="M597 280L637 303 597 351 571 366 555 415 557 430 544 437 494 436 496 429 529 415 537 352 550 334Z"/>
+<path d="M634 302L680 284 692 343 704 366 712 407 727 430 732 449 720 455 666 455 668 448 693 438 692 416 657 366 645 352Z"/>
+<path d="M606 170L573 207 551 211 520 158 541 140 562 175 586 149Z"/>
+<path d="M592 133L630 147 655 170 654 205 670 245 606 262 595 227 579 187 582 165 571 151Z"/>
+<path d="M578 155L553 157 549 143 541 140 548 128 545 114 554 97 585 92 603 105 608 122 601 139Z"/>
+<path fill="var(--ink)" d="M545 119L539 104 545 93 557 85 583 85 605 93 614 113 608 134 594 140 590 123 581 126 575 115 555 111Z"/>
+<path fill="var(--ink)" d="M548 144L564 147 581 133 577 152 561 163 552 158ZM548 125L560 123 550 128Z"/>
+<path d="M621 157L639 163 640 190 612 231 595 236 556 184 573 168 598 191Z"/>
+<path fill="var(--chalk)" d="M600 253L667 233 696 311 638 326 627 309 602 332 564 300Z"/>
+<path fill="var(--ink)" d="M600 253L667 233 670 243 595 263ZM656 250L666 249 686 313 673 317Z"/>
+<path fill="var(--mid)" stroke="none" d="M642 206L647 180 660 232 616 245 605 214 631 229ZM591 209L612 188 628 184 605 224ZM643 329L675 319 681 347 666 361ZM548 363L563 360 552 394 538 411ZM546 176L555 196 541 187Z"/>
+<use href="#glove" transform="translate(522 144) rotate(-117)"/>
+<use href="#glove" transform="translate(558 163) rotate(-125)"/>
+</g>
+<!-- T joints -->
+<g class="side0"><path stroke="var(--edge)" stroke-width="9" fill="none" d="M350 122L338 164 410 157 488 144M338 164L290 175 319 206 363 161M290 175L267 257 232 355 190 433M267 257L308 271 367 353 385 418M308 271L338 164"/><path stroke="currentColor" stroke-width="5" fill="none" d="M350 122L338 164 410 157 488 144M338 164L290 175 319 206 363 161M290 175L267 257 232 355 190 433M267 257L308 271 367 353 385 418M308 271L338 164"/><g fill="currentColor" stroke="var(--edge)" stroke-width="2"><circle cx="350" cy="122" r="6"/><circle cx="338" cy="164" r="6"/><circle cx="410" cy="157" r="6"/><circle cx="488" cy="144" r="6"/><circle cx="290" cy="175" r="6"/><circle cx="319" cy="206" r="6"/><circle cx="363" cy="161" r="6"/><circle cx="267" cy="257" r="6"/><circle cx="232" cy="355" r="6"/><circle cx="190" cy="433" r="6"/><circle cx="308" cy="271" r="6"/><circle cx="367" cy="353" r="6"/><circle cx="385" cy="418" r="6"/></g></g>
+<g class="side1"><path stroke="var(--edge)" stroke-width="9" fill="none" d="M562 130L588 160 559 193 525 147M588 160L623 175 601 214 560 165M588 160L612 266 554 353 544 419M612 266L652 257 671 351 708 436M652 257L623 175"/><path stroke="currentColor" stroke-width="5" fill="none" d="M562 130L588 160 559 193 525 147M588 160L623 175 601 214 560 165M588 160L612 266 554 353 544 419M612 266L652 257 671 351 708 436M652 257L623 175"/><g fill="currentColor" stroke="var(--edge)" stroke-width="2"><rect x="556" y="124" width="12" height="12"/><rect x="582" y="154" width="12" height="12"/><rect x="553" y="187" width="12" height="12"/><rect x="519" y="141" width="12" height="12"/><rect x="617" y="169" width="12" height="12"/><rect x="595" y="208" width="12" height="12"/><rect x="554" y="159" width="12" height="12"/><rect x="606" y="260" width="12" height="12"/><rect x="548" y="347" width="12" height="12"/><rect x="538" y="413" width="12" height="12"/><rect x="646" y="251" width="12" height="12"/><rect x="665" y="345" width="12" height="12"/><rect x="702" y="430" width="12" height="12"/></g></g>
+</svg>
+<div class="tag left"><strong class="dot" data-slot="0">Ortiz</strong>Odds 56% · +6 pp</div>
+<div class="tag right"><strong class="box" data-slot="1">Sato</strong>Odds 44% · −6 pp</div>
+<div class="hit">Jab · 96%</div>
+
+</figure>
+</main>
+<!-- F controls -->
+<nav aria-label="Paper replay">
+<div class="keyset">
+<button data-key="p"><kbd>P</kbd> <span id="play">Pause</span></button>
+<button data-key="b"><kbd>B</kbd> Replay</button>
+<button data-key="f"><kbd>F</kbd> Sell all</button>
+</div>
+<div class="keyset">
+<button data-key="m"><kbd>M</kbd> Saw a moment</button>
+<button data-key="e"><kbd>E</kbd> Saw the finish</button>
+<button data-key="u" class="primary"><kbd>U</kbd> Submission possible</button>
+</div>
+<button data-key="q"><kbd>Q</kbd> Review (2)</button>
+</nav><!-- T momentum / F timeline -->
+<section class="tape">
+<div class="row">
+<h2><span data-slot="0">Ortiz</span> · Momentum</h2>
+<div class="legend"><span>60s change</span><span class="market">Kalshi</span><span class="buy">Buy 52¢</span></div>
+<div class="actions"><button id="full" aria-pressed="true">Full fight</button><button id="recent" aria-pressed="false">Last 2 min</button></div>
+</div>
+<div class="chart">
+<div class="axis"><span>+10</span><span>0 pp</span><span>−10</span></div>
+<div class="graph">
+<svg class="plot" viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label="Momentum for the fighter in dark shorts rose from zero to six points after four unanswered jabs. Kalshi rose three cents to 56.">
+<path fill="none" stroke="var(--line)" d="M0 1H1000M0 50H1000M0 99H1000" opacity=".55"/>
+<path stroke="currentColor" stroke-width="2" stroke-dasharray="2 4" d="M0 40H1000"/>
+<g id="history">
+<path stroke="var(--line)" stroke-dasharray="4 4" d="M175 0V100M395 0V100M649 0V100M752 0V100M920 0V100"/>
+<path class="price" d="M0 55H85V60H175V85H258V70H329V65H395V50H500V55H552V60H649V60H702V55H752V40H812V35H920V20H1000"/>
+<path class="change" d="M130 48L162 50 175 90 201 86 226 74 256 60 288 45 324 50 361 42 395 14 426 22 452 30 498 49 541 56 570 52 610 60 649 60 693 53 738 46 752 24 786 38 832 49 863 50 891 45 920 29 946 32 977 24 1000 20"/>
+</g>
+<g id="zoom" style="display:none">
+<path stroke="var(--line)" stroke-dasharray="4 4" d="M45 0V100M692 0V100"/>
+<path class="price" d="M0 55H45V40H276V35H692V20H1000"/>
+<path class="change" d="M0 46L45 24 176 38 353 49 473 50 580 45 692 29 792 32 912 24 1000 20"/>
+</g>
+</svg>
+<div class="ticks" id="events"><span>R1 · Start</span><span>Knockdown</span><span>Takedown</span><span>R2 · Start</span><span>Sub threat</span><span>Price +3¢</span><b>Now</b></div>
+<div class="ticks" id="late" hidden=""><span>4:18 · Sub threat</span><span>3:18</span><span>Price +3¢</span><b>2:18</b></div>
+</div>
+<div class="axis"><span>60¢</span><span>50¢</span><span>40¢</span></div>
+</div>
+</section><div class="identity">
+<span><b class="dot" data-slot="0">Ortiz</b> dark shorts　 <b class="box" data-slot="1">Sato</b> white shorts</span>
+<button data-key="s"><kbd>S</kbd> Swap names</button>
+<span>Graphic ✓ names, round, clock · Audio ✓</span>
+</div>
+<!-- T market and model separation -->
+<div class="details">
+<div>
+<section>
+<h2>Kalshi · paper prices</h2>
+<table>
+<thead><tr><th>Winner</th><th>Last</th><th>Bid / ask</th><th>60s</th><th>KO</th><th>Sub</th></tr></thead>
+<tbody>
+<tr><th class="dot" data-slot="0">Ortiz</th><td>56¢</td><td>55 / 57¢</td><td>+3¢</td><td>18¢</td><td>7¢</td></tr>
+<tr><th class="box" data-slot="1">Sato</th><td>44¢</td><td>43 / 45¢</td><td>−3¢</td><td>22¢</td><td>9¢</td></tr>
+</tbody></table>
+<p>Price moved 3¢ after four unanswered jabs. Market data is for comparison only.</p>
+</section>
+<section>
+<h2>Paper account</h2>
+<p id="account">10 <span data-slot="0">Ortiz</span> at 51¢ · Fees $0.20 · Session +$0.20 at bid</p>
+<table>
+<thead><tr><th>Time</th><th>Trade</th><th>Reason</th></tr></thead>
+<tbody id="trades"><tr><td>R2 3:42</td><td>Buy 10 <span data-slot="0">Ortiz</span> · 51¢</td><td>Win chance 56%, ask below 52¢</td></tr></tbody></table>
+</section>
+<section>
+<h2>What moved the line</h2>
+<p>R1 3:39 · <span data-slot="1">Sato</span> knockdown. <span data-slot="0">Ortiz</span> fell 8 points after a knee touched the mat.</p>
+<p>R1 1:58 · <span data-slot="0">Ortiz</span> takedown. Ground, <span data-slot="0">Ortiz</span> on top, 12s control.</p>
+<p>R2 4:13 · Clinch to ground. <span data-slot="0">Ortiz</span> isolated an arm from top position. Submission attempt risk rose 9 points.</p>
+</section>
+</div>
+<div>
+<section><h2>Forecast · <span class="attention">not trained yet</span></h2>
+<p>Submission attempt in the next 30s</p>
+<div class="row"><strong class="dot"><span data-slot="0">Ortiz</span> 8%</strong><strong class="box"><span data-slot="1">Sato</span> 3%</strong></div>
+<div class="lists">
+<div><h3>Most likely to cash</h3><ol><li><span data-slot="0">Ortiz</span> win · 61%</li><li><span data-slot="1">Sato</span> win · 39%</li></ol></div>
+<div><h3>Best value</h3><ol><li><span data-slot="1">Sato</span> KO · +5 pp</li><li><span data-slot="0">Ortiz</span> win · +4 pp</li></ol></div>
+</div>
+<p>Value = chance minus ask, before fees.</p>
+</section>
+<!-- P label workflow -->
+<section id="review">
+<h2>Review queue</h2>
+<p>Auto-search · least certain first</p>
+<div id="candidate">
+<p id="clip">R2 4:13 · Armbar attempt? 51%</p>
+<div class="actions"><button id="yes">Confirm</button><button id="no">Reject</button></div>
+</div><p id="clear" hidden="">Queue clear</p>
+</section>
+<section id="labels">
+<h2>Label the exchange</h2>
+<div class="actions">
+<button data-key="1"><kbd>1</kbd> Ortiz</button><button data-key="2"><kbd>2</kbd> Sato</button>
+<button data-key="t"><kbd>T</kbd> <span id="type">Armbar</span></button>
+<button data-key="x"><kbd>X</kbd> False alarm</button><button data-key="z"><kbd>Z</kbd> Undo</button>
+</div>
+<p id="mark">R2 2:55 · Moment → price move +1.8s</p>
+<p>Press U, then set fighter and type. Marks reset on reload.</p>
+</section>
+</div>
+</div>
+<output aria-live="polite"></output>
+<script>
+// P — local sample controls only
+const byId = id => document.getElementById(id)
+const key = k => document.querySelector('[data-key="'+k+'"]')
+const note = document.querySelector('output')
+let timer
+function say(message) {
+  note.textContent = message
+  clearTimeout(timer)
+  timer = setTimeout(() => note.textContent = '', 3000)
+}
+function range(recent) {
+  byId('history').style.display = recent ? 'none' : ''
+  byId('zoom').style.display = recent ? '' : 'none'
+  byId('events').hidden = recent
+  byId('late').hidden = !recent
+  byId('recent').setAttribute('aria-pressed', String(recent))
+  byId('full').setAttribute('aria-pressed', String(!recent))
+}
+byId('full').onclick = () => range(false)
+byId('recent').onclick = () => range(true)
+let paused = false, sold = false, pending = 2
+const types = ['Armbar','Choke','Kimura','Leg lock','Other']
+let index = 0, fighter = 'Ortiz'
+const names = ['Ortiz','Sato']
+const marks = [{text:byId('mark').textContent}]
+function mark(label, time = 'R2 2:18', review = false) {
+  marks.push({text:time + ' · ' + label, review})
+  byId('mark').textContent = marks.at(-1).text
+  say(marks.at(-1).text)
+}
+function updateSubmission() {
+  const label = fighter + ' · ' + types[index]
+  if (!marks.at(-1).text.startsWith('R2 2:18 · Submission possible')) return say(label)
+  marks.pop()
+  mark('Submission possible · ' + label)
+}
+function updateQueue() {
+  key('q').lastChild.textContent = ' Review (' + pending + ')'
+  byId('candidate').hidden = !pending
+  byId('clear').hidden = !!pending
+  byId('clip').textContent = pending === 2 ? 'R2 4:13 · Armbar attempt? 51%' : 'R1 1:58 · Takedown? 54%'
+}
+function review(answer) {
+  if (!pending) return
+  const [time, label] = byId('clip').textContent.split(' · ')
+  mark(label + ' · ' + answer, time, true)
+  pending--
+  updateQueue()
+}
+byId('yes').onclick = () => review('Confirmed')
+byId('no').onclick = () => review('Rejected')
+const commands = {
+  p() {
+    paused = !paused
+    byId('play').textContent = paused ? 'Resume' : 'Pause'
+    say(paused ? 'Sample paused' : 'Sample resumed')
+  },
+  b() { range(true); say('Replay · last two minutes selected') },
+  f() {
+    if (sold) return say('No open paper positions')
+    sold = true
+    byId('account').textContent = 'Flat · Fees $0.40 · Session $0.00'
+    const row = byId('trades').insertRow(0)
+    for (const value of ['R2 2:18','Sell 10 ' + names[0] + ' · 55¢','Manual sell all']) row.insertCell().textContent = value
+    say('Paper position closed at 55¢')
+  },
+  s() {
+    names.reverse()
+    document.querySelectorAll('[data-slot]').forEach(el => {
+      el.textContent = names[el.dataset.slot]
+    })
+    say('Names swapped · dark shorts now ' + names[0])
+  },
+  m() { mark('Moment · waiting for a price change') },
+  e() { mark('Finish · waiting for a price change') },
+  q() { byId('review').scrollIntoView({block:'center'}); if (pending) byId('yes').focus() },
+  u() { mark('Submission possible · ' + fighter + ' · ' + types[index]); byId('labels').scrollIntoView({block:'nearest'}) },
+  1() { fighter = 'Ortiz'; updateSubmission() },
+  2() { fighter = 'Sato'; updateSubmission() },
+  t() {
+    index = (index + 1) % types.length
+    byId('type').textContent = types[index]
+    updateSubmission()
+  },
+  x() { mark('False alarm') },
+  z() {
+    if (marks.length === 1) return say('No new marks')
+    if (marks.pop().review) {
+      pending++
+      updateQueue()
+    }
+    byId('mark').textContent = marks.at(-1).text
+    say('Last mark removed')
+  }
+}
+for (const k of Object.keys(commands)) key(k).onclick = commands[k]
+document.addEventListener('keydown', event => {
+  if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return
+  const k = event.key.toLowerCase()
+  if (Object.hasOwn(commands,k)) commands[k]()
+})
+</script>
+</body>
+</html>

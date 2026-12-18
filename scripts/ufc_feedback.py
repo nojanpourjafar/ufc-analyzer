@@ -4,13 +4,20 @@ Run python -m scripts.ufc_feedback scan|train from the project root.
 """
 
 import argparse
+import fcntl
 import hashlib
 import json
+import logging
 import math
+import os
+import random
+import re
 import time
 from collections import defaultdict, deque
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from threading import Lock
+from uuid import uuid4
 
 import numpy as np
 
@@ -18,7 +25,7 @@ from scripts.ufc_clip import normalized
 from scripts.ufc_vision import mobilenet_features
 from ufc_analyzer.inplay import ROOT
 from ufc_analyzer.inplay_data import timeline
-from ufc_analyzer.inplay_training import save
+from ufc_analyzer.vision.dataset import _write as save
 
 ATTEMPTS = dict(zip("12345", ("rear naked choke", "guillotine", "armbar", "triangle", "other")))
 POSITIONS = dict(zip("gmhdke", ("guard", "mount", "half guard", "side control", "back control", "standing")))
@@ -31,6 +38,7 @@ KEYS = {
     **dict.fromkeys(ATTEMPTS, "attempt"),
     **dict.fromkeys(POSITIONS, "position"),
 }
+INDEX_KEYS = {**KEYS, "M": "moment", "E": "finish"}
 LOCK = Lock()
 
 
@@ -39,8 +47,8 @@ def read(name, default):
     return json.loads(path.read_text()) if path.exists() else default
 
 
-def mark(fight, video, t, key):
-    """Side keys attach to the most recent mark on this video. Undo removes that mark."""
+def mark(fight, video, t, key, *, sha256=None, fighter=None, repeat=None, source="person", request_id=None):
+    """Indexed marks include a slot. Legacy side keys attach to the last mark."""
     if (
         not isinstance(fight, str)
         or not fight.strip()
@@ -52,11 +60,15 @@ def mark(fight, video, t, key):
         or type(t) not in (int, float)
         or not 0 <= t < 86400
         or not isinstance(key, str)
-        or key not in (*KEYS, "a", "b", "u")
+        or key not in ((*KEYS, "a", "b", "u") if sha256 is None else (*INDEX_KEYS, "u"))
     ):
         raise ValueError("invalid feedback")
     with LOCK:
         ROOT.mkdir(exist_ok=True)
+        if sha256 is not None:
+            with (ROOT / "index_feedback.jsonl").open("a+b") as stream:
+                fcntl.flock(stream, fcntl.LOCK_EX)
+                return _record(stream, fight, video, t, key, sha256, fighter, repeat, source, request_id)
         labels = read("feedback.json", [])
         if key in "abu":
             i = next(
@@ -94,16 +106,397 @@ def marks(fight, video):
     return [r for r in read("feedback.json", []) if (r["fight"], r["video"]) == (fight, video)]
 
 
-def queue(fight, video):
-    reviewed = marks(fight, video)
-    return [
+def backup_marks():
+    path = ROOT / "index_feedback.jsonl"
+    if path.exists():
+        with LOCK, path.open("rb") as stream:
+            fcntl.flock(stream, fcntl.LOCK_SH)
+            with NamedTemporaryFile(dir=ROOT, prefix="index_feedback.", suffix=".bak", delete=False) as copy:
+                copy.write(stream.read())
+
+
+def _events(stream, fight, video, sha256):
+    stream.seek(0)
+    for number, line in enumerate(stream, 1):
+        try:
+            row = json.loads(line)
+            if (
+                not all(
+                    isinstance(row[k], str) for k in ("fight", "video", "sha256", "label", "id", "source")
+                )
+                or row["label"] not in (*INDEX_KEYS.values(), "undo")
+                or row["fighter"] not in ("A", "B")
+                or type(row["t"]) not in (int, float)
+                or not 0 <= row["t"] < 86400
+                or (row["repeat"] is not None and not isinstance(row["repeat"], str))
+                or (row["label"] == "undo" and not isinstance(row["target"], str))
+            ):
+                raise ValueError
+        except (ValueError, KeyError, TypeError, RecursionError):
+            logging.getLogger(__name__).warning("Skipping corrupt mark at %s:%d", stream.name, number)
+            continue
+        if (row["fight"], row["video"], row["sha256"]) == (fight, video, sha256):
+            yield row
+
+
+def active_marks(fight, video, sha256):
+    """Replay the indexed event log without changing the original marks."""
+    path = ROOT / "index_feedback.jsonl"
+    if not path.exists():
+        return []
+    with LOCK, path.open("rb") as stream:
+        fcntl.flock(stream, fcntl.LOCK_SH)
+        return _active(_events(stream, fight, video, sha256))
+
+
+def _active(events):
+    active = {}
+    for row in events:
+        if row["label"] == "undo":
+            active.pop(row["target"], None)
+        else:
+            active[row["id"]] = row
+    return [r for r in active.values() if r["repeat"] is None or r["repeat"] in active]
+
+
+def _record(stream, fight, video, t, key, sha256, fighter, repeat, source, request_id):
+    if (
+        not isinstance(sha256, str)
+        or not re.fullmatch("[a-f0-9]{64}", sha256)
+        or source not in ("person", "play-by-play", "model")
+        or (key != "u" and fighter not in ("A", "B"))
+    ):
+        raise ValueError("Invalid hash, source or fighter")
+    events = list(_events(stream, fight, video, sha256))
+    if request_id is not None:
+        if not isinstance(request_id, str) or not re.fullmatch("[a-f0-9]{32}", request_id):
+            raise ValueError("Invalid request ID")
+        for row in events:
+            if row["id"] == request_id:
+                if key == "u":
+                    same = row["label"] == "undo" and (row["repeat"] is None) == (repeat is None)
+                else:
+                    same = (
+                        row["label"] == INDEX_KEYS[key]
+                        and row.get("type") == (ATTEMPTS.get(key) or POSITIONS.get(key))
+                        and (row["t"], row["fighter"], row["repeat"]) == (t, fighter, repeat)
+                    )
+                if row["source"] != source or not same:
+                    raise ValueError("Request ID already used for another action")
+                return row
+    if key == "u":
+        if repeat is not None and repeat is not True and not isinstance(repeat, str):
+            raise ValueError("Invalid undo mode")
+        rows = _active(events)
+        last = next(
+            (
+                r
+                for r in reversed(rows)
+                if r["source"] == source and (r["repeat"] is None) == (repeat is None)
+            ),
+            None,
+        )
+        if last is None:
+            raise ValueError("mark a moment first")
+        item = {**last, "label": "undo", "target": last["id"]}
+    else:
+        if repeat is not None:
+            pending = _repeats([r for r in _active(events) if r["source"] == "person"])["moments"]
+            if source != "person" or not any((r["id"], r["t"]) == (repeat, t) for r in pending):
+                raise ValueError("Invalid or already answered repeat")
+        item = {
+            "fight": fight,
+            "video": video,
+            "sha256": sha256,
+            "t": t,
+            "label": INDEX_KEYS[key],
+            "fighter": fighter,
+            "source": source,
+            "repeat": repeat,
+        }
+        if key in ATTEMPTS or key in POSITIONS:
+            item["type"] = ATTEMPTS.get(key) or POSITIONS[key]
+    item.update(id=request_id or uuid4().hex, received=time.time())
+    line = json.dumps(item, allow_nan=False).encode() + b"\n"
+    if stream.seek(0, os.SEEK_END):
+        stream.seek(-1, os.SEEK_END)
+        if stream.read(1) != b"\n":
+            line = b"\n" + line
+    stream.write(line)
+    stream.flush()
+    os.fsync(stream.fileno())
+    return item
+
+
+def _repeats(rows):
+    originals = [r for r in rows if r["repeat"] is None]
+    answers = {r["repeat"]: r for r in rows if r["repeat"] is not None}
+    moments = []
+    agreed = checked = 0
+    # Random IDs give a stable blind draw for each completed group of ten.
+    for i in range(0, len(originals) - 9, 10):
+        original = min(originals[i : i + 10], key=lambda r: r["id"])
+        answer = answers.get(original["id"])
+        if answer is None:
+            moments.append({"id": original["id"], "t": original["t"]})
+        else:
+            checked += 1
+            agreed += all(original.get(k) == answer.get(k) for k in ("label", "type", "fighter"))
+    return {"moments": moments, "agreed": agreed, "checked": checked}
+
+
+def queue(fight, video, *, sha256=None, repeat=False):
+    if sha256 is None:
+        reviewed = marks(fight, video)
+    else:
+        reviewed = [r for r in active_marks(fight, video, sha256) if r["source"] == "person"]
+        if repeat:
+            return _repeats(reviewed)
+        reviewed = [r for r in reviewed if r["repeat"] is None]
+    pending = [
         q
         for q in read("review_queue.json", [])
         if (q["fight"], q["video"]) == (fight, video)
+        and (sha256 is None or q.get("sha256", sha256) == sha256)
         and all(
             abs(q["t"] - m["t"]) > 4 for m in reviewed if m["label"] in ("possible", "attempt", "false alarm")
         )
     ]
+
+    if sha256 is None:
+        return pending
+    return {"moments": [{"id": q.get("id"), "t": q["t"]} for q in pending], "agreed": 0, "checked": 0}
+
+
+WINDOW = 3.0
+SEED = 20261218
+CONTACT_POSITIONS = ("apart", "clinch", "ground", "back", "scramble")
+CONTACT_CONTROLS = ("A", "B", "none", "unclear")
+CONTACT_FIELDS = ("fight", "sha256", "t0", "t1", "origin")
+SUBMISSION_TYPES = ("choke", "arm lock", "leg lock", "other")
+
+
+def grid(entries):
+    """Non-overlapping 3 s windows inside the live intervals, as plain dicts."""
+    return [
+        {"id": f"{e['fight_id']}:{a + WINDOW * k:g}", "fight": e["fight_id"], "sha256": e["sha256"]}
+        | {"t0": a + WINDOW * k, "t1": a + WINDOW * (k + 1)}
+        for e in sorted(entries, key=lambda e: e["fight_id"])
+        for a, b in e["live"]
+        for k in range(int((b - a) // WINDOW))
+    ]
+
+
+def audit_windows(entries, share=0.3, bins=10):
+    """Random share of windows, stratified by fight and time bin. Frozen: never rebuilt once written."""
+    path = ROOT / "labels" / "audit.json"
+    if path.exists():
+        return json.loads(path.read_text())
+    rng = random.Random(SEED)
+    chosen = []
+    for fight in sorted({w["fight"] for w in grid(entries)}):
+        rows = sorted((w for w in grid(entries) if w["fight"] == fight), key=lambda w: w["t0"])
+        for b in range(bins):
+            part = [w for i, w in enumerate(rows) if i * bins // len(rows) == b]
+            chosen += rng.sample(part, round(share * len(part)))
+    repeats = sorted(w["id"] for w in rng.sample(chosen, round(0.1 * len(chosen))))
+    result = {"seed": SEED, "share": share, "windows": chosen, "repeats": repeats}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    save(path, result)
+    return result
+
+
+def pose_contact_starts(entries):
+    """(fight, t) where the cached tracker saw two apart fighters, then lost one or saw their boxes touch."""
+    found = []
+    for e in entries:
+        path = ROOT / "pose" / f"{e['fight_id']}.npz"
+        if not path.exists():
+            continue
+        try:
+            with np.load(path) as z:
+                if str(z["sha256"]) != e["sha256"]:
+                    continue
+                rows = z["rows"]
+        except (OSError, ValueError, KeyError):
+            continue
+        seen = (rows["confidence"] > 0).all(axis=1)
+        touch = [bool(ok and _touching(b)) for ok, b in zip(seen, rows["boxes"])]
+        for i in range(1, len(rows)):
+            near = not rows["cut"][i] and rows["t"][i] - rows["t"][i - 1] < 10
+            if near and seen[i - 1] and not touch[i - 1] and (not seen[i] or touch[i]):
+                found.append((e["fight_id"], float(rows["t"][i])))
+    return found
+
+
+def _touching(boxes):
+    (ax, ay, aw, ah), (bx, by, bw, bh) = boxes
+    return min(ax + aw, bx + bw) > max(ax, bx) and min(ay + ah, by + bh) > max(ay, by)
+
+
+def contact_plan(entries):
+    """Fixed serving order mixing audit and proposal windows. The page never learns which is which."""
+    audit = audit_windows(entries)
+    taken = {w["id"] for w in audit["windows"]}
+    items = [{**w, "origin": "audit"} for w in audit["windows"]]
+    live = grid(entries)
+    found = [(q["fight"], q["t"]) for q in read("review_queue.json", [])] + pose_contact_starts(entries)
+    extra = []
+    for fight, t in found:
+        i = next((i for i, w in enumerate(live) if w["fight"] == fight and w["t0"] <= t < w["t1"]), None)
+        # the window holding the moment and the one after it
+        for w in live[i : i + 2] if i is not None else []:
+            if w["fight"] == fight and w["id"] not in taken:
+                taken.add(w["id"])
+                extra.append({**w, "origin": "proposal"})
+    # proposals stay at most a quarter of what is served; a fixed seed keeps the pick stable
+    cap = len(items) // 3
+    if len(extra) > cap:
+        extra = sorted(random.Random(SEED + 2).sample(extra, cap), key=lambda w: w["id"])
+    items += extra
+    rng = random.Random(SEED + 1)
+    blocks = []
+    for fight in sorted({i["fight"] for i in items}):
+        rows = sorted((i for i in items if i["fight"] == fight), key=lambda i: i["t0"])
+        blocks += [rows[i : i + 12] for i in range(0, len(rows), 12)]
+    rng.shuffle(blocks)
+    order = [{**w, "key": w["id"], "blind": False} for block in blocks for w in block]
+    spots = []
+    for r in audit["repeats"]:  # a blind repeat comes at least 40 windows after its original
+        i = next(i for i, w in enumerate(order) if w["id"] == r)
+        spots.append(
+            (min(len(order), i + 40 + rng.randrange(20)), {**order[i], "key": "r:" + r, "blind": True})
+        )
+    for at, item in sorted(spots, key=lambda s: -s[0]):
+        order.insert(at, item)
+    return order
+
+
+def contact_events():
+    path = ROOT / "labels" / "contact.jsonl"
+    if not path.exists():
+        return []
+    rows = []
+    with LOCK, path.open("rb") as stream:
+        fcntl.flock(stream, fcntl.LOCK_SH)
+        for number, line in enumerate(stream, 1):
+            try:
+                row = json.loads(line)
+                if not isinstance(row["id"], str) or not (
+                    "undo" in row or (row["position"] in CONTACT_POSITIONS and row["source"])
+                ):
+                    raise ValueError
+                rows.append(row)
+            except (ValueError, KeyError, TypeError):
+                logging.getLogger(__name__).warning("Skipping corrupt contact label at line %d", number)
+    return rows
+
+
+def contact_active():
+    active = {}
+    for row in contact_events():
+        if "undo" in row:
+            active = {k: v for k, v in active.items() if v["id"] != row["undo"]}
+        else:
+            active[row["key"]] = row
+    return active
+
+
+def contact_next(plan):
+    """Next unlabeled window in plan order; a blind repeat waits until its original is labeled."""
+    done = contact_active()
+    item = next((w for w in plan if w["key"] not in done and (not w["blind"] or w["id"] in done)), None)
+    shown = {k: item[k] for k in ("key", "fight", "t0", "t1")} if item else None
+    return {"item": shown, "done": len(done), "total": len(plan), "pace": contact_pace(done.values())}
+
+
+def contact_pace(rows):
+    """Windows labeled today (local time) and in the last hour."""
+    now = time.time()
+    midnight = time.mktime(time.localtime(now)[:3] + (0, 0, 0, 0, 0, -1))
+    received = [r.get("received", 0) for r in rows]
+    return {"today": sum(t >= midnight for t in received), "hour": sum(t >= now - 3600 for t in received)}
+
+
+def contact_save(
+    plan,
+    key,
+    position,
+    control,
+    *,
+    submission=False,
+    false_alarm=False,
+    attacker=None,
+    sub_type=None,
+    request_id=None,
+):
+    """Append one founder label. Idempotent on request_id; a saved mark is fsynced before replying."""
+    window = next((w for w in plan if w["key"] == key), None)
+    if window is None or position not in CONTACT_POSITIONS or control not in CONTACT_CONTROLS:
+        raise ValueError("invalid contact label")
+    if attacker not in (None, "A", "B") or sub_type not in (None, *SUBMISSION_TYPES):
+        raise ValueError("invalid contact label")
+    if not isinstance(request_id, str) or not re.fullmatch("[a-f0-9]{32}", request_id):
+        raise ValueError("Invalid request ID")
+    row = {
+        "id": request_id,
+        "key": key,
+        "window": window["id"],
+        **{k: window[k] for k in CONTACT_FIELDS},
+        "blind": window["blind"],
+        "position": position,
+        "control": "none" if position == "apart" else control,
+        "submission": bool(submission),
+        "false_alarm": bool(false_alarm),
+        "attacker": attacker if submission else None,
+        "sub_type": sub_type if submission else None,
+        "source": "person",
+        "received": time.time(),
+    }
+    return _contact_append(row, request_id)
+
+
+def contact_undo(request_id):
+    rows = list(contact_active().values())
+    if not rows:
+        raise ValueError("nothing to undo")
+    return _contact_append({"id": request_id, "undo": rows[-1]["id"], "received": time.time()}, request_id)
+
+
+def _contact_append(row, request_id):
+    if not isinstance(request_id, str) or not re.fullmatch("[a-f0-9]{32}", request_id):
+        raise ValueError("Invalid request ID")
+    path = ROOT / "labels" / "contact.jsonl"
+    with LOCK:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a+b") as stream:
+            fcntl.flock(stream, fcntl.LOCK_EX)
+            if any(r.get("id") == request_id for r in contact_events_locked(stream)):
+                return {"saved": True}
+            line = json.dumps(row, allow_nan=False).encode() + b"\n"
+            if stream.seek(0, os.SEEK_END):
+                stream.seek(-1, os.SEEK_END)
+                if stream.read(1) != b"\n":
+                    line = b"\n" + line
+            stream.write(line)
+            stream.flush()
+            os.fsync(stream.fileno())
+    return {"saved": True}
+
+
+def contact_events_locked(stream):
+    stream.seek(0)
+    for line in stream:
+        try:
+            yield json.loads(line)
+        except ValueError:
+            continue
+
+
+def swap_ab(row):
+    """The same label with fighters A and B exchanged (for symmetric training pairs)."""
+    flip = {"A": "B", "B": "A"}
+    return {**row, "control": flip.get(row["control"], row["control"])}
 
 
 class Signal:
@@ -284,7 +677,8 @@ def scan(signal, items):
             if all(abs(q["t"] - s) > 4 for s in seen):
                 pending.append(q)
                 seen.append(q["t"])
-    save(ROOT / "review_queue.json", pending)
+    proposals = [q for q in read("review_queue.json", []) if q.get("source") == "play-by-play"]
+    save(ROOT / "review_queue.json", pending + proposals)
     return {"queued": len(pending)}
 
 

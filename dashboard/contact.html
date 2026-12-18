@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Contact labels</title>
+<style>
+/* Marquee: ink ground, chalk text, one accent for fighter A, radius 0, borders not shadows */
+*{box-sizing:border-box}
+:root{--ink:#101317;--chalk:#fff;--mid:#656a6c;--stone:#bec1be;--mat:#999e9e;--accent:#ff6684}
+html,body{height:100%;margin:0}
+body{background:var(--ink);color:var(--chalk);font:16px/1.5 Arial,sans-serif;display:flex;flex-direction:column;letter-spacing:0}
+header{display:flex;align-items:center;gap:24px;padding:8px 32px;border-bottom:1px solid var(--mid)}
+h1{margin:0;font:italic 700 25px/1.05 Arial,sans-serif;letter-spacing:-.03em}
+#bar{flex:1;height:8px;background:var(--mid)}
+#bar i{display:block;height:100%;width:0;background:var(--accent)}
+output{font-variant-numeric:tabular-nums}
+#progress{color:var(--stone)}
+#save{color:var(--mat);min-width:12ch;text-align:right}
+.stage{position:relative;flex:1;min-height:0;background:#000}
+video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+#who{position:absolute;top:12px;left:32px;right:32px;display:flex;justify-content:space-between;pointer-events:none}
+#who span{background:var(--ink);padding:4px 12px;font:italic 700 20px/1.25 Arial,sans-serif;letter-spacing:-.03em;border-top:4px solid var(--chalk)}
+#who .a{border-color:var(--accent);color:var(--accent)}
+.desk{display:grid;grid-template-columns:5fr 4fr 6fr;gap:32px;padding:12px 32px 8px;border-top:1px solid var(--mid)}
+.desk section{display:flex;flex-direction:column;gap:8px}
+h2{margin:0;font:700 12px/1.25 Arial,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--stone)}
+span.keys{display:flex;flex-wrap:wrap;gap:8px}
+.keys+.keys{margin-top:0}
+button,select{font:inherit;color:var(--chalk);background:var(--ink);border:1px solid var(--mat);border-radius:0;padding:4px 12px;cursor:pointer}
+button:hover{border-color:var(--chalk)}
+button:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+kbd{font:700 16px Arial,sans-serif;border:1px solid currentColor;padding:0 8px;margin-right:8px}
+.desk button{font-size:20px;font-weight:700}
+[aria-pressed=true]{background:var(--chalk);color:var(--ink);border-color:var(--chalk)}
+button[value=A][aria-pressed=true]{background:var(--accent);border-color:var(--accent)}
+.foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 32px 12px}
+#enter{background:var(--chalk);color:var(--ink);border-color:var(--chalk);font-weight:700}
+.foot p{margin:0 0 0 auto;max-width:66ch;color:var(--stone);font-size:14px;line-height:1.45}
+[hidden]{display:none!important}
+@media(max-height:820px){.foot p{display:none}}
+</style>
+<header>
+  <h1>Contact labels</h1>
+  <div id="bar" role="progressbar" aria-label="Windows labeled"><i></i></div>
+  <output id="progress">Loading…</output>
+  <output id="save">Loading…</output>
+</header>
+<div class="stage">
+  <video id="clip" muted playsinline preload="auto" aria-label="Fight footage"></video>
+  <div id="who"></div>
+</div>
+<div class="desk">
+  <section><h2>Position</h2><span class="keys" id="position"></span></section>
+  <section><h2>Control</h2><span class="keys" id="control"></span></section>
+  <section><h2>Submission</h2>
+    <span class="keys" id="extra"></span>
+    <span class="keys" id="sub" hidden><span class="keys" id="attacker"></span><span class="keys" id="type"></span></span>
+  </section>
+</div>
+<div class="foot">
+  <button id="enter"><kbd>Enter</kbd>save and next</button>
+  <button id="undo"><kbd>U</kbd>undo last saved</button>
+  <button id="play"><kbd>Space</kbd>play / pause</button>
+  <button id="replay"><kbd>R</kbd>replay</button>
+  <label>Speed <select id="speed">
+    <option value=".5">½×</option><option selected value="1">1×</option><option value="1.5">1.5×</option>
+  </select></label>
+  <p>Judge the whole window. A and B are the fighters as first seen at the start of this fight, left and right. Control is the fighter in the dominant spot (top on the ground, behind on the back); “none” if neither, “unclear” if you cannot tell who is who.</p>
+</div>
+<script type="module">
+const $ = id => document.getElementById(id);
+const clip = $("clip");
+const POS = {a: "apart", c: "clinch", g: "ground", b: "back", s: "scramble"};
+const CTL = {1: "A", 2: "B", 3: "none", 4: "unclear"};
+const ATK = {q: "A", w: "B"};
+const SUB = {5: "choke", 6: "arm lock", 7: "leg lock", 8: "other"};
+const EXTRA = {x: "submission possible", f: "false alarm"};
+let names, view, choice, saving = false;
+const status = text => $("save").textContent = text;
+const id = () => crypto.randomUUID().replaceAll("-", "");
+async function post(path, data = {}) {
+  const response = await fetch(path, {
+    method: "POST", body: JSON.stringify(data), headers: {"Content-Type": "application/json"},
+    signal: AbortSignal.timeout(15000)
+  });
+  const result = await response.json();
+  if (!response.ok || result.error) throw Error(result.error || "HTTP " + response.status);
+  return result;
+}
+function draw() {
+  for (const [group, field] of [["position", "position"], ["control", "control"]])
+    for (const button of $(group).children) button.setAttribute("aria-pressed", choice[field] === button.value);
+  for (const button of $("extra").children) button.setAttribute("aria-pressed", choice[button.value] === true);
+  $("sub").hidden = !choice.x;
+  for (const [group, field] of [["attacker", "attacker"], ["type", "sub_type"]])
+    for (const button of $(group).children) button.setAttribute("aria-pressed", choice[field] === button.value);
+  if (view.item) sessionStorage.setItem("draft", JSON.stringify({key: view.item.key, choice}));
+}
+function pick(field, value) {
+  choice[field] = typeof value === "boolean" ? value : choice[field] === value ? null : value;
+  draw();
+}
+function show(next) {
+  view = next;
+  clip.pause();
+  const item = view.item;
+  $("bar").firstChild.style.width = (100 * view.done / view.total) + "%";
+  $("progress").textContent = (item ? (view.done + 1) + " of " + view.total : "All windows labeled")
+    + " · today " + view.pace.today + " · last hour " + view.pace.hour;
+  if (!item) return status("Done");
+  const [a, b] = names[item.fight];
+  $("who").innerHTML = "";
+  for (const [cls, slot, name] of [["a", "A", a], ["b", "B", b]]) {
+    const chip = document.createElement("span");
+    chip.className = cls;
+    chip.textContent = slot + " · " + name;
+    $("who").append(chip);
+  }
+  const draft = JSON.parse(sessionStorage.getItem("draft") || "null");
+  choice = draft?.key === item.key ? draft.choice : {position: null, control: null, x: false, f: false, attacker: null, sub_type: null};
+  choice.rid = choice.rid || id();
+  draw();
+  load(item);
+  status("Ready");
+}
+function load(item) {
+  const src = "/video?" + item.fight;
+  const go = () => { clip.currentTime = item.t0; clip.play().catch(() => {}); };
+  if (clip.getAttribute("src") === src && clip.readyState) go();
+  else { clip.src = src; clip.addEventListener("loadedmetadata", go, {once: true}); }
+}
+clip.ontimeupdate = () => {
+  const item = view?.item;
+  if (item && clip.currentTime >= item.t1) clip.currentTime = item.t0;
+};
+async function submit() {
+  if (saving || !view.item) return;
+  if (!choice.position) return status("Choose a position first");
+  if (choice.position !== "apart" && !choice.control) return status("Choose who has control (1 A, 2 B, 3 none, 4 unclear)");
+  saving = true;
+  status("Saving…");
+  try {
+    const next = await post("/save", {
+      key: view.item.key, position: choice.position, control: choice.control || "none",
+      submission: choice.x, false_alarm: choice.f,
+      attacker: choice.x ? choice.attacker : null, sub_type: choice.x ? choice.sub_type : null, request_id: choice.rid
+    });
+    sessionStorage.removeItem("draft");
+    show(next);
+    status("Saved");
+  } catch (error) {
+    status("Save failed · " + error.message + " · press Enter to retry");
+  } finally { saving = false; }
+}
+async function undo() {
+  if (saving) return;
+  saving = true;
+  try { sessionStorage.removeItem("draft"); show(await post("/undo", {request_id: id()})); status("Undone"); }
+  catch (error) { status("Undo failed · " + error.message); }
+  finally { saving = false; }
+}
+function add(group, value, text, handler) {
+  const button = document.createElement("button");
+  button.value = value;
+  const [key, ...rest] = text.split(" · ");
+  button.innerHTML = "<kbd></kbd>";
+  button.firstChild.textContent = key;
+  button.append(rest.join(" · "));
+  button.onclick = handler;
+  $(group).append(button);
+}
+for (const [k, v] of Object.entries(POS)) add("position", v, k.toUpperCase() + " · " + v, () => pick("position", v));
+for (const [k, v] of Object.entries(CTL)) add("control", v, k + " · " + v, () => pick("control", v));
+for (const [k, v] of Object.entries(ATK)) add("attacker", v, k.toUpperCase() + " · " + v + " attacks", () => pick("attacker", v));
+for (const [k, v] of Object.entries(SUB)) add("type", v, k + " · " + v, () => pick("sub_type", v));
+for (const [k, v] of Object.entries(EXTRA)) add("extra", k, k.toUpperCase() + " · " + v, () => pick(k, !choice[k]));
+$("enter").onclick = submit;
+$("undo").onclick = undo;
+$("play").onclick = () => clip.paused ? clip.play() : clip.pause();
+$("replay").onclick = () => { clip.currentTime = view.item.t0; clip.play(); };
+$("speed").onchange = e => { clip.playbackRate = Number(e.target.value); };
+document.addEventListener("keydown", event => {
+  if (event.ctrlKey || event.metaKey || event.altKey || !view?.item && event.key !== "u") return;
+  if (event.target.tagName === "SELECT") return;
+  const k = event.key.toLowerCase();
+  const acts = {
+    Enter: submit, " ": $("play").onclick, r: $("replay").onclick, u: undo,
+    ...Object.fromEntries(Object.entries(POS).map(([key, v]) => [key, () => pick("position", v)])),
+    ...Object.fromEntries(Object.entries(CTL).map(([key, v]) => [key, () => pick("control", v)])),
+    ...Object.fromEntries(Object.entries(ATK).map(([key, v]) => [key, () => choice.x && pick("attacker", v)])),
+    ...Object.fromEntries(Object.entries(SUB).map(([key, v]) => [key, () => choice.x && pick("sub_type", v)])),
+    x: () => pick("x", !choice.x), f: () => pick("f", !choice.f)
+  };
+  const act = acts[event.key === "Enter" || event.key === " " ? event.key : k];
+  if (!act) return;
+  event.preventDefault();
+  if (!event.repeat) act();
+});
+window.addEventListener("beforeunload", event => { if (saving) { event.preventDefault(); event.returnValue = true; } });
+try {
+  names = (await (await fetch("/state")).json()).names;
+  show(await post("/next"));
+} catch (error) { status("Cannot load · " + error.message); }
+</script>
+</html>

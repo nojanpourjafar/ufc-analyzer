@@ -1,0 +1,165 @@
+"""Code checks on synthetic windows. The fixtures test the code; they are never evidence about fights."""
+
+import json
+
+import numpy as np
+
+from scripts import ufc_train_position as train
+from ufc_analyzer.vision import contact_features as cf
+from ufc_analyzer.vision.position_model import Matrix, PositionModel, read_labels
+from ufc_analyzer.vision.types import Body, ContactRegion, Tracks
+
+
+def body(box, conf=0.9):
+    x, y, w, h = box
+    joints = np.stack([np.full(17, x + w / 2), y + h * np.linspace(0, 1, 17), np.full(17, conf)], axis=1)
+    return Body("tracked", box, joints, conf)
+
+
+def scene(kind, top, t):
+    """kind: apart, clinch or ground. top: 0 or 1, the fighter higher on screen when on the ground."""
+    if kind == "apart":
+        return Tracks(t, (body((100, 40, 80, 200)), body((400, 40, 80, 200))), False)
+    if kind == "clinch":
+        region = ContactRegion((200, 40, 160, 220), t - 1, 2, (0, 1))
+        return Tracks(t, (body((200, 40, 90, 210)), body((270, 50, 90, 210))), False, region)
+    region = ContactRegion((100, 180, 420, 110), t - 1, 2, (0, 1))
+    high, low = body((100, 175, 220, 60)), body((250, 225, 220, 60))
+    return Tracks(t, (high, low) if top == 0 else (low, high), False, region)
+
+
+def window(kind, top, t1):
+    return [scene(kind, top, t1 - 4 + 0.5 * k) for k in range(1, 9)]
+
+
+def fixture(fights=6, per_fight=60, seed=3):
+    rng = np.random.default_rng(seed)
+    labels, tracks = [], {}
+    for f in range(fights):
+        fid, seq = f"f{f}", []
+        for k in range(per_fight):
+            t1 = 10.0 + 3 * k
+            kind = ["apart", "clinch", "ground"][int(rng.integers(3))]
+            top = int(rng.integers(2))
+            seq += window(kind, top, t1)
+            labels.append(
+                {
+                    "id": f"{f:02d}{k:030d}",
+                    "key": f"{fid}:{t1 - 3:g}",
+                    "fight": fid,
+                    "t0": t1 - 3,
+                    "t1": t1,
+                    "origin": "audit" if rng.random() < 0.5 else "proposal",
+                    "position": kind,
+                    "control": "none" if kind != "ground" else "AB"[top],
+                    "blind": False,
+                    "source": "person",
+                }
+            )
+        tracks[fid] = seq
+    return labels, tracks
+
+
+def matrix(labels, tracks):
+    parts = [cf.window_features(tracks[r["fight"]], r["t1"]) for r in labels]
+    return Matrix(*(np.array(x) for x in zip(*parts)))
+
+
+def test_swapping_fighters_swaps_features_exactly():
+    for kind in ("apart", "clinch", "ground"):
+        seq = window(kind, 0, 20.0)
+        shared, a, b, has = cf.window_features(seq, 20.0)
+        s2, a2, b2, _ = cf.window_features(cf.swap_tracks(seq), 20.0)
+        assert has and np.array_equal(shared, s2) and np.array_equal(a, b2) and np.array_equal(b, a2)
+
+
+def test_window_without_tracks_has_no_data():
+    shared, a, b, has = cf.window_features(window("apart", 0, 20.0), 50.0)
+    assert not has and not shared.any() and not a.any() and not b.any()
+
+
+def test_trained_model_swap_symmetry_and_save_load(tmp_path):
+    labels, tracks = fixture()
+    m = matrix(labels, tracks)
+    pos = [r["position"] for r in labels]
+    ctrl = [r["control"] for r in labels]
+    model = PositionModel(seed=1).fit(m, pos, ctrl)
+    swapped = Matrix(m.shared, m.b, m.a, m.has_data)
+    assert np.allclose(model.position_probs(m), model.position_probs(swapped), atol=1e-12)
+    p, q = model.control_probs(m), model.control_probs(swapped)
+    assert np.allclose(p[:, 0], q[:, 1], atol=1e-12) and np.allclose(p[:, 2], q[:, 2], atol=1e-12)
+    predicted, _, _ = model.predict(m)
+    assert (
+        np.mean([a == b for a, b in zip(predicted, pos)]) > 0.9
+    )  # the code can learn a trivially separable fixture
+    model.save(tmp_path, {"classes": []}, "abc")
+    again = PositionModel.load(tmp_path)
+    assert np.allclose(again.position_probs(m), model.position_probs(m))
+    assert json.loads((tmp_path / "model.json").read_text())["data_hash"] == "abc"
+
+
+def test_lost_identity_forces_no_control_and_missing_data_no_position():
+    labels, tracks = fixture(fights=3, per_fight=30)
+    m = matrix(labels, tracks)
+    model = PositionModel(seed=1).fit(m, [r["position"] for r in labels], [r["control"] for r in labels])
+    shared = m.shared.copy()
+    shared[:, cf.SHARED.index("identity_known_frac")] = 0.0
+    has = m.has_data.copy()
+    has[0] = False
+    pos, ctrl, _ = model.predict(Matrix(shared, m.a, m.b, has))
+    assert pos[0] is None and ctrl[0] is None
+    contact_windows = [c for p, c, s in zip(pos, ctrl, shared) if p not in (None, "apart") and s[0] > 0]
+    assert contact_windows and all(c is None for c in contact_windows)
+
+
+def test_read_labels_applies_undo_and_drops_blind_repeats(tmp_path):
+    row = {"id": "1", "key": "w", "position": "clinch", "control": "none", "source": "person", "blind": False}
+    rows = [
+        row,
+        {**row, "id": "2", "key": "x"},
+        {"id": "3", "undo": "2"},
+        {**row, "id": "4", "key": "r:w", "blind": True},
+        {**row, "id": "5", "key": "y", "source": "proposal"},
+    ]
+    path = tmp_path / "c.jsonl"
+    path.write_text("\n".join(json.dumps(r) for r in rows) + "\nnot json\n")
+    assert [r["id"] for r in read_labels(path)] == ["1"]
+    assert read_labels(tmp_path / "none.jsonl") == []
+
+
+def run(monkeypatch, tmp_path, labels, tracks, athletes):
+    monkeypatch.setattr(train, "load_all", lambda index: tracks)
+    (tmp_path / "labels.jsonl").write_text("\n".join(json.dumps(r) for r in labels))
+    index = [{"fight_id": f, "athlete_ids": a} for f, a in athletes.items()]
+    (tmp_path / "index.json").write_text(json.dumps(index))
+    return train.main(
+        ["--labels", str(tmp_path / "labels.jsonl"), "--videos", str(tmp_path / "index.json"), "--out", str(tmp_path / "out"), "--draws", "50"]
+    )  # fmt: skip
+
+
+def test_script_refuses_without_pilot_minimums(monkeypatch, tmp_path, capsys):
+    labels, tracks = fixture(fights=2, per_fight=10)
+    assert run(monkeypatch, tmp_path, labels, tracks, {"f0": ["a", "b"], "f1": ["c", "d"]}) == 1
+    out = capsys.readouterr().out
+    assert "Missing pilot minimums" in out and "audit contacts" in out
+    assert not (tmp_path / "out").exists()
+
+
+def test_script_end_to_end(monkeypatch, tmp_path):
+    labels, tracks = fixture(fights=6, per_fight=150)
+    athletes = {
+        "f0": ["a", "b"],
+        "f1": ["a", "c"],
+        "f2": ["d", "e"],
+        "f3": ["f", "g"],
+        "f4": ["h", "i"],
+        "f5": ["j", "k"],
+    }
+    assert run(monkeypatch, tmp_path, labels, tracks, athletes) == 0
+    (folder,) = (tmp_path / "out").glob("lr-*")
+    report = json.loads((folder / "report.json").read_text())
+    assert set(report["protocols"]) == {"fight", "fighter"}
+    fight = report["protocols"]["fight"]
+    assert set(fight["per_fight"]) == set(athletes) and fight["position_macro_f1"] > 0.9
+    assert report["protocols"]["fighter"]["n"] > 0 and (folder / "model_card.md").exists()
+    assert PositionModel.load(folder).position is not None

@@ -1,0 +1,141 @@
+"""Turn cached tracks into per-window rows for training, labels and the danger stage.
+
+    python -m scripts.ufc_windows [--model data/models/position/<version>] [--fight ID ...]
+
+Reads only existing pose caches (no decoding, no inference). Writes data/windows/<fight>.jsonl, one row per
+3 s window inside the live intervals: round, clock, contact share, symmetric features, the founder's label
+when one exists, and, given --model, position/control probabilities. With --model it also writes
+data/danger/windows.jsonl for scripts.ufc_danger. A fight whose cache is missing or stale is listed with
+the command that rebuilds it.
+"""
+
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+
+from scripts.ufc_feedback import grid
+from ufc_analyzer.vision import contact_features as cf
+from ufc_analyzer.vision import pipeline
+from ufc_analyzer.vision.dataset import INDEX, load_index
+from ufc_analyzer.vision.pose import DEFAULT_MODEL
+from ufc_analyzer.vision.position_model import POSITIONS, Matrix, PositionModel, read_labels
+
+DATA = Path(__file__).resolve().parent.parent / "data"
+ROUND_SECONDS = 300.0  # shortcut: every bout round is five minutes, add a per-fight length for other formats
+
+
+def load_tracks(item, pose=DEFAULT_MODEL):
+    """Cached Tracks for an indexed fight, or None when no cache exists for the current tracker version.
+
+    The path and key come from the pipeline itself, so a TRACKER_VERSION bump makes old files unreadable.
+    """
+    live = item["live"]
+    try:
+        _, _, rows = pipeline._cache(
+            item["sha256"],
+            pose,
+            None,
+            item["boxes"],
+            live=live,
+            boxes_at=item.get("boxes_at", live[0][0] + 3),
+        )
+    except (ValueError, KeyError, FileNotFoundError):
+        return None
+    return None if rows is None else [pipeline._unpack(r) for r in rows]
+
+
+def load_all(index, pose=DEFAULT_MODEL):
+    return {i["fight_id"]: load_tracks(i, pose) for i in load_index(index)}
+
+
+def clock_of(live, length=ROUND_SECONDS):
+    """t (video seconds) -> (round, seconds into the round), counting only live time; None outside it."""
+
+    def at(t):
+        done = 0.0
+        for start, end in live:
+            if start <= t < end:
+                elapsed = done + t - start
+                return int(elapsed // length) + 1, elapsed % length
+            done += end - start
+        return None
+
+    return at
+
+
+def fight_rows(item, tracks, labels=(), model=None):
+    """One row per window of the 3 s grid. Windows without cached samples keep has_data False."""
+    at = clock_of(item["live"])
+    by_start = {(r["fight"], r["t0"]): r for r in labels}
+    rows = []
+    for w in grid([item]):
+        shared, a, b, has = cf.window_features(tracks, w["t1"])
+        rc = at(w["t0"])
+        row = {
+            "fight": w["fight"],
+            "t0": w["t0"],
+            "t1": w["t1"],
+            "round": rc[0] if rc else None,
+            "clock": rc[1] + w["t1"] - w["t0"] if rc else None,  # at the window end
+            "has_data": has,
+            "contact": float(shared[0]),
+            "shared": shared.tolist(),
+            "a": a.tolist(),
+            "b": b.tolist(),
+        }
+        if lab := by_start.get((w["fight"], w["t0"])):
+            row |= {"key": lab["key"], "position": lab["position"], "control": lab.get("control")}
+        rows.append(row)
+    if model is not None and rows:
+        cols = zip(*((r["shared"], r["a"], r["b"], r["has_data"]) for r in rows))
+        m = Matrix(*(np.array(x) for x in cols))
+        pp, cp = model.position_probs(m), model.control_probs(m) if model.control is not None else None
+        for i, r in enumerate(rows):
+            if r["has_data"]:
+                r["position_probs"] = dict(zip(POSITIONS, pp[i].tolist()))
+                r["control_probs"] = cp[i].tolist() if cp is not None else [0.0, 0.0, 1.0]
+    return rows
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--index", type=Path, default=INDEX)
+    ap.add_argument("--labels", type=Path, default=DATA / "labels" / "contact.jsonl")
+    ap.add_argument("--pose", type=Path, default=DEFAULT_MODEL)
+    ap.add_argument("--model", type=Path, help="trained position model folder; adds probabilities")
+    ap.add_argument("--out", type=Path, default=DATA)
+    ap.add_argument("--fight", nargs="*", help="only these fight IDs")
+    args = ap.parse_args(argv)
+    model = PositionModel.load(args.model) if args.model else None
+    labels = read_labels(args.labels)
+    (args.out / "windows").mkdir(parents=True, exist_ok=True)
+    stale, danger = [], []
+    for item in load_index(args.index):
+        fight = item["fight_id"]
+        if args.fight and fight not in args.fight:
+            continue
+        tracks = load_tracks(item, args.pose) if item.get("boxes") and item.get("live") else None
+        if tracks is None:
+            stale.append(fight)
+            continue
+        rows = fight_rows(item, tracks, [r for r in labels if r["fight"] == fight], model)
+        (args.out / "windows" / f"{fight}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+        danger += [
+            {k: r[k] for k in ("fight", "round", "clock", "position_probs", "control_probs")} | {"t": r["t1"]}
+            for r in rows
+            if "position_probs" in r and r["round"] is not None
+        ]
+        print(f"{fight}: {len(rows)} windows, {sum(r['has_data'] for r in rows)} with samples")
+    if model is not None:
+        (args.out / "danger").mkdir(exist_ok=True)
+        (args.out / "danger" / "windows.jsonl").write_text("".join(json.dumps(r) + "\n" for r in danger))
+        print(f"danger feed: {len(danger)} rows")
+    for fight in stale:
+        print(f"no current cache for {fight}: python -m scripts.ufc_fightvision cache {fight}")
+    return 1 if stale else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
