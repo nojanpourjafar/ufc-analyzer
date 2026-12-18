@@ -148,6 +148,7 @@ class PositionModel:
         blob = {
             "format": FORMAT,
             "config": {**config, "c": self.c, "seed": self.seed},
+            "features": sorted(_feature_names(config.get("features"))),
             "data_hash": data_hash,
             "threshold": self.threshold,
             "position": self.position.tolist(),
@@ -163,6 +164,9 @@ class PositionModel:
         blob = json.loads((Path(folder) / "model.json").read_text())
         if blob["format"] != FORMAT:
             raise ValueError("unknown model format")
+        unknown = set(blob.get("features") or ["<missing>"]) - _allowed_features()
+        if unknown:
+            raise ValueError(f"model uses features outside the allow-list: {sorted(unknown)}")
         model = cls(blob["config"]["c"], blob["config"]["seed"])
         model.threshold = blob["threshold"]
         model.position = np.array(blob["position"])
@@ -171,6 +175,16 @@ class PositionModel:
             if name in blob:
                 setattr(model, name, np.array(blob[name]))
         return model
+
+
+def _allowed_features():
+    from ufc_analyzer.vision import contact_features as cf
+
+    return {*cf.SHARED, *cf.FIGHTER}
+
+
+def _feature_names(groups):
+    return [name for group in (groups or [_allowed_features()]) for name in group]
 
 
 def _index():

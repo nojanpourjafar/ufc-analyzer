@@ -1,7 +1,6 @@
 """Code checks on synthetic windows. The fixtures test the code; they are never evidence about fights."""
 
 import json
-import pickle
 
 import numpy as np
 
@@ -128,28 +127,25 @@ def test_read_labels_applies_undo_and_drops_blind_repeats(tmp_path):
     assert read_labels(tmp_path / "none.jsonl") == []
 
 
-def run(tmp_path, labels, tracks, athletes):
-    (tmp_path / "t").mkdir(exist_ok=True)
-    for fid, seq in tracks.items():
-        (tmp_path / "t" / f"{fid}.pkl").write_bytes(pickle.dumps(seq))
+def run(monkeypatch, tmp_path, labels, tracks, athletes):
+    monkeypatch.setattr(train, "load_all", lambda index: tracks)
     (tmp_path / "labels.jsonl").write_text("\n".join(json.dumps(r) for r in labels))
     index = [{"fight_id": f, "athlete_ids": a} for f, a in athletes.items()]
     (tmp_path / "index.json").write_text(json.dumps(index))
     return train.main(
-        ["--labels", str(tmp_path / "labels.jsonl"), "--tracks", str(tmp_path / "t"),
-         "--videos", str(tmp_path / "index.json"), "--out", str(tmp_path / "out"), "--draws", "50"]
+        ["--labels", str(tmp_path / "labels.jsonl"), "--videos", str(tmp_path / "index.json"), "--out", str(tmp_path / "out"), "--draws", "50"]
     )  # fmt: skip
 
 
-def test_script_refuses_without_pilot_minimums(tmp_path, capsys):
+def test_script_refuses_without_pilot_minimums(monkeypatch, tmp_path, capsys):
     labels, tracks = fixture(fights=2, per_fight=10)
-    assert run(tmp_path, labels, tracks, {"f0": ["a", "b"], "f1": ["c", "d"]}) == 1
+    assert run(monkeypatch, tmp_path, labels, tracks, {"f0": ["a", "b"], "f1": ["c", "d"]}) == 1
     out = capsys.readouterr().out
     assert "Missing pilot minimums" in out and "audit contacts" in out
     assert not (tmp_path / "out").exists()
 
 
-def test_script_end_to_end(tmp_path):
+def test_script_end_to_end(monkeypatch, tmp_path):
     labels, tracks = fixture(fights=6, per_fight=150)
     athletes = {
         "f0": ["a", "b"],
@@ -159,7 +155,7 @@ def test_script_end_to_end(tmp_path):
         "f4": ["h", "i"],
         "f5": ["j", "k"],
     }
-    assert run(tmp_path, labels, tracks, athletes) == 0
+    assert run(monkeypatch, tmp_path, labels, tracks, athletes) == 0
     (folder,) = (tmp_path / "out").glob("lr-*")
     report = json.loads((folder / "report.json").read_text())
     assert set(report["protocols"]) == {"fight", "fighter"}
