@@ -15,6 +15,35 @@ A standalone model. Inputs are video, the round and clock, and fight history fro
 - The broadcast score-bug reader shows round, clock and matched names for display only. Its templates are local footage crops under ignored `data/models/`. Checked by eye on 40 sampled frames, 5 per fight: graphic present or absent correct 40 of 40; on the 30 frames showing it, round 30 of 30, clock within 1 s 30 of 30, names 27 of 30 (the misses all on one older graphic style, returned as not read). The templates come from the same eight broadcasts, so this shows it works on this footage, not on an unseen graphic design.
 - **Pretrained exception:** a generic person and pose detector (RTMO-s default, RTMO-m tested; Apache-2.0, see LICENSES.md) locates bodies and joints. It knows nothing about fighting. No ImageNet-pretrained features in any fighting model. Everything about fighting is trained here.
 
+## Pre-fight model changes (2026-12-19)
+
+The revised pre-fight model improved average predictions, but it still overstated confidence in the highest bin. **We chose these changes after examining this same history.** Freeze the settings and confirm the results on future cards before treating the gains as durable.
+
+The model now flags fighters with no earlier UFC fight. At each completed bout, it halves the weight of earlier stat totals for every 730 days since that fighter's previous bout. Career records and Elo retain their usual updates. Six rates include 15 minutes of prior exposure at fixed values of 4 significant strikes landed and 4 absorbed per minute, 1.5 takedowns, 0.3 knockdowns and 0.5 submission attempts per 15 minutes, and 20% control time.
+
+We ran `run_backtest` before and after on 7,620 decisive bouts at 658 events from 2010-01-02 through 2026-12-05. Each annual fit used earlier years only. All bouts on a date received features before any results or stats from that date entered history. Odds never entered the model. Both backtests used the K that minimized decisive-bout Elo log loss before 2010 (96). Live training now uses that same cutoff, replacing K=64 selected on all available history. The measured change therefore comes from the features.
+
+| Metric | Before | After | Paired change |
+|---|---:|---:|---:|
+| Log loss | 0.66019 [0.65422, 0.66635] | 0.65388 [0.64743, 0.66059] | −0.00631 [−0.00930, −0.00316] |
+| Brier score | 0.23368 [0.23096, 0.23649] | 0.23081 [0.22785, 0.23387] | −0.00288 [−0.00421, −0.00149] |
+| Accuracy (%) | 60.64 [59.50, 61.73] | 61.85 [60.71, 62.97] | +1.21 pp [+0.39, +2.02] |
+
+### Calibration at high probabilities
+
+Bins use fighter A's predicted win probability, including the lower endpoint. Membership changes with the model. Only 10 of the 15 fighters assigned at least 90% by the revised model won.
+
+| Model | Bin | Bouts | Mean forecast (%) | Win rate (%) |
+|---|---|---:|---:|---:|
+| Before | 70–80% | 418 | 73.8 [73.6, 74.1] | 72.5 [68.2, 76.6] |
+| After | 70–80% | 548 | 74.2 [73.9, 74.4] | 71.9 [67.9, 75.7] |
+| Before | 80–90% | 100 | 83.4 [82.9, 83.9] | 82.0 [74.3, 89.0] |
+| After | 80–90% | 126 | 83.6 [83.1, 84.1] | 81.0 [74.4, 87.2] |
+| Before | 90–100% | 14 | 93.0 [91.9, 94.2] | 64.3 [37.5, 88.9] |
+| After | 90–100% | 15 | 92.4 [91.3, 93.8] | 66.7 [41.2, 90.0] |
+
+Brackets show 95% percentile intervals from 5,000 paired event bootstraps (NumPy `default_rng(42)`). Each draw sampled 658 events with replacement in first-appearance order, kept their bouts together and recomputed bout averages from the original walk-forward predictions. These intervals omit feature selection uncertainty and dependence across events involving the same fighter. Historical snapshots of profile availability were unavailable.
+
 ## Parts
 
 | Part | State |
