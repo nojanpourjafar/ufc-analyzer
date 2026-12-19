@@ -300,7 +300,7 @@ def record_page(log: pd.DataFrame, bt: Backtest) -> str:
         pick = r.fighter_1 if fav else r.fighter_2
         flip = (lambda v: v) if fav else (lambda v: 1 - v)
         mark = {"won": '<span class="ok">✓</span>', "lost": '<span class="miss">✗</span>'}.get(
-            r.status, escape(r.status)
+            r.status, f'<span class="note">{escape(r.status.replace("_", " "))}</span>'
         )
         return (
             f"<tr><td>{r.start.tz_convert(ET):%b %d}</td><td>{escape(r.fighter_1)} vs {escape(r.fighter_2)}</td>"
@@ -311,7 +311,7 @@ def record_page(log: pd.DataFrame, bt: Backtest) -> str:
     shown = log[log["status"] != "pending"].sort_values("start", ascending=False)
     table = (
         '<div class="scroll"><table><tr><th>Date</th><th>Fight</th><th>Pick</th><th class=num>Model</th>'
-        "<th class=num>Elo</th><th class=num>Market</th><th></th></tr>"
+        "<th class=num>Elo</th><th class=num>Market</th><th>Result</th></tr>"
         + "".join(row(r) for r in shown.itertuples())
         + "</table></div>"
         if len(shown)
