@@ -48,11 +48,6 @@ def test_clock_counts_only_live_time():
     assert at(100) == (1, 10.0)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=IndexError,
-    reason="scripts/ufc_windows.py:40 item.get default indexes live[0] eagerly",
-)
 def test_load_tracks_returns_none_without_a_cache():
     assert uw.load_tracks({"live": [], "sha256": "x", "boxes": []}) is None
 

@@ -37,7 +37,7 @@ def load_tracks(item, pose=DEFAULT_MODEL):
             None,
             item["boxes"],
             live=live,
-            boxes_at=item.get("boxes_at", live[0][0] + 3),
+            boxes_at=item["boxes_at"] if "boxes_at" in item else live[0][0] + 3 if live else 0,
         )
     except (ValueError, KeyError, FileNotFoundError):
         return None
