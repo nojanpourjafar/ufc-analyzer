@@ -11,6 +11,7 @@ from urllib.error import HTTPError
 from .inplay import ROOT
 from .inplay_data import SERIES, collect, db, depth_history, match, stamp, timeline
 from .inplay_replay import DELAYS, run, summary
+from .inplay_training import save
 from .market import name_key
 
 FIELDS = [
@@ -106,7 +107,8 @@ def winners():
             continue
         approved[key].extend(rows)
     count = 0
-    with (ROOT / "winners.csv").open("w", newline="") as file:
+    tmp = ROOT / "winners.tmp"
+    with tmp.open("w", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=FIELDS + ["espn_id"])
         writer.writeheader()
         for rows in approved.values():
@@ -116,7 +118,8 @@ def winners():
                 continue
             writer.writerows(rows)
             count += 1
-    (ROOT / "exclusions.json").write_text(json.dumps(excluded, indent=2))
+    tmp.replace(ROOT / "winners.csv")
+    save(ROOT / "exclusions.json", excluded)
     print(count, "mapped fights of", len(forecasts), "forecast fights")
 
 
@@ -329,11 +332,11 @@ def replay(download=False, prints=False, order=0, strict=False, depth=False):
                 audit[-1]["predictions"] += 1
     suffix = ("_depth" if depth else "") + ("_strict" if strict else "")
     coverage = ROOT / f"coverage{suffix}.json"
-    coverage.write_text(json.dumps(audit, indent=2))
+    save(coverage, audit)
     output = ROOT / f"scenarios{suffix}.json"
     if not groups or not any(books.values()):
         reason = f"missing signals or quote data, inspect {coverage}"
-        output.write_text(json.dumps({"warning": reason, "no_trade": summary([])}, indent=2))
+        save(output, {"warning": reason, "no_trade": summary([])})
         raise ValueError(reason)
     result = {
         "warning": (
@@ -348,5 +351,5 @@ def replay(download=False, prints=False, order=0, strict=False, depth=False):
         result[group] = {
             d: run(signals, books, d, order=min(order, d), ttl=5 if depth else 59) for d in DELAYS
         }
-    output.write_text(json.dumps(result, allow_nan=False, indent=2))
+    save(output, result)
     return result
