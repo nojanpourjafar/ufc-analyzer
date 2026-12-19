@@ -20,9 +20,9 @@ def test_fee_matches_replay_fee_and_rounds_total_up():
 
 def test_buy_sell_pnl_and_reload(tmp_path):
     led = paper.Ledger(tmp_path, "s1")
-    led.trade("buy", "a", 10, 0.40, R, "R1 4:00", 1.0)
+    led.trade("buy", "a", 10, 0.40, R, "R1 4:00", 1.0, ticker="A")
     assert led.summary({"a": 0.45})["open"] == pytest.approx(0.5)
-    led.trade("sell", "a", 4, 0.50, R, "R1 3:00", 2.0)
+    led.trade("sell", "a", 4, 0.50, R, "R1 3:00", 2.0, ticker="A")
     s = paper.Ledger(tmp_path, "s1").summary({"a": 0.45})  # fresh object reads the file
     assert s["positions"][0]["qty"] == 6 and s["positions"][0]["avg"] == pytest.approx(0.40)
     assert s["realized"] == pytest.approx(0.4)
@@ -36,8 +36,8 @@ def test_rejects_bad_trades_and_survives_torn_line(tmp_path):
     led = paper.Ledger(tmp_path, "s2")
     for args in [("sell", "a", 1, 0.5), ("buy", "c", 1, 0.5), ("buy", "a", 0, 0.5), ("buy", "a", 1, 1.0)]:
         with pytest.raises(ValueError):
-            led.trade(*args, R, "c", 0.0)
-    led.trade("buy", "b", 1, 0.3, R, "c", 0.0)
+            led.trade(*args, R, "c", 0.0, ticker="A")
+    led.trade("buy", "b", 1, 0.3, R, "c", 0.0, ticker="B")
     led.path.write_text(led.path.read_text() + '{"ts": 1, "cl')
     assert len(paper.Ledger(tmp_path, "s2").trades) == 1
 
@@ -60,23 +60,23 @@ def test_no_real_order_path():
 
 def test_settle_pays_100_or_0_and_is_final(tmp_path):
     led = paper.Ledger(tmp_path, "s3")
-    led.trade("buy", "a", 10, 0.40, R, "R1 4:00", 1.0)
-    led.trade("buy", "b", 5, 0.30, R, "R1 3:00", 2.0)
-    rows = led.settle("a", "R2 0:10", 9.0, "Official result: A won")
+    led.trade("buy", "a", 10, 0.40, R, "R1 4:00", 1.0, ticker="A")
+    led.trade("buy", "b", 5, 0.30, R, "R1 3:00", 2.0, ticker="B")
+    rows = led.settle("R2 0:10", 9.0, payouts={"A": 1.0, "B": 0.0})
     assert [(r["side"], r["price"], r["fee"]) for r in rows] == [("a", 1.0, 0.0), ("b", 0.0, 0.0)]
     s = paper.Ledger(tmp_path, "s3").summary({})  # reload from disk
     assert s["settled"] and not s["positions"] and s["trades"][0]["reason"]["text"].startswith("Official")
     fees = round(paper.fee(10, 0.40) + paper.fee(5, 0.30), 2)
     assert s["pnl"] == pytest.approx(10 * 0.60 - 5 * 0.30 - fees, abs=1e-3)
-    assert led.settle("a", "c", 10.0, "again") == []  # nothing open, nothing recorded twice
+    assert led.settle("c", 10.0, payouts={"A": 1.0, "B": 0.0}) == []  # nothing open, nothing recorded twice
 
 
 def test_fork_keeps_previous_session_on_disk(tmp_path):
     led = paper.Ledger(tmp_path, "s4")
-    led.trade("buy", "a", 1, 0.5, R, "c", 5.0)
+    led.trade("buy", "a", 1, 0.5, R, "c", 5.0, ticker="A")
     new = led.fork()
     assert new.session == "s4-r2" and not new.trades
-    new.trade("buy", "b", 1, 0.5, R, "c", 1.0)
+    new.trade("buy", "b", 1, 0.5, R, "c", 1.0, ticker="B")
     assert new.fork().session == "s4-r3"
     assert len(paper.Ledger(tmp_path, "s4").trades) == 1
 
@@ -98,45 +98,83 @@ def test_move_delay_uses_only_quotes_seen_so_far():
 
 def test_torn_line_does_not_swallow_the_next_trade_and_a_draw_pays_fifty_cents(tmp_path):
     led = paper.Ledger(tmp_path, "s4")
-    led.trade("buy", "a", 10, 0.40, R, "c", 1.0)
+    led.trade("buy", "a", 10, 0.40, R, "c", 1.0, ticker="A")
     led.path.write_text(led.path.read_text() + '{"ts": 1, "cl')
     led = paper.Ledger(tmp_path, "s4")
-    led.trade("buy", "b", 5, 0.30, R, "c", 2.0)
+    led.trade("buy", "b", 5, 0.30, R, "c", 2.0, ticker="B")
     assert [t["side"] for t in paper.Ledger(tmp_path, "s4").trades] == ["a", "b"]
-    rows = led.settle(None, "c", 3.0, "No contest")
+    rows = led.settle("c", 3.0, payouts={"A": 0.5, "B": 0.5})
     assert [(r["side"], r["price"]) for r in rows] == [("a", 0.5), ("b", 0.5)]
 
 
 def test_tie_settles_at_fifty_cents_both_sides(tmp_path):
     led = paper.Ledger(tmp_path, "tie")
-    led.trade("buy", "a", 10, 0.40, R, "R1", 1.0)
-    led.settle(None, "R3", 2.0, "draw")
+    led.trade("buy", "a", 10, 0.40, R, "R1", 1.0, ticker="A")
+    led.settle("R3", 2.0, payouts={"A": 0.5})
     s = led.summary({})
     assert s["pnl"] == pytest.approx(10 * (0.50 - 0.40) - paper.fee(10, 0.40))
 
 
 def test_cancelled_fight_settles_at_the_price_kalshi_paid(tmp_path):
     led = paper.Ledger(tmp_path, "fair")
-    led.trade("buy", "a", 10, 0.40, R, "R1", 1.0)
-    led.settle(None, "R1", 2.0, "cancelled", payouts={"a": 0.47, "b": 0.53})
+    led.trade("buy", "a", 10, 0.40, R, "R1", 1.0, ticker="A")
+    led.settle("R1", 2.0, payouts={"A": 0.47, "B": 0.53})
     s = led.summary({})
     assert s["pnl"] == pytest.approx(10 * (0.47 - 0.40) - paper.fee(10, 0.40))
 
 
 def test_no_buys_after_settle(tmp_path):
     led = paper.Ledger(tmp_path, "done")
-    led.trade("buy", "a", 1, 0.40, R, "R1", 1.0)
-    led.settle("a", "R3", 2.0, "win")
+    led.trade("buy", "a", 1, 0.40, R, "R1", 1.0, ticker="A")
+    led.settle("R3", 2.0, payouts={"A": 1.0})
     with pytest.raises(ValueError):
-        led.trade("buy", "a", 1, 0.40, R, "R3", 3.0)
+        led.trade("buy", "a", 1, 0.40, R, "R3", 3.0, ticker="A")
     assert led.positions() == {}
 
 
 def test_load_skips_torn_and_malformed_rows(tmp_path):
     good = paper.Ledger(tmp_path, "bad")
-    good.trade("buy", "a", 2, 0.40, R, "R1", 1.0)
+    good.trade("buy", "a", 2, 0.40, R, "R1", 1.0, ticker="A")
     with good.path.open("a") as f:
         f.write('{"ts": 1}\n[1]\n{"ts": 1, "action": "buy", "side": "a", "qty": 1, "pri\n')
     led = paper.Ledger(tmp_path, "bad")
     assert len(led.trades) == 1
     assert led.summary({"a": 0.4})["positions"][0]["qty"] == 2
+
+
+def test_contract_identity_controls_settlement(tmp_path):
+    led = paper.Ledger(tmp_path, "market")
+    row = led.trade("buy", "a", 2, 0.4, R, "R1", 1, ticker="ELLIOTT")
+    assert row["ticker"] == "ELLIOTT"
+    led = paper.Ledger(tmp_path, "market")
+    assert led.settle("R3", 2, payouts={"CHAIREZ": 0.0}) == []
+    (paid,) = led.settle("R3", 3, payouts={"ELLIOTT": 1.0, "CHAIREZ": 0.0})
+    assert (paid["ticker"], paid["price"]) == ("ELLIOTT", 1.0)
+
+
+def test_rejects_session_with_reversed_fighter_order(tmp_path):
+    live = paper.Ledger(tmp_path, "shared", matchup=["fight", "Tim Elliott", "Édgar Cháirez"])
+    live.trade("buy", "a", 1, 0.4, R, "R1", 1, ticker="ELLIOTT")
+    with pytest.raises(ValueError, match="mapping"):
+        paper.Ledger(tmp_path, "shared", matchup=["fight", "Edgar Chairez", "Tim Elliott"])
+
+
+def test_stale_instances_cannot_double_settle_or_oversell(tmp_path):
+    led = paper.Ledger(tmp_path, "shared")
+    led.trade("buy", "a", 2, 0.4, R, "R1", 1, ticker="A")
+    stale = paper.Ledger(tmp_path, "shared")
+    led.trade("sell", "a", 1, 0.4, R, "R1", 2, ticker="A")
+    with pytest.raises(ValueError, match="Not enough"):
+        stale.trade("sell", "a", 2, 0.4, R, "R1", 3, ticker="A")
+    assert len(led.settle("R3", 4, payouts={"A": 1.0})) == 1
+    assert stale.settle("R3", 5, payouts={"A": 1.0}) == []
+    assert paper.Ledger(tmp_path, "shared").positions() == {}
+
+
+def test_legacy_rows_load_and_duplicate_close_is_ignored(tmp_path):
+    buy = '{"action":"buy","side":"a","qty":1,"price":0.4,"fee":0.02,"ts":1}'
+    close = '{"action":"settle","side":"a","qty":1,"price":1,"fee":0,"ts":2}'
+    (tmp_path / "damaged.jsonl").write_text(f"{buy}\n{close}\n{close}\n")
+    led = paper.Ledger(tmp_path, "damaged")
+    assert led.positions() == {}
+    assert led.summary({})["pnl"] == 0.58

@@ -4,9 +4,10 @@ import json
 import math
 import os
 import re
+from contextlib import contextmanager
 from decimal import ROUND_CEILING, Decimal
+from fcntl import LOCK_EX, LOCK_SH, flock
 from pathlib import Path
-from threading import Lock
 
 SIDES = ("a", "b")
 
@@ -54,40 +55,81 @@ def _valid(r):
         and r.get("side") in SIDES
         and type(r.get("qty")) is int
         and r["qty"] > 0
+        and ("ticker" not in r or isinstance(r["ticker"], str) and bool(r["ticker"]))
         and all(isinstance(r.get(k), num) and math.isfinite(r[k]) for k in ("price", "fee", "ts"))
     )
 
 
 class Ledger:
-    def __init__(self, root, session):
+    def __init__(self, root, session, *, matchup=None):
         self.path = Path(root) / (re.sub(r"[^A-Za-z0-9_.-]", "_", session) + ".jsonl")
         self.session = session
-        self.lock = Lock()
+        self.matchup = list(matchup) if matchup is not None else None
         self.trades = []
-        if self.path.exists():
-            for line in self.path.read_text().splitlines():
-                try:
-                    row = json.loads(line)
-                except ValueError:
-                    continue  # shortcut: a line torn by a crash is skipped, not repaired
-                if _valid(row):
-                    self.trades.append(row)
+        try:
+            stream = self.path.open("rb")
+        except FileNotFoundError:
+            return
+        with stream:
+            flock(stream, LOCK_SH)
+            self._reload(stream)
+
+    def _reload(self, stream):
+        stream.seek(0)
+        rows, quantities = [], {}
+        for line in stream:
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue  # shortcut: a line torn by a crash is skipped, not repaired
+            if not _valid(row):
+                continue
+            key = row["side"], row.get("ticker")
+            qty = quantities.get(key, 0)
+            if row["action"] == "buy":
+                quantities[key] = qty + row["qty"]
+            elif row["qty"] <= qty:
+                quantities[key] = qty - row["qty"]
+            else:
+                continue
+            rows.append(row)
+        if self.matchup is not None and any(r.get("matchup") != self.matchup for r in rows if "matchup" in r):
+            raise ValueError("Session has a different fight or side mapping")
+        self.trades = rows
+
+    @contextmanager
+    def _mutation(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.path.open("a+b") as stream:
+            flock(stream, LOCK_EX)
+            self._reload(stream)
+            yield
 
     def fork(self):
-        """A fresh ledger beside this one for a rewound timeline. This file is left as it is."""
+        """Reserve a fresh ledger beside this one for a rewound timeline."""
         base = re.sub(r"-r\d+$", "", self.session)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
         n = 2
-        while Ledger(self.path.parent, f"{base}-r{n}").path.exists():
-            n += 1
-        return Ledger(self.path.parent, f"{base}-r{n}")
+        while True:
+            ledger = Ledger(self.path.parent, f"{base}-r{n}")
+            try:
+                ledger.path.touch(exist_ok=False)
+            except FileExistsError:
+                n += 1
+            else:
+                ledger.matchup = self.matchup
+                return ledger
 
-    def settle(self, winner, clock, now, reason, payouts=None):
-        """Close every open position at 100c (the winning side) or 0c. With no winner, pay each side the
-        dollars Kalshi settled at (payouts, e.g. 0.50 for a tie), defaulting to 50c. No fee."""
+    def settle(self, clock, now, *, payouts):
+        """Close positions with a known payout for the contract bought."""
         rows = []
-        with self.lock:
-            for side, h in self.positions().items():
-                price = (payouts or {}).get(side, 0.5) if winner is None else 1.0 if side == winner else 0.0
+        with self._mutation():
+            held, _ = self._holdings()
+            for (side, ticker), (qty, _) in held.items():
+                price = payouts.get(ticker)
+                if not qty or ticker is None or price is None or not 0 <= price <= 1:
+                    continue
+                why = f"Official result: Kalshi paid {round(price * 100)}¢ for {ticker}"
                 rows.append(
                     self._append(
                         {
@@ -95,17 +137,19 @@ class Ledger:
                             "clock": clock,
                             "action": "settle",
                             "side": side,
-                            "qty": h["qty"],
+                            "ticker": ticker,
+                            "qty": qty,
                             "price": price,
                             "fee": 0.0,
-                            "reason": {"list": None, "price": price, "text": reason},
+                            "reason": {"list": None, "price": price, "text": why},
                         }
                     )
                 )
         return rows
 
     def _append(self, row):
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        if self.matchup is not None:
+            row["matchup"] = self.matchup
         with self.path.open("a+b") as f:
             if f.seek(0, os.SEEK_END) and (f.seek(-1, os.SEEK_END), f.read(1))[1] != b"\n":
                 f.write(b"\n")  # a torn last line must not swallow this row
@@ -116,35 +160,40 @@ class Ledger:
         return row
 
     def positions(self):
-        held = {}
-        for t in self.trades:
-            h = held.setdefault(t["side"], {"qty": 0, "cost": 0.0})
-            if t["action"] == "buy":
-                h["qty"] += t["qty"]
-                h["cost"] += t["qty"] * t["price"]
-            else:
-                h["cost"] -= h["cost"] / h["qty"] * t["qty"]
-                h["qty"] -= t["qty"]
-        return {s: {"qty": h["qty"], "avg": h["cost"] / h["qty"]} for s, h in held.items() if h["qty"] > 0}
+        held, _ = self._holdings()
+        sides = {}
+        for (side, _), (qty, cost) in held.items():
+            if qty:
+                h = sides.setdefault(side, {"qty": 0, "cost": 0.0})
+                h["qty"] += qty
+                h["cost"] += cost
+        return {side: {"qty": h["qty"], "avg": h["cost"] / h["qty"]} for side, h in sides.items()}
 
-    def trade(self, action, side, qty, price, reason, clock, now):
+    def trade(self, action, side, qty, price, reason, clock, now, *, ticker):
+        if not isinstance(ticker, str) or not ticker.strip():
+            raise ValueError("No contract ticker")
         if action not in ("buy", "sell") or side not in SIDES:
             raise ValueError("Unknown trade")
         if type(qty) is not int or not 0 < qty <= 1000:
             raise ValueError("Quantity must be 1 to 1000")
         if not isinstance(price, float) or not math.isfinite(price) or not 0 < price < 1:
             raise ValueError("No usable price")
-        with self.lock:
+        with self._mutation():
+            if self.matchup is not None and any("matchup" not in t for t in self.trades):
+                raise ValueError("Legacy session has no verified side mapping")
             if any(t["action"] == "settle" for t in self.trades):
                 raise ValueError("Session is settled")
-            if action == "sell" and qty > self.positions().get(side, {"qty": 0})["qty"]:
-                raise ValueError("Not enough contracts to sell")
+            if action == "sell":
+                held, _ = self._holdings()
+                if qty > held.get((side, ticker), (0, 0.0))[0]:
+                    raise ValueError("Not enough contracts to sell")
             return self._append(
                 {
                     "ts": now,
                     "clock": clock,
                     "action": action,
                     "side": side,
+                    "ticker": ticker,
                     "qty": qty,
                     "price": price,
                     "fee": fee(qty, price),
@@ -152,12 +201,10 @@ class Ledger:
                 }
             )
 
-    def summary(self, bids):
-        """Positions marked at the bid. P&L = closed trades + open mark - every fee paid."""
-        held, realized, fees, rows = {}, 0.0, 0.0, []
+    def _holdings(self):
+        held, realized = {}, 0.0
         for t in self.trades:
-            fees += t["fee"]
-            h = held.setdefault(t["side"], [0, 0.0])
+            h = held.setdefault((t["side"], t.get("ticker")), [0, 0.0])
             if t["action"] == "buy":
                 h[0] += t["qty"]
                 h[1] += t["qty"] * t["price"]
@@ -166,9 +213,16 @@ class Ledger:
                 realized += t["qty"] * t["price"] - basis
                 h[0] -= t["qty"]
                 h[1] -= basis
-        for side, (qty, cost) in held.items():
+        return held, realized
+
+    def summary(self, bids, *, tickers=None):
+        """Positions marked at the bid. P&L = closed trades + open mark - every fee paid."""
+        held, realized = self._holdings()
+        fees = sum(t["fee"] for t in self.trades)
+        rows = []
+        for (side, ticker), (qty, cost) in held.items():
             if qty:
-                bid = bids.get(side)
+                bid = bids.get(side) if tickers is None or ticker == tickers.get(side) else None
                 rows.append(
                     {
                         "side": side,
@@ -186,6 +240,6 @@ class Ledger:
             "realized": round(realized, 4),
             "open": round(unrealized, 4),
             "pnl": round(realized + unrealized - fees, 4),
-            "settled": any(t["action"] == "settle" for t in self.trades),
+            "settled": not rows and any(t["action"] == "settle" for t in self.trades),
             "trades": self.trades[::-1][:50],
         }
