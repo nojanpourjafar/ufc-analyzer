@@ -243,8 +243,10 @@ def fetch_all(data_dir: str = "data") -> dict:
         for t in temps.values():
             t.unlink(missing_ok=True)
         raise
-    for name, t in temps.items():
-        os.replace(t, out / name)
+    for name in sorted(
+        temps, key=lambda n: n == "fights.csv"
+    ):  # fights last: a crash never leaves it ahead of its stats
+        os.replace(temps[name], out / name)
     return {
         "tables": tables,
         "no_contests": int((results["OUTCOME"].str.strip() == NO_CONTEST).sum()),

@@ -158,6 +158,6 @@ class StateModel:
             self.history.append((active, win0))
             while len(self.history) > 1 and self.history[1][0] <= active - 60:
                 self.history.popleft()
-            if self.history[0][0] <= active - 60:
+            if active - 75 <= self.history[0][0] <= active - 60:  # a sparser anchor is not a 60 s change
                 momentum = win0 - self.history[0][1]
         return FightState(frame.t, (win0, 1 - win0), momentum, complete, tuple(reasons))

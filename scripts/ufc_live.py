@@ -18,11 +18,11 @@ from ufc_analyzer import site
 from ufc_analyzer.backtest import run_backtest
 from ufc_analyzer.data import fetch_all, load_tables
 from ufc_analyzer.espn import fetch_card
-from ufc_analyzer.live import LOG_COLUMNS, append_picks, grade, make_picks, train_live
+from ufc_analyzer.live import LOG_COLUMNS, append_picks, bout_day, grade, make_picks, train_live
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--data-dir", default="data")
     ap.add_argument("--log", default="predictions/picks.csv")
     ap.add_argument("--site", default="docs")
@@ -43,7 +43,16 @@ def main() -> None:
     except (OSError, ValueError) as e:
         print(f"Could not read the next card from ESPN ({e}); grading and rebuilding only.")
         card = None
-    picks = make_picks(card, lm, now) if card is not None else pd.DataFrame(columns=LOG_COLUMNS)
+    picks = pd.DataFrame(columns=LOG_COLUMNS)
+    if card is not None and len(card):
+        too_old = card["start"].map(bout_day) <= lm.trained_through.normalize()
+        upcoming = card["state"].eq("pre") & (card["start"] > now + pd.Timedelta(minutes=5))
+        for bout in card.loc[too_old & upcoming].itertuples():
+            print(
+                f"Skipping {bout.fighter_1} vs. {bout.fighter_2}: "
+                "bout date is on or before the training cutoff."
+            )
+        picks = make_picks(card.loc[~too_old], lm, now)
     log, added = append_picks(Path(args.log), picks)
     graded = grade(log, tables["fights"], now)
 

@@ -42,7 +42,7 @@ The first live command requires a unique active 2026 ESPN bout. The second demon
 
 Choose an authorized local file or camera in Ringside. For an older fight use `.venv/bin/python scripts/ufc_ringside.py --review 600055376/401806336 --open`. Camera mode does not record. Keep an independently authorized, synchronized copy with the displayed filename if reusing those marks. Loopback frame and label requests stay on this Mac. Public data calls are GET only.
 
-Press **P** at the onset of a possible submission. Mark an actual attempt separately with **1** rear naked choke, **2** guillotine, **3** armbar, **4** triangle or **5** other. **A/B** assigns the last mark, **F** rejects a false alarm for both labels, **U** removes the last mark. **S/C/W** mark striking, control and leader, followed by side. **G/M/H/D/K/E** label guard, mount, half guard, side control, back control or standing. Marks include fight ID, video basename, media seconds and receipt time in `data/feedback.json`. Next review seeks to a queued moment for this file.
+Press **P** at the onset of a possible submission. Mark an actual attempt separately with **1** rear naked choke, **2** guillotine, **3** armbar, **4** triangle or **5** other. **A/B** assigns the fighter on this tab's newest saved mark (after a page reload, mark a moment first), **F** rejects a false alarm for both labels, **U** removes the mark it saved, by id, so two open tabs never undo each other. Saves and undos run in the order pressed. **S/C/W** mark striking, control and leader, followed by side. **G/M/H/D/K/E** label guard, mount, half guard, side control, back control or standing. Marks include fight ID, video basename, media seconds and receipt time in `data/feedback.json`. Next review seeks to a queued moment for this file.
 
 Supply at least **eight distinct, complete, authorized fights** for a pilot. Use four through 2025 for training and four fully reviewed 2026 fights for testing. In each group include two with threats and attempts and two without, spanning both fighter sides, stand-up and ground exchanges. Mark every onset once, include explicit false alarms, and label both sides and multiple positions for those optional classifiers. Eight is a workflow pilot, insufficient for reliable performance claims.
 
@@ -229,11 +229,15 @@ The Node harness checks UI state and simulated inputs. It does not validate brow
 
 Video reading is experimental and untrained. Nothing here passes a gate yet; see `docs/MODEL_CARD.md`.
 
+The README fight-vision GIF is made with `python -m scripts.ufc_clip_demo 401867610 1208 1216` (needs the registered footage). Replay links accept a moment, such as `ringside#t=R1-2:30` or `#t=150`; a moment past the end of the fight is ignored.
+
 **Label.** Footage stays under `data/videos/` and never leaves this Mac. Start the 3-second window labeler:
 
 ```sh
 .venv/bin/python -m scripts.ufc_ringside --contact --open
 ```
+
+Saves go to `data/labels/contact.jsonl`, the real label file. To try the labeler (a demo, say) without touching it, point it at a scratch file: `UFC_CONTACT_LABELS=/tmp/demo-contact.jsonl .venv/bin/python -m scripts.ufc_ringside --contact --open`.
 
 Keys: position **A** apart, **C** clinch, **G** ground, **B** back, **S** scramble. Control **1** fighter A, **2** fighter B, **3** none, **4** unclear. A and B are the fighters as first seen, left and right. **X** marks a submission as possible, **F** a false alarm; after X, **Q**/**W** pick the attacker and **5** choke, **6** arm lock, **7** leg lock, **8** other. **Enter** saves, **Space** plays, **R** replays, **U** undoes the last save. Labels go to `data/labels/contact.jsonl`.
 
@@ -256,10 +260,10 @@ done
 .venv/bin/python -m scripts.ufc_windows                      # 3-second windows with round, clock and labels
 .venv/bin/python -m scripts.ufc_train_position               # position and control model + G1/G2 report
 .venv/bin/python -m scripts.ufc_windows --model data/models/position/<version>
-.venv/bin/python -m scripts.ufc_danger                       # submission danger + G3 report
+.venv/bin/python -m scripts.ufc_danger                       # submission danger + G3 report (G3 has no result yet)
 .venv/bin/python -m scripts.ufc_fight_state                  # win chances + G4 report
 .venv/bin/python -m scripts.ufc_reproduce --ran-by "Your Name" # G5: rerun every configured report
-.venv/bin/python -m scripts.ufc_proof                        # local accuracy page from the saved reports
+.venv/bin/python -m scripts.ufc_proof                        # local accuracy page from the saved reports (serves on port 8770)
 ```
 
 Gate verdicts require the pilot minimums and complete held-out scoring: a verdict is withheld if any held-out window is unscored, audit labels never train, scores are out-of-fold only, and windows with unreadable or non-finite features abstain. G5 requires a named runner other than the commit author. Add `UFC_FULL=1` to the test command to make a missing video decoder a failure.

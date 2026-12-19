@@ -131,13 +131,9 @@ def test_features_only_use_earlier_fights():
     changed.loc[late, "result"] = 1 - changed.loc[late, "result"]
     X2, _ = build_features(changed, stats, profiles, k=32)
     pd.testing.assert_frame_equal(X[~late], X2[~late])
-    # a debut has no history: no record-based or per-minute features
+    # Both debutants have the same rate prior and neither has recent form.
     first = X.iloc[0]
-    assert (
-        first["elo_logit"] == 0
-        and np.isnan(first["sig_landed_pm_diff"])
-        and np.isnan(first["form_last3_diff"])
-    )
+    assert first["elo_logit"] == 0 and first["sig_landed_pm_diff"] == 0 and np.isnan(first["form_last3_diff"])
 
 
 def test_model_is_symmetric_and_beats_coin_flip_walk_forward():

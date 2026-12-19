@@ -7,13 +7,17 @@ import argparse
 import sys
 from pathlib import Path
 
-import matplotlib
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from PIL import Image
+
+try:  # --help must work without the optional charts extra; only drawing needs it
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from PIL import Image
+except ImportError:
+    plt = None
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -333,6 +337,8 @@ def main() -> None:
     ap.add_argument("--out-dir", default="docs/figures")
     ap.add_argument("--min-edge", type=float, default=0.05)
     args = ap.parse_args()
+    if plt is None:
+        sys.exit('matplotlib is not installed: pip install -e ".[charts]"')
 
     try:
         tables = load_tables(args.data_dir)

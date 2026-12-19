@@ -10,6 +10,7 @@ Everything except the founder's marks is on the active-seconds axis (rounds comp
 
 import json
 import math
+import os
 from pathlib import Path
 
 import numpy as np
@@ -26,6 +27,14 @@ MIN_POSITIVES = 5  # a head with fewer positives stays untrained and answers Non
 FEATURES = (*(f"p_{p}" for p in POSITIONS), "control_mass", "control_gap", "log_dwell", "clock", "round")
 STEP_GAP = 10.0  # rows further apart than this (or in another round) end an alert run
 SOURCES = ("person", "result", "pbp")
+
+
+def write_atomic(path, text):
+    """Write beside the target then replace, so a crash never leaves a truncated file."""
+    path = Path(path)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text)
+    os.replace(tmp, path)
 
 
 def active(round_number, clock, length=ROUND_SECONDS):
@@ -114,11 +123,15 @@ def pbp_events(fight, plays):
     return out, length
 
 
-def result_event(fight, round_number, minutes):
+def result_event(fight, round_number, minutes, length=ROUND_SECONDS):
+    """minutes is the results file's cumulative time (5-minute rounds); re-expressed on this fight's own round length."""
+    clock = minutes * 60.0 - (round_number - 1) * ROUND_SECONDS
+    if round_number < 1 or not 0.0 <= clock <= length:
+        raise ValueError(f"fight {fight}: finish at {minutes} min is outside round {round_number}")
     return {
         "fight": fight,
         "kind": "finish",
-        "t": minutes * 60.0,
+        "t": active(round_number, clock, length),
         "attacker": None,
         "source": "result",
         "axis": "active",
@@ -163,6 +176,8 @@ class Logit:
 
     def fit(self, x, y):
         x, y = np.asarray(x, float), np.asarray(y, float)
+        if not (np.isfinite(x).all() and np.isfinite(y).all()):
+            raise ValueError("non-finite training row")
         self.mean, self.std = x.mean(0), x.std(0) + 1e-6
         z = (x - self.mean) / self.std
         n, d = z.shape
@@ -214,7 +229,7 @@ class DangerStage:
 
     def __init__(self, heads=None, clock_of=None, horizon=HORIZON):
         self.heads = heads or {"attempt": None, "possible": None, "finish": None}
-        self.clock_of, self.horizon, self.dwell = clock_of, horizon, Dwell()
+        self.clock_of, self.horizon, self.dwell, self.round = clock_of, horizon, Dwell(), None
 
     @property
     def trained(self):
@@ -226,7 +241,11 @@ class DangerStage:
         rc = self.clock_of(perception.t) if self.clock_of else None
         if not self.trained or probs is None or ctrl is None or rc is None:
             return none
-        x = features(probs, ctrl, self.dwell.update(perception.t, probs), *rc)
+        if rc[0] != self.round:  # training resets Dwell per round on active seconds
+            self.dwell, self.round = Dwell(), rc[0]
+        x = features(probs, ctrl, self.dwell.update(active(*rc), probs), *rc)
+        if not np.isfinite(x).all():
+            return none
         out = {
             k: None if h is None else split_by_control(float(h.predict(x)[0]), ctrl)
             for k, h in self.heads.items()
@@ -240,7 +259,7 @@ class DangerStage:
             "features": FEATURES,
             "heads": {k: h and h.dump() for k, h in self.heads.items()},
         }
-        (Path(folder) / "danger.json").write_text(json.dumps(blob))
+        write_atomic(Path(folder) / "danger.json", json.dumps(blob, allow_nan=False))
 
     @classmethod
     def load(cls, folder, clock_of=None):
@@ -279,12 +298,21 @@ def tune_tau(scores, y):
     return tau
 
 
-def alert_starts(rows, scores, tau):
-    """Start (active seconds) of every run of consecutive rows scoring >= tau. rows sorted by time."""
+def alert_starts(rows, scores, tau, horizon=HORIZON):
+    """Start (active seconds) of every run of consecutive rows scoring >= tau. rows sorted by time.
+
+    A run re-arms after `horizon` s so a scorer that always alerts (the constant baseline) pays one alert per
+    horizon, not one per round; every scorer gets the same rule.
+    """
     starts, prev = [], None
     for r, s in zip(rows, scores):
         if s >= tau:
-            if prev is None or prev["round"] != r["round"] or r["active"] - prev["active"] > STEP_GAP:
+            if (
+                prev is None
+                or prev["round"] != r["round"]
+                or r["active"] - prev["active"] > STEP_GAP
+                or r["active"] - starts[-1] >= horizon
+            ):
                 starts.append(r["active"])
             prev = r
         else:
@@ -293,7 +321,7 @@ def alert_starts(rows, scores, tau):
 
 
 def score_fight(rows, scores, tau, times, horizon=HORIZON):
-    starts = alert_starts(rows, scores, tau)
+    starts = alert_starts(rows, scores, tau, horizon)
     true = sum(any(s < t <= s + horizon for t in times) for s in starts)
     warns = [
         min(t - s for s in starts if s < t <= s + horizon)
@@ -389,6 +417,8 @@ def g3(rows, events, athletes, protocol="fight", horizon=HORIZON, draws=1000, se
         )
         if fold is None:
             return {"verdict": "insufficient", "missing": [f"{fight}: incomplete position/control fold"]}
+        if not np.isfinite([row_features(r) for r in fold]).all():
+            return {"verdict": "insufficient", "missing": [f"{fight}: non-finite feature row"]}
         train = [r for r in fold if r["fight"] != fight]
         test = [r for r in fold if r["fight"] == fight]
         if any(not any(r["active"] < t <= r["active"] + horizon for r in test) for t in times[fight]):

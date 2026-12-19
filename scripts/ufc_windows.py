@@ -37,7 +37,7 @@ def load_tracks(item, pose=DEFAULT_MODEL):
             None,
             item["boxes"],
             live=live,
-            boxes_at=item.get("boxes_at", live[0][0] + 3),
+            boxes_at=item["boxes_at"] if "boxes_at" in item else live[0][0] + 3 if live else 0,
         )
     except (ValueError, KeyError, FileNotFoundError):
         return None
@@ -110,6 +110,11 @@ def main(argv=None):
     ap.add_argument("--out", type=Path, default=DATA)
     ap.add_argument("--fight", nargs="*", help="only these fight IDs")
     args = ap.parse_args(argv)
+    if not args.index.exists():
+        raise SystemExit(
+            f"{args.index} is missing: it indexes your own footage, which the repo does not ship "
+            '(add it with python -m scripts.ufc_fightvision add; see INPLAY.md "Fight vision")'
+        )
     folds = args.model / "folds" if args.model else None
     labels = read_labels(args.labels)
     (args.out / "windows").mkdir(parents=True, exist_ok=True)

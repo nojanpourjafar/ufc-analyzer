@@ -174,7 +174,26 @@ class PoseTracker:
                 return score >= 0.65 and shorts[i] < 105 and shorts[1 - i] - shorts[i] > 32
 
             matches = tuple(j if reliable(i, j) else None for i, j in enumerate(matches))
+            return self._by_elimination(people, matches, costs, missing, reliable)
         return matches
+
+    def _by_elimination(self, people, matches, costs, missing, reliable):
+        """Fill the one empty slot with the only body that passes the same identity check as a match."""
+        if matches.count(None) != 1:
+            return matches
+        i = matches.index(None)
+        left = [
+            j
+            for j, (box, *_) in enumerate(people)
+            if j != matches[1 - i]
+            and box[3] >= 0.3 * self.shape[0]
+            and costs[i][j] < missing
+            and reliable(i, j)
+        ]
+        # Two verified candidates are ambiguous, so the slot stays lost.
+        if len(left) != 1:
+            return matches
+        return tuple(left[0] if k == i else m for k, m in enumerate(matches))
 
     def update(self, frame: Frame) -> Tracks:
         return self._track(frame, list(detections(self.session, frame.image)))

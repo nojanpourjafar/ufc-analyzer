@@ -17,6 +17,7 @@ from ufc_analyzer.elo import EloModel
 # Each is computed per fighter; the model sees fighter_a minus fighter_b.
 SIDE_FEATURES = [
     "ufc_fights",
+    "debut",
     "win_rate",
     "form_last3",
     "finish_rate",
@@ -47,6 +48,7 @@ LABELS = {
     "sig_defence_diff": "Strike defence",
     "win_rate_diff": "UFC win rate",
     "ufc_fights_diff": "UFC experience",
+    "debut_diff": "UFC debut",
     "reach_in_diff": "Reach",
     "td_defence_diff": "Takedown defence",
     "finished_rate_diff": "Times finished",
@@ -76,8 +78,13 @@ TOTALS = [
 ]
 
 
-def _ratio(num: float, den: float, scale: float = 1.0) -> float:
-    return num / den * scale if den > 0 else np.nan
+def _ratio(num: float, den: float) -> float:
+    return num / den if den > 0 else np.nan
+
+
+def _rate(total: float, minutes: float, prior: float) -> float:
+    """Blend the observed rate with 15 minutes at a fixed prior rate."""
+    return (total + 15 * prior) / (minutes + 15)
 
 
 class FighterHistory:
@@ -97,6 +104,7 @@ class FighterHistory:
         dob = prof.get("dob")
         return {
             "ufc_fights": n,
+            "debut": int(n == 0),
             "win_rate": (rec["wins"] + 1) / (n + 2),  # shrunk toward 50% for short records
             "form_last3": np.mean(self.recent[f]) if self.recent[f] else np.nan,
             "finish_rate": _ratio(rec["finish_wins"], n),
@@ -105,16 +113,16 @@ class FighterHistory:
             "age": (date - dob).days / 365.25 if isinstance(dob, pd.Timestamp) else np.nan,
             "height_in": prof.get("height_in", np.nan),
             "reach_in": prof.get("reach_in", np.nan),
-            "sig_landed_pm": _ratio(tot["sig_landed"], mins),
-            "sig_absorbed_pm": _ratio(tot["sig_absorbed"], mins),
+            "sig_landed_pm": _rate(tot["sig_landed"], mins, 4),
+            "sig_absorbed_pm": _rate(tot["sig_absorbed"], mins, 4),
             "sig_accuracy": _ratio(tot["sig_landed"], tot["sig_attempted"]),
             "sig_defence": 1 - _ratio(tot["sig_absorbed"], tot["sig_faced"]),
-            "td_per15": _ratio(tot["td_landed"], mins, 15),
+            "td_per15": _rate(15 * tot["td_landed"], mins, 1.5),
             "td_accuracy": _ratio(tot["td_landed"], tot["td_attempted"]),
             "td_defence": 1 - _ratio(tot["td_allowed"], tot["td_faced"]),
-            "sub_att_per15": _ratio(tot["sub_att"], mins, 15),
-            "kd_per15": _ratio(tot["kd"], mins, 15),
-            "ctrl_share": _ratio(tot["ctrl_sec"], mins * 60),
+            "sub_att_per15": _rate(15 * tot["sub_att"], mins, 0.5),
+            "kd_per15": _rate(15 * tot["kd"], mins, 0.3),
+            "ctrl_share": _rate(tot["ctrl_sec"] / 60, mins, 0.2),
         }
 
     def features(self, a: str, b: str, date: pd.Timestamp) -> dict[str, float]:
@@ -144,10 +152,14 @@ class FighterHistory:
             rec["finish_wins"] += int(finish and score == 1)
             rec["finished"] += int(finish and score == 0)
             self.recent[me].append(score)
+            tot = self.totals[me]
+            if me in self.last_date:
+                decay = 2 ** (-(date - self.last_date[me]).days / 730)
+                for key in TOTALS:
+                    tot[key] *= decay
             self.last_date[me] = date
             if mine is None or theirs is None or not minutes > 0:
-                continue  # no stats for this fight: leave the per-minute totals alone
-            tot = self.totals[me]
+                continue
             tot["minutes"] += minutes
             for key, value in (
                 ("sig_landed", mine["sig_landed"]),

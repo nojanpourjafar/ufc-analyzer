@@ -1,4 +1,4 @@
-"""Run the local fight vision skeleton or manage local footage."""
+"""Run the fight vision pipeline on local footage and manage the local footage index and split."""
 
 import argparse
 import json
@@ -176,6 +176,13 @@ def main(argv=None):
             print(f"{row['t']:.3f}s {cut}{status} | position unknown | danger unknown | win {a:.0%}/{b:.0%}")
         print(f"{count} processed | {row['processed_fps']:.2f} fps | {row['dropped']} dropped")
         print("Mean ms/frame", *(f"{k}={v / count:.3f}" for k, v in totals.items()))
+    except FileNotFoundError as exc:
+        if Path(exc.filename or "") == INDEX:
+            parser.error(
+                f"{INDEX} is missing: it indexes your own footage, which the repo does not ship "
+                '(add it with python -m scripts.ufc_fightvision add; see INPLAY.md "Fight vision")'
+            )
+        parser.error(str(exc))
     except (OSError, ValueError, TypeError, KeyError) as exc:
         parser.error(str(exc))
 

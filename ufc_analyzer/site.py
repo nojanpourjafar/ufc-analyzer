@@ -35,9 +35,12 @@ def meter(p: float) -> str:
 
 
 def picture(name: str, alt: str) -> str:
+    # both themes are in the markup; CSS shows one by the site theme, the other is hidden from assistive tech
+    a = escape(alt)
     return (
-        f'<picture class="figure"><source media="(prefers-color-scheme: dark)" srcset="figures/{name}-dark.png">'
-        f'<img src="figures/{name}-light.png" alt="{escape(alt)}" loading="lazy"></picture>'
+        f'<div class="figure" role="region" aria-label="{a}">'
+        f'<img class="fig-light" src="figures/{name}-light.png" alt="{a}" loading="lazy">'
+        f'<img class="fig-dark" src="figures/{name}-dark.png" alt="" aria-hidden="true" loading="lazy"></div>'
     )
 
 
@@ -271,7 +274,7 @@ def year_chart(bt: Backtest) -> str:
 <svg viewBox="0 0 {W} {H}" role="img" aria-label="Accuracy by year for the model, Elo and the market">
 {grid}{xlab}<line class="cross" y1="{T}" y2="{H - B}" stroke="var(--axis)" style="display:none"/>{lines}{hits}</svg>
 <div class="tip"></div></div>
-<details><summary>Table</summary><div class="scroll"><table><tr><th>Year</th><th class=num>Fights</th>
+<details><summary>Table</summary><div class="scroll"><table class="years"><tr><th>Year</th><th class=num>Fights</th>
 {"".join(f"<th class=num>{n}</th>" for n, *_ in series)}</tr>{table}</table></div></details>"""
 
 
@@ -299,21 +302,25 @@ def record_page(log: pd.DataFrame, bt: Backtest) -> str:
         fav = r.p_1 >= 0.5
         pick = r.fighter_1 if fav else r.fighter_2
         flip = (lambda v: v) if fav else (lambda v: 1 - v)
-        mark = {"won": '<span class="ok">✓</span>', "lost": '<span class="miss">✗</span>'}.get(
-            r.status, escape(r.status)
-        )
+        mark = {
+            "won": '<span class="ok" title="Won"><span aria-hidden="true">✓</span><span class="sr">Won</span></span>',
+            "lost": '<span class="miss" title="Lost"><span aria-hidden="true">✗</span><span class="sr">Lost</span></span>',
+        }.get(r.status, f'<span class="note">{escape(r.status.replace("_", " "))}</span>')
         return (
-            f"<tr><td>{r.start.tz_convert(ET):%b %d}</td><td>{escape(r.fighter_1)} vs {escape(r.fighter_2)}</td>"
-            f"<td>{escape(pick)}</td><td class=num>{pct(flip(r.p_1))}</td><td class=num>{pct(flip(r.p_elo_1))}</td>"
-            f"<td class=num>{pct(flip(r.p_market_1))}</td><td>{mark}</td></tr>"
+            f"<tr role=row><td role=cell class=d>{r.start.tz_convert(ET):%b %d}</td><td role=cell class=f>{escape(r.fighter_1)} vs {escape(r.fighter_2)}</td>"
+            f"<td role=cell class=p>{escape(pick)}</td><td role=cell class='num m' data-label=Model>{pct(flip(r.p_1))}</td>"
+            f"<td role=cell class='num e' data-label=Elo>{pct(flip(r.p_elo_1))}</td>"
+            f"<td role=cell class='num k' data-label=Market>{pct(flip(r.p_market_1))}</td><td role=cell class=r>{mark}</td></tr>"
         )
 
     shown = log[log["status"] != "pending"].sort_values("start", ascending=False)
     table = (
-        '<div class="scroll"><table><tr><th>Date</th><th>Fight</th><th>Pick</th><th class=num>Model</th>'
-        "<th class=num>Elo</th><th class=num>Market</th><th></th></tr>"
+        '<div class="scroll"><table class="stack" role=table><tbody role=rowgroup>'
+        "<tr role=row><th role=columnheader>Date</th><th role=columnheader>Fight</th><th role=columnheader>Pick</th>"
+        "<th role=columnheader class=num>Model</th><th role=columnheader class=num>Elo</th>"
+        "<th role=columnheader class=num>Market</th><th role=columnheader>Result</th></tr>"
         + "".join(row(r) for r in shown.itertuples())
-        + "</table></div>"
+        + "</tbody></table></div>"
         if len(shown)
         else '<p class="note">No fights graded yet. Results arrive the day after each card.</p>'
     )
@@ -324,7 +331,7 @@ ufcstats.com the day after.</p>{tiles}</section>
 <section class="section card"><h2>The backtest, year by year</h2>
 <p class="note">Each year predicted by a model fitted only on earlier years. Odds data covers 2010 to early 2020.</p>
 {year_chart(bt)}</section>
-<section class="section card"><h2>Calibration</h2>{picture("calibration", "Model and market calibration curves")}</section>"""
+<section class="section card"><h2>Calibration</h2>{picture("calibration", "Calibration curves: when the model or the market says a fighter wins X% of the time, how often they do")}<p class="note">A curve on the diagonal means the stated chance matches how often it happens.</p></section>"""
 
 
 # ---------------------------------------------------------------- rankings
@@ -364,7 +371,7 @@ def rankings_page(fights: pd.DataFrame, lm: LiveModel) -> str:
             for i, (f, r) in enumerate(top.iterrows(), 1)
         )
         sections += (
-            f'<section class="card division" id="{anchor(d)}"><h2>{d}</h2><div class="scroll"><table>'
+            f'<section class="card division" id="{anchor(d)}"><h2>{d}</h2><div class="scroll"><table class="rank">'
             f"<tr><th>#</th><th>Fighter</th><th>Elo</th><th class=num>UFC record</th><th>Last fight</th></tr>{rows}"
             "</table></div></section>"
         )
@@ -385,7 +392,8 @@ MATCHUP_JS = """<script>
   document.getElementById("fighter-list").innerHTML = names.map(n => `<option value="${esc(n)}">`).join("");
   const today = Date.now(), DAY = 864e5;
   const side = name => {
-    const f = M.fighters[name]; if (!f) return null;
+    if (!Object.hasOwn(M.fighters, name)) return null;
+    const f = M.fighters[name];
     const s = {}; M.side.forEach((k, i) => s[k] = f.v[i]);
     s.age = f.dob === null ? null : (today - f.dob) / (DAY * 365.25);
     s.days_since_last = f.last === null ? null : (today - f.last) / DAY;
@@ -417,9 +425,10 @@ MATCHUP_JS = """<script>
       </table></div>`;
     history.replaceState(null, "", "#" + encodeURIComponent(a) + "|" + encodeURIComponent(b));
   };
-  const [h1, h2] = decodeURIComponent(location.hash.slice(1)).split("|");
-  if (h1 && M.fighters[h1]) document.getElementById("f1").value = h1;
-  if (h2 && M.fighters[h2]) document.getElementById("f2").value = h2;
+  let [h1, h2] = [];
+  try { [h1, h2] = decodeURIComponent(location.hash.slice(1)).split("|"); } catch (e) {}
+  if (h1 && Object.hasOwn(M.fighters, h1)) document.getElementById("f1").value = h1;
+  if (h2 && Object.hasOwn(M.fighters, h2)) document.getElementById("f2").value = h2;
   ["f1", "f2"].forEach(id => document.getElementById(id).addEventListener("change", run));
   document.getElementById("swap").addEventListener("click", () => {
     const f1 = document.getElementById("f1"), f2 = document.getElementById("f2"); [f1.value, f2.value] = [f2.value, f1.value]; run();
@@ -486,12 +495,12 @@ TIMEMACHINE_JS = """<script>
       const fav = pm >= 0.5, pick = fav ? a : b, f = v => v === null ? null : (fav ? v : 1 - v);
       const right = (pm >= 0.5) === (r === 1); mr += right; er += (pe >= 0.5) === (r === 1);
       if (pk !== null) { kn++; kr += (pk >= 0.5) === (r === 1); }
-      return `<tr><td>${esc(a)} vs ${esc(b)}</td><td>${esc(pick)}</td><td class="num">${pc(f(pm))}</td><td class="num">${pc(f(pe))}</td>
-        <td class="num">${pc(f(pk))}</td><td>${esc(r === 1 ? a : b)}</td><td>${right ? '<span class="ok">✓</span>' : '<span class="miss">✗</span>'}</td></tr>`;
+      return `<tr role="row"><td role="cell" class="f">${esc(a)} vs ${esc(b)}</td><td role="cell" class="p">${esc(pick)}</td><td role="cell" class="num m" data-label="Model">${pc(f(pm))}</td><td role="cell" class="num e" data-label="Elo">${pc(f(pe))}</td>
+        <td role="cell" class="num k" data-label="Market">${pc(f(pk))}</td><td role="cell" class="w">${esc(r === 1 ? a : b)}</td><td role="cell" class="r">${right ? '<span class="ok" title="Right"><span aria-hidden="true">✓</span><span class="sr">Right</span></span>' : '<span class="miss" title="Wrong"><span aria-hidden="true">✗</span><span class="sr">Wrong</span></span>'}</td></tr>`;
     }).join("");
     out.innerHTML = `<h2>${esc(name)}</h2><p class="note">${esc(date)} · model ${mr}/${fights.length}, Elo ${er}/${fights.length}` +
-      (kn ? `, market ${kr}/${kn}` : "") + `</p><div class="scroll"><table><tr><th>Fight</th><th>Model's pick</th>
-      <th class="num">Model</th><th class="num">Elo</th><th class="num">Market</th><th>Winner</th><th></th></tr>${rows}</table></div>`;
+      (kn ? `, market ${kr}/${kn}` : "") + `</p><div class="scroll"><table class="stack" role="table"><tbody role="rowgroup"><tr role="row"><th role="columnheader">Fight</th><th role="columnheader">Model's pick</th>
+      <th role="columnheader" class="num">Model</th><th role="columnheader" class="num">Elo</th><th role="columnheader" class="num">Market</th><th role="columnheader">Winner</th><th role="columnheader">Right?</th></tr>${rows}</tbody></table></div>`;
     sel.value = i; history.replaceState(null, "", "#" + i);
   };
   sel.addEventListener("change", () => show(+sel.value));
@@ -553,7 +562,9 @@ earlier years, so nothing from the future leaks in.</div>
 <p>Results, per-round fight stats and fighter profiles for every UFC fight since 1993 come from ufcstats.com. For each
 fight the model describes both fighters using only their <i>earlier</i> fights: an Elo rating, age, reach and height, strikes
 landed and absorbed per minute, accuracy and defence, takedowns, control time, finish rates, experience, recent form and
-time since the last fight. It then learns how much each difference matters with a regularised logistic regression.</p>
+time since the last fight. It then learns how much each difference matters with a regularised logistic regression. Height, reach
+and birth date come from each fighter's current profile, not as of the fight, so a later profile edit can reach back into the
+backtest (live picks are not affected).</p>
 <h2>Three traps it avoids</h2>
 <ul><li><b>Winner-first ordering.</b> ufcstats.com lists the winner first in about 64% of fights. Keep that order and a model
 "learns" to pick the first name. Fighters are put in alphabetical order before anything else.</li>

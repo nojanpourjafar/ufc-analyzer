@@ -1,6 +1,6 @@
 """Local accuracy page built only from saved report files.
 
-    python -m scripts.ufc_proof              # serve on 127.0.0.1:8765
+    python -m scripts.ufc_proof              # serve on 127.0.0.1:8770
     python -m scripts.ufc_proof --static     # write a copy to data/proof/
 
 Every number comes from a report JSON under data/. A missing report is "not run yet", never zero.
@@ -14,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.http_guard import refuse, refused
 from scripts.ufc_feedback import contact_active
 from scripts.ufc_reproduce import verdict
 from ufc_analyzer.vision import agreement, gates
@@ -311,7 +312,7 @@ def calib(title, m):
 
 
 def g4(report):
-    title = "Win chances: calibrated and better than the round model"
+    title = "Video lowers the paired Brier score versus the round model"
     if not report:
         return gate("G4", title, "not yet", "No fight-state report.")
     state, base = report["state"], report["round_model"]
@@ -324,10 +325,10 @@ def g4(report):
     blocks = [
         table(
             f"Unseen fights: {report['split']['test_fights']} test fights",
-            ["Model", "Rows", "Brier (lower is better)", "Accuracy"],
+            ["Model", "Forecasts (rounds, not fights)", "Brier (lower is better)", "Accuracy"],
             rows,
         ),
-        calib("Calibration: fight state", state),
+        calib("Fight-state calibration (informational only)", state),
     ]
     if isinstance(video, dict) and "paired_brier_ci" in video:
         lo, hi = video["paired_brier_ci"]
@@ -411,7 +412,11 @@ def write_static(out, data=DATA):
 
 def handler(data):
     class H(BaseHTTPRequestHandler):
+        timeout = 30  # a stalled client is dropped, not held forever
+
         def do_GET(self):
+            if refused(self.headers, self.server.server_port, False):
+                return refuse(self)
             path = self.path.split("?")[0]
             if path == "/proof.data.js":
                 body, kind = script(data).encode(), "text/javascript"
@@ -438,9 +443,13 @@ def handler(data):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--static", action="store_true", help="write data/proof/ instead of serving")
+    ap.add_argument(
+        "--static",
+        action="store_true",
+        help="write data/proof/ (always that folder; --data only picks the reports it reads) instead of serving",
+    )
     ap.add_argument("--data", type=Path, default=DATA)
-    ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--port", type=int, default=8770)
     args = ap.parse_args(argv)
     if args.static:
         print(f"wrote {write_static(DATA / 'proof', args.data)}")

@@ -1,6 +1,6 @@
 # Dataset record: fight vision
 
-State on 2026-12-18. Hand labels are in progress and the pilot minimums are unmet.
+State on 2026-12-19. Hand labels are in progress and the pilot minimums are unmet.
 
 ## Footage
 
@@ -22,7 +22,15 @@ Source trust, highest first:
 2. Official round stats and results (150 submission finishes).
 3. ESPN play-by-play supplies 503 weak attempt labels for G3, with round clock times and no attacker or video timestamp.
 
-A sample is labeled twice, blind, to measure consistency. Every row records its source.
+### Label log
+
+`data/labels/contact.jsonl` is append-only JSON lines, read only through `ufc_analyzer/vision/labels.py`. A label row has `id` (32 hex characters, also the request ID, so a repeated save is idempotent), `key`, `window`, `fight`, `sha256`, `t0`, `t1`, `origin` (`audit` or `proposal`), `blind`, `position`, `control`, `submission`, `false_alarm`, `attacker` (A, B or none), `sub_type` (choke, arm lock, leg lock, other), `source` (`person`) and `received`. `position` is one of apart, clinch, ground, back, scramble; `control` is A, B, none or unclear, and is forced to none when position is apart. An undo row is `{id, undo: <target id>, received}`: it removes exactly its target, so undoing a relabel brings the earlier label for that key back. A row with a missing or wrong-typed field, or a position outside the list, is skipped with a warning and never stops a read.
+
+### Blind repeats and consistency
+
+A sample of audit windows is shown again, blind, under key `r:<window key>` with `blind` set. A repeat is paired with its original by window id, never by order; blind repeats are never training rows. `scripts/ufc_label_status.py` reports repeats done against planned, and position and control agreement with Cohen's kappa and a bootstrap 95% interval (seed 20261218) once at least 10 pairs exist. `unclear` is counted as a rate and left out of kappa.
+
+Every row records its source.
 
 ## Splits and audit
 
@@ -39,7 +47,7 @@ A sample is labeled twice, blind, to measure consistency. Every row records its 
 
 ## Retraining
 
-Use tracker v7 caches and enough labeled windows to meet the pilot minimums.
+Use caches built by the current tracker (`TRACKER_VERSION` in `ufc_analyzer/vision/pipeline.py`, 9 now; a cache from another version is never read) and enough labeled windows to meet the pilot minimums.
 
 ```sh
 .venv/bin/python -m scripts.ufc_train_position

@@ -44,7 +44,7 @@ output { font-variant-numeric: tabular-nums }
 const $ = id => document.getElementById(id);
 const clip = $("clip");
 let state, fighter, storageKey, failure, saving = false, pending = [];
-let moments = [], selected, queueVersion = 0;
+let moments = [], selected, queueVersion = 0, readyAt = 0;
 const status = text => $("save").textContent = text;
 async function request(path, data) {
   const response = await fetch(path, {
@@ -64,6 +64,7 @@ function select(slot) {
   for (const button of $("fighters").children)
     button.setAttribute("aria-pressed", button.value === slot);
 }
+clip.addEventListener("seeked", () => { readyAt = performance.now(); });
 function seek(t) {
   if (!clip.readyState) return;
   clip.pause();
@@ -120,6 +121,8 @@ function persist() {
 function mark(key) {
   if (!clip.readyState || clip.error) return status("Video is unavailable");
   const undo = key === "u";
+  // the frame on screen must be the one being judged: not mid-seek, and in repeat mode shown for half a second
+  if (!undo && (clip.seeking || (state.repeat && performance.now() - readyAt < 500))) return status("Video is still cueing · press again");
   if (state.repeat && pending.length) return status("Repeat pending · wait or retry before another action");
   if (!undo && state.repeat && position() < 0) return status("No repeat selected");
   if (!undo && !fighter) return status("Select A or B first");

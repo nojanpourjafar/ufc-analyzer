@@ -250,12 +250,15 @@ if __name__ == "__main__":
     parser.add_argument("--threshold", type=float, default=0.75)
     parser.add_argument("--max-frames", type=int)
     args = parser.parse_args()
-    analyze(
-        args.video,
-        [args.boxes[:4], args.boxes[4:]],
-        args.out,
-        args.model,
-        args.threshold,
-        args.pose,
-        args.max_frames,
-    )
+    try:
+        analyze(
+            args.video,
+            [args.boxes[:4], args.boxes[4:]],
+            args.out,
+            args.model,
+            args.threshold,
+            args.pose,
+            args.max_frames,
+        )
+    except ValueError as e:
+        parser.error(str(e))

@@ -1,6 +1,6 @@
 """Run one whole fight through every stage, frame by frame, and measure speed, delay and determinism.
 
-    python -m scripts.ufc_e2e [--fight ID] [--pose MODEL] [--out data/e2e/<fight>.json]
+    python -m scripts.ufc_e2e [--fight ID] [--pose MODEL] [--out PATH]  (default: data/e2e/<fight>-<timestamp>.json)
 
 Stages in order: decode, pose, contact, perception, danger, fight state, paper decision. Frames are
 sampled like the cache builder samples them (one per second at 640x360, inside the reviewed live
@@ -16,6 +16,7 @@ import resource
 import socket
 import subprocess
 import sys
+import time
 from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
@@ -280,6 +281,20 @@ def run_fight(item, source, make_tracker, *, odds=(0.5, 0.5), priors=None, total
     }
 
 
+def headline(report):
+    b, n = report["passes"]["baseline"], report["passes"]["network_off"]
+    e = b["end_to_end_seconds"]
+    same = "yes" if report["identical_model_output"] else "NO"
+    vps = b["video_seconds_per_wall_second"] or 0
+    lines = [
+        f"Frames {b['counts']['frames']}; exceptions {report['exceptions']}; identical output, network blocked and odds removed: {same}",
+        f"Latency per frame {e['service_median']:.3f} s median, {e['service_p95']:.3f} s p95",
+        f"{b['effective_fps']:.1f} frames/s, {vps:.1f} s of video per wall second; peak memory {b['peak_rss_mb']:.0f} MB",
+        f"Network blocked: {n['network_blocked']}, {n['connection_attempts_by_pipeline']} pipeline connection attempts",
+    ]
+    return "\n".join(lines)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--fight", default=DEFAULT_FIGHT)
@@ -289,6 +304,11 @@ def main(argv=None):
         "--selection", default="shortest indexed fight not used to tune contact; no split is frozen"
     )
     args = ap.parse_args(argv)
+    if not INDEX.exists():
+        raise SystemExit(
+            f"{INDEX} is missing: it indexes your own footage, which the repo does not ship "
+            '(see INPLAY.md "Fight vision" to create it)'
+        )
     item = next(i for i in load_index(INDEX) if i["fight_id"] == args.fight)
     free = available_mb()
     if free < MIN_AVAILABLE_MB:
@@ -315,9 +335,11 @@ def main(argv=None):
         "untrained": ["perception (placeholder)", "danger (no heads)", "video not used by fight state"],
         "odds": "synthetic 0.50/0.50 quote, not market data; decisions are not evidence",
     }
-    out = args.out or Path("data/e2e") / f"{args.fight}.json"
+    # a default run never overwrites the saved evidence file; timestamped names stay apart
+    out = args.out or Path("data/e2e") / f"{args.fight}-{time.strftime('%Y%m%d-%H%M%S')}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, indent=2, allow_nan=False, default=int) + "\n")
+    print(headline(report))
     print(out)
     return 1 if report["exceptions"] or not report["identical_model_output"] else 0
 

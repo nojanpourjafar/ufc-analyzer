@@ -6,26 +6,40 @@ python -m scripts.ufc_label_status [--json] [--labels PATH] [--audit PATH]
 import argparse
 import itertools
 import json
+import math
 import statistics
 from pathlib import Path
 
 from ufc_analyzer.vision import agreement, gates
+from ufc_analyzer.vision.labels import survivors
 from ufc_analyzer.vision.position_model import CONTROLS, read_labels
 
 ROOT = Path(__file__).resolve().parent.parent / "data" / "labels"
 GAP = 600  # seconds of silence that end a labeling session
+MIN_SAVES = 20  # fewer saves than this say nothing reliable about pace
 
 
 def pace(path):
     """Median seconds between consecutive saves inside a session, plus session and save counts."""
-    stamps = []
+    events = []
     for line in Path(path).read_text().splitlines() if Path(path).exists() else []:
         try:
-            row = json.loads(line)
+            events.append(json.loads(line))
         except ValueError:
             continue
-        if row.get("source") == "person" and "undo" not in row and "received" in row:
-            stamps.append(float(row["received"]))
+    events = [
+        r for r in events if isinstance(r, dict) and ("undo" in r or "id" in r)
+    ]  # malformed rows can't be undone
+    stamps = []
+    for row in survivors(events):
+        if row.get("source") != "person":
+            continue
+        try:
+            stamp = float(row.get("received"))
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if math.isfinite(stamp):
+            stamps.append(stamp)
     stamps.sort()
     gaps = [b - a for a, b in itertools.pairwise(stamps)]
     within = [g for g in gaps if g <= GAP]
@@ -95,7 +109,7 @@ def status(labels, audit_path):
     }
     if p["contacts"] >= m["audit_contacts"] and p["clear"] >= m["clear_control"]:
         out["hours_left"] = 0.0
-    elif pc["median_seconds"] and labeled and p["contacts"] and p["clear"]:
+    elif pc["median_seconds"] and pc["saves"] >= MIN_SAVES and labeled and p["contacts"] and p["clear"]:
         windows = max(
             (m["audit_contacts"] - p["contacts"]) / (p["contacts"] / labeled),
             (m["clear_control"] - p["clear"]) / (p["clear"] / labeled),
@@ -132,14 +146,14 @@ def render(s):
         + ".",
     ]
     pc = s["pace"]
-    if not pc["median_seconds"]:
-        lines.append("Pace: not enough saves yet to measure.")
+    if not pc["median_seconds"] or pc["saves"] < MIN_SAVES:
+        lines.append(f"Pace: not enough saves yet to measure ({pc['saves']} of {MIN_SAVES}).")
     else:
         lines.append(
             f"Pace: median {pc['median_seconds']:.0f}s per save over {pc['saves']} saves in {pc['sessions']} sessions."
         )
     if s["hours_left"] is None:
-        lines.append("Hours left: cannot estimate yet.")
+        lines.append("Hours left: cannot estimate until the pace is measured.")
     else:
         lines.append(
             f"About {s['hours_left']:.1f} h of labeling left to both minimums at that pace, "
@@ -154,6 +168,11 @@ def main(argv=None):
     ap.add_argument("--audit", default=ROOT / "audit.json")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
+    if not Path(args.audit).exists():
+        raise SystemExit(
+            f"{args.audit} is missing: it is created when you first label footage "
+            '(python -m scripts.ufc_ringside --contact --open, needs your own footage in data/videos/index.json; see INPLAY.md "Fight vision")'
+        )
     s = status(args.labels, args.audit)
     print(json.dumps(s, indent=1) if args.json else render(s))
 

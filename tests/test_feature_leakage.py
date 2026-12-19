@@ -79,6 +79,7 @@ def test_prefight_feature_allow_list():
         "sub_att_per15_diff",
         "kd_per15_diff",
         "ctrl_share_diff",
+        "debut_diff",  # first UFC fight or not: known before the bout
     }
     assert not {name for name in FEATURES if FORBIDDEN.search(name)}
     assert set(FEATURES) <= allowed
