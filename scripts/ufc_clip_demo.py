@@ -301,6 +301,11 @@ def main():
     parser.add_argument("end", type=float)
     parser.add_argument("--pose", type=Path, default=DEFAULT_MODEL)
     args = parser.parse_args()
+    if not INDEX.exists():
+        raise SystemExit(
+            f"{INDEX} is missing: it indexes your own footage, which the repo does not ship "
+            '(add it with python -m scripts.ufc_fightvision add; see INPLAY.md "Fight vision")'
+        )
     item = next((x for x in load_index(INDEX) if x["fight_id"] == args.fight), None)
     if not item or not all(k in item for k in ("live", "boxes", "names")):
         parser.error("Need registered fight with reviewed intervals, names and boxes")

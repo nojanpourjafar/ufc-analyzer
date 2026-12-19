@@ -161,4 +161,9 @@ if __name__ == "__main__":
     parser.add_argument("action", choices=("record", "score"))
     parser.add_argument("folder")
     args = parser.parse_args()
+    if not INDEX.exists():
+        raise SystemExit(
+            f"{INDEX} is missing: it indexes your own footage, which the repo does not ship "
+            '(add it with python -m scripts.ufc_fightvision add; see INPLAY.md "Fight vision")'
+        )
     {"record": record, "score": score}[args.action](args.folder)

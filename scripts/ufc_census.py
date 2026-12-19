@@ -90,6 +90,11 @@ def census(item, tracker, samples):
 
 def main(argv=None):
     argparse.ArgumentParser(description=__doc__).parse_args(argv)  # no options; gives --help
+    if not INDEX.exists():
+        raise SystemExit(
+            f"{INDEX} is missing: it indexes your own footage, which the repo does not ship "
+            '(add it with python -m scripts.ufc_fightvision add; see INPLAY.md "Fight vision")'
+        )
     results = []
     for item in load_index(INDEX):
         result = census(item, PoseTracker(item["boxes"], DEFAULT_MODEL), frames(item))
