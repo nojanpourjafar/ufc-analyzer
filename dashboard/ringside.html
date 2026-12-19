@@ -6,9 +6,9 @@
 <h1 class="logo">Ringside</h1>
 <div class="flag"><b id="mode">Replay</b><b>Paper</b></div>
 <div class="clock"><strong id="clock">—</strong><span id="round">Loading fight…</span></div>
-<div class="ages" id="ages" role="status"></div>
+<div class="ages" id="ages"></div>
 </header>
-<div class="reason"><span id="notice" aria-live="polite">Loading…</span><span id="basis"></span></div>
+<div class="reason" role="region" aria-label="Status"><span id="notice" aria-live="polite">Loading…</span><span id="basis"></span></div>
 <main id="main" tabindex="-1">
 <figure class="stage">
 <video id="video" playsinline muted controls hidden aria-label="Fight video"></video>
@@ -23,7 +23,6 @@
 <section><b data-n="1"></b><strong id="pb">—</strong><span id="mb">—</span><div class="move"><b id="mbb"></b></div></section>
 </div>
 </figure>
-</main>
 <div class="split" role="img" id="splitbar" aria-label="Win split"><i id="split"></i></div>
 <div class="identity">
 <span id="shorts"></span>
@@ -110,6 +109,7 @@
 </div>
 </div>
 <details class="keys"><summary>Keyboard shortcuts</summary><ul><li>P play or pause · B replay 2 min · F sell all · V buy best value · L buy most likely</li><li>M saw a moment · E saw the finish · U submission possible · Q review queue</li><li>1 fighter A · 2 fighter B · T submission type · X false alarm · Z undo · S swap names</li></ul></details>
+</main>
 <output aria-live="polite"></output>
 <script src="/ringside.js"></script>
 </html>
