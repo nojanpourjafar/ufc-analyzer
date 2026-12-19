@@ -4,7 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pandas as pd
-from test_doctor import stand_in_pose_model, tree
+from test_doctor import tree
 from test_py_fixes import pick
 from test_ringside import fight
 
@@ -54,7 +54,6 @@ def test_region_presence_does_not_verify_overlap(tmp_path, monkeypatch, capsys):
 
 
 def test_doctor_relative_archive(tmp_path, monkeypatch):
-    stand_in_pose_model(tmp_path, monkeypatch)
     tree(tmp_path)
     monkeypatch.chdir(tmp_path)
     assert [row[0] for row in ufc_doctor.check_archive(Path("."))] == ["OK", "OK"]

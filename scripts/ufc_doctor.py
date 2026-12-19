@@ -124,18 +124,37 @@ def check_pose(data):
         fights = json.loads(index_path.read_text())
         import numpy as np
 
-        from scripts.ufc_ringside import pose_cache
-        from ufc_analyzer.vision.pipeline import TRACKER_VERSION
+        from ufc_analyzer.vision.pipeline import POSE_ROW, TRACKER_VERSION
     except (ValueError, ImportError) as exc:
         yield WARN, "pose caches", f"cannot check: {exc}", "fix the index / install the vision extra"
         return
+    model_hash = None
     for item in fights:
         fight = item.get("fight_id")
         fix = f"python scripts/ufc_fightvision.py cache {fight}"
-        try:  # the page's own key; the cache lives under this data dir, not the working directory
-            name, key, _ = pose_cache(item, index_path.parent)
-            with np.load(data / "pose" / name.name, allow_pickle=False) as npz:
-                found = npz["key"].item() == key and len(npz["rows"]) > 0
+        try:
+            if model_hash is None:
+                model_hash = sha256(data / "models" / "rtmo-s" / "end2end.onnx")
+            live = item.get("live")
+            # Match pipeline._cache's key without opening its working-directory cache.
+            key = json.dumps(
+                [
+                    TRACKER_VERSION,
+                    item.get("sha256") or sha256(index_path.parent / item["path"]),
+                    model_hash,
+                    None,
+                    np.asarray(item["boxes"], dtype=float).tolist(),
+                    live,
+                    item.get("boxes_at", live[0][0] + 3),
+                ],
+                allow_nan=False,
+            )
+            name = hashlib.sha256(key.encode()).hexdigest() + ".npz"
+            with np.load(data / "pose" / name, allow_pickle=False) as npz:
+                rows = npz["rows"]
+                found = (
+                    npz["key"].item() == key and rows.dtype == POSE_ROW and rows.ndim == 1 and len(rows) > 0
+                )
         except (OSError, EOFError, BadZipFile, ValueError, KeyError, IndexError, TypeError):
             found = False  # missing video or cache file, or a damaged cache: it does not count
         if found:
