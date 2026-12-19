@@ -1,6 +1,7 @@
 /* Ringside · Proof. Same tokens as Marquee: ink, chalk, one accent, radius 0, 4/8/12/16/24/32 rhythm. Readable from two metres. */
 *{box-sizing:border-box}
-body{--ink:#101317;--chalk:#fff;--mid:#656a6c;--stone:#bec1be;--accent:#ff6684;--line:#999e9e;--pad:32px;margin:0;background:var(--ink);color:var(--chalk);font:20px/1.5 Arial,"Helvetica Neue",Helvetica,sans-serif;font-variant-numeric:tabular-nums}
+body{color-scheme:dark light;--ink:#101317;--chalk:#fff;--mid:#656a6c;--stone:#bec1be;--accent:#ff6684;--line:#999e9e;--pad:32px;margin:0;background:var(--ink);color:var(--chalk);font:20px/1.5 Arial,"Helvetica Neue",Helvetica,sans-serif;font-variant-numeric:tabular-nums}
+@media(prefers-color-scheme:light){body{--ink:#f7f6ef;--chalk:#141915;--mid:#8a8d86;--stone:#4a4f4a;--accent:#c8123f;--line:#767a74}}
 h1,h2,h3,p,table,figure{margin:0}
 h1,h2,h3,.big{font-family:Arial,"Helvetica Neue",Helvetica,sans-serif;line-height:1.05;letter-spacing:-.03em}
 h1{font-size:39px;font-style:italic}
@@ -17,15 +18,18 @@ section{padding:32px 0;border-bottom:1px solid var(--line)}
 .market div{border-top:4px solid var(--accent);padding-top:8px}
 .big{font-size:49px;display:block}
 .small{color:var(--stone);font-size:16px}
-.head{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
-.status{font-size:16px;font-weight:700;padding:4px 12px;border:2px solid var(--chalk)}
+.head{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.head h2{margin:0}
+.status{order:-1;font-size:16px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding:4px 12px;border:2px solid var(--chalk)}
 .status:before{margin-right:8px}
+.passed{background:var(--chalk);color:var(--ink)}
 .passed:before{content:"✓"}
 .failed{background:var(--accent);color:var(--ink);border-color:var(--accent)}
 .failed:before{content:"✕"}
+.inconclusive,.not-yet{color:var(--stone);border-color:var(--stone);background:repeating-linear-gradient(135deg,transparent 0 6px,color-mix(in srgb,var(--stone) 22%,transparent) 6px 8px)}
 .inconclusive{border-style:dashed}
 .inconclusive:before{content:"?"}
-.not-yet{border-style:dotted;color:var(--stone);border-color:var(--stone)}
+.not-yet{border-style:dotted;background:none}
 .not-yet:before{content:"–"}
 table{border-collapse:collapse;width:100%;font-size:18px}
 th,td{text-align:left;padding:8px 16px 8px 0;border-bottom:1px solid var(--mid)}
@@ -34,8 +38,10 @@ td:first-child.num{text-align:left}
 th{color:var(--stone);font-weight:400;font-size:16px}
 svg{max-width:560px;width:100%;height:auto;display:block;background:var(--ink)}
 svg text{fill:var(--stone);font:12px Arial,sans-serif}
+.frame{fill:none;stroke:var(--line)}.diag{stroke:var(--mid)}.dot{fill:var(--accent)}
 .limits li{margin:8px 0;max-width:66ch}
 .empty{color:var(--stone)}
-@media(max-width:900px){.market{grid-template-columns:1fr}table{display:block;overflow-x:auto}.big{font-size:39px}}
+@media(max-width:900px){.market{grid-template-columns:1fr}.big{font-size:39px}}
+@media(max-width:600px){:root body{--pad:16px}h1{font-size:31px}h2{font-size:25px}table{font-size:16px}th,td{padding-right:12px;vertical-align:top}th{font-size:14px}}
 a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}

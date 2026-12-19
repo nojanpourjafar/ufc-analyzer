@@ -32,7 +32,7 @@ function table(b) {
   const ratey = rate.some(Boolean) && !b.head.some((h) => /gain|brier/i.test(h));
   b.rows.forEach((r) => {
     const tr = $("tr");
-    r.forEach((c, i) => tr.append($("td", typeof c === "number" ? "num" : "", cellText(c, rate[i], ratey && /interval/i.test(b.head[i])))));
+    r.forEach((c, i) => tr.append($("td", typeof c === "number" || i > 0 ? "num" : "", cellText(c, rate[i], ratey && /interval/i.test(b.head[i])))));
     t.append(tr);
   });
   if (b.rows.length) {
@@ -59,10 +59,10 @@ function calib(b) {
   svg.setAttribute("aria-label", `Calibration chart. Predicted chance against how often it happened, Brier ${fmt(b.brier)} over ${b.n} forecasts`);
   const el = (n, a) => { const e = document.createElementNS(ns, n); Object.entries(a).forEach(([k, v]) => e.setAttribute(k, v)); return e; };
   const x = (p) => M + p * S, y = (p) => M + (1 - p) * S;
-  svg.append(el("rect", { x: M, y: M, width: S, height: S, fill: "none", stroke: "#999e9e" }));
-  svg.append(el("line", { x1: x(0), y1: y(0), x2: x(1), y2: y(1), stroke: "#656a6c", "stroke-dasharray": "4 4" }));
+  svg.append(el("rect", { x: M, y: M, width: S, height: S, class: "frame" }));
+  svg.append(el("line", { x1: x(0), y1: y(0), x2: x(1), y2: y(1), class: "diag", "stroke-dasharray": "4 4" }));
   const max = Math.max(1, ...b.bins.map((r) => r[0]));
-  b.bins.forEach(([n, pred, seen]) => svg.append(el("rect", { x: x(pred) - 4, y: y(seen) - 4, width: 8 + 8 * (n / max), height: 8 + 8 * (n / max), fill: "#ff6684", transform: `translate(${-4 * (n / max)} ${-4 * (n / max)})` })));
+  b.bins.forEach(([n, pred, seen]) => svg.append(el("rect", { x: x(pred) - 4, y: y(seen) - 4, width: 8 + 8 * (n / max), height: 8 + 8 * (n / max), class: "dot", transform: `translate(${-4 * (n / max)} ${-4 * (n / max)})` })));
   [["predicted chance", M + S / 2, S + M * 2 - 4], ["happened", 10, M + S / 2]].forEach(([t, tx, ty], i) => {
     const e = el("text", { x: tx, y: ty, "text-anchor": "middle" });
     if (i) e.setAttribute("transform", `rotate(-90 ${tx} ${ty})`);
