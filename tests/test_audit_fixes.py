@@ -59,9 +59,16 @@ def test_pick_log_survives_a_torn_row_and_a_missing_newline(tmp_path):
     path = tmp_path / "picks.csv"
     row = {c: "" for c in live.LOG_COLUMNS} | {
         "fight_id": "1",
+        "event": "Fight Night",
         "fighter_1": "A",
         "fighter_2": "B",
         "start": "2026-01-01T00:00:00Z",
+        "bout_order": 0,
+        "p_1": 0.6,
+        "p_elo_1": 0.55,
+        "known_1": False,
+        "known_2": True,
+        "predicted_at": "2025-12-31T00:00:00Z",
     }
     pd.DataFrame([row], columns=live.LOG_COLUMNS).to_csv(path, index=False)
     path.write_text(path.read_text().rstrip("\n"))  # crash before the newline
