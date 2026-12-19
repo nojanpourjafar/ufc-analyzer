@@ -44,6 +44,8 @@ def test_plan_hides_origin_and_repeats_come_later(entries):
 
 
 def test_label_schema_order_undo_and_resume(entries):
+    from ufc_analyzer.vision.position_model import read_labels
+
     plan = feedback.contact_plan(entries)
     first = feedback.contact_next(plan)["item"]
     feedback.contact_save(plan, first["key"], "apart", "A", request_id=rid(1))
@@ -56,6 +58,7 @@ def test_label_schema_order_undo_and_resume(entries):
     assert {"fight", "sha256", "t0", "t1", "origin", "position", "control", "blind"} <= rows[1].keys()
     assert feedback.contact_next(plan)["item"]["key"] == plan[2]["key"]  # reload resumes
     feedback.contact_undo(rid(3))
+    assert read_labels(feedback.contact_path()) == rows[:1]
     assert feedback.contact_next(plan)["item"]["key"] == plan[1]["key"]
     for bad in (("zzz", "clinch", "A"), (first["key"], "mount", "A"), (first["key"], "clinch", "C")):
         with pytest.raises(ValueError):
@@ -179,3 +182,63 @@ def test_score_order_keeps_the_audit_set_spreads_fights_and_reports_progress(ent
         == plan[plan.index(next(w for w in plan if w["key"] == got["item"]["key"])) + 1]["key"]
     )
     assert not (feedback.ROOT / "labels" / "contact.jsonl").exists()
+
+
+@pytest.mark.parametrize("flag", ["submission", "false_alarm"])
+def test_contact_requires_boolean_flags(entries, flag):
+    plan = feedback.contact_plan(entries)
+    with pytest.raises(ValueError):
+        feedback.contact_save(plan, plan[0]["key"], "ground", "A", request_id=rid(1), **{flag: "false"})
+
+
+def test_undo_reads_under_exclusive_lock(entries, monkeypatch):
+    import fcntl
+
+    plan = feedback.contact_plan(entries)
+    feedback.contact_save(plan, plan[0]["key"], "ground", "A", request_id=rid(1))
+    loads = json.loads
+
+    def load_under_lock(line):
+        with feedback.contact_path().open("rb") as other, pytest.raises(BlockingIOError):
+            fcntl.flock(other, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        return loads(line)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(json, "loads", load_under_lock)
+        feedback.contact_undo(rid(2))
+        feedback.contact_undo(rid(2))
+    assert not feedback.contact_live()
+    assert len(feedback.contact_events()) == 2
+
+
+def test_contact_append_skips_invalid_events(entries):
+    plan = feedback.contact_plan(entries)
+    path = feedback.contact_path()
+    path.write_text("null\n")
+    feedback.contact_save(plan, plan[0]["key"], "ground", "A", request_id=rid(1))
+    assert [r["id"] for r in feedback.contact_live()] == [rid(1)]
+    assert feedback.contact_next(plan)["done"] == 1
+
+
+def test_undo_rejects_a_save_request_id(entries):
+    plan = feedback.contact_plan(entries)
+    feedback.contact_save(plan, plan[0]["key"], "ground", "A", request_id=rid(1))
+    with pytest.raises(ValueError, match="request ID"):
+        feedback.contact_undo(rid(1))
+
+
+def test_legacy_feedback_locks_snapshot(tmp_path, monkeypatch):
+    import fcntl
+
+    monkeypatch.setattr(feedback, "ROOT", tmp_path)
+    read = feedback.read
+
+    def read_under_lock(name, default):
+        with (tmp_path / "feedback.json.lock").open("a+b") as other, pytest.raises(BlockingIOError):
+            fcntl.flock(other, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        return read(name, default)
+
+    monkeypatch.setattr(feedback, "read", read_under_lock)
+    feedback.mark("f", "clip.mp4", 1, "p")
+    feedback.mark("f", "clip.mp4", 2, "p")
+    assert [r["t"] for r in read("feedback.json", [])] == [1, 2]

@@ -226,7 +226,9 @@ async function update(){
       const r=await fetch("/timeline",{signal:AbortSignal.timeout(20000)});
       if(r.ok)deriveTimeline(await r.json());
     }
-    render(await (await fetch("/state?"+Math.floor(offset),{signal:AbortSignal.timeout(2500)})).json());
+    const settle=duration>0&&offset>=duration;
+    const o=settle?Math.ceil(offset):Math.floor(offset);
+    render(await (await fetch("/state?"+o,{method:settle?"POST":"GET",signal:AbortSignal.timeout(2500)})).json());
   }catch{show("notice","Monitor disconnected · showing the last good frame");for(const id of ["likely","value"])show(id,"No pick · disconnected");}
   finally{busy=false;}
 }

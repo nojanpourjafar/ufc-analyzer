@@ -3,7 +3,6 @@
 import argparse
 import json
 import math
-import os
 import re
 import sys
 import time
@@ -381,8 +380,6 @@ class Fight:
         now = self.at(o)
         if self.start is not None and now >= self.end:
             raise ValueError("The fight is over")
-        if self.ledger.trades and now < self.ledger.trades[-1]["ts"]:
-            self.rewind()
         s = self.state(now)
         q = s["market"].get(side)
         if not q:
@@ -410,7 +407,12 @@ class Fight:
         else:
             price = q["bid"]
             reason = {"list": None, "model_p": s["p"][side], "price": price, "text": "Manual " + source}
-        return self.ledger.trade(action, side, qty, float(price), reason, clock, now)
+        ledger = self.ledger
+        if ledger.trades and now < ledger.trades[-1]["ts"]:
+            ledger = ledger.fork()
+        row = ledger.trade(action, side, qty, float(price), reason, clock, now)
+        self.ledger = ledger
+        return row
 
     def timeline(self, step=15):
         """Replay-only series for the whole-fight plot, from the same causal state used on screen."""
@@ -495,12 +497,10 @@ def save_mark(fight, args):
         "source": "person",
         "received": time.time(),
     }
-    path = LABELS / "ringside_marks.jsonl"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a") as f:
-        f.write(json.dumps(row, allow_nan=False) + "\n")
-        f.flush()
-        os.fsync(f.fileno())
+    from scripts.ufc_feedback import append_event, locked_file
+
+    with locked_file(LABELS / "ringside_marks.jsonl") as stream:
+        append_event(stream, row)
     return row
 
 
@@ -869,19 +869,7 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/state" and getattr(fight, "review", False):
             self.send({"review": True, "fight": fight.key, "names": fight.names})
         elif url.path == "/state":
-            now = time.time()
-            if fight.start is not None:
-                if not url.query.isdigit() or len(url.query) > 5:
-                    return self.send_error(400)
-                now = min(fight.end, fight.start + int(url.query))
-            with fight.lock:
-                if fight.start is not None and now >= fight.end:
-                    fight.settle()
-                state = fight.state(now)
-                state["paper"] = fight.ledger and fight.ledger.summary(
-                    {k: v["bid"] for k, v in state["market"].items()}
-                )
-            self.send(state)
+            self.send_state(fight, url.query)
         elif url.path == "/bug":
             query = dict(p.split("=", 1) for p in url.query.split("&") if "=" in p)
             try:
@@ -905,6 +893,21 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.send_error(404)
 
+    def send_state(self, fight, query, *, settle=False):
+        now = time.time()
+        if fight.start is not None:
+            if not re.fullmatch(r"[0-9]{1,5}", query):
+                return self.send_error(400)
+            now = fight.at(int(query))
+        with fight.lock:
+            if settle and fight.start is not None and now >= fight.end:
+                fight.settle()
+            state = fight.state(now)
+            state["paper"] = fight.ledger and fight.ledger.summary(
+                {k: v["bid"] for k, v in state["market"].items()}
+            )
+        self.send(state)
+
     def do_POST(self):
         # Browser-only loopback requests. Never forward footage or accept file paths.
         if (
@@ -912,15 +915,18 @@ class Handler(BaseHTTPRequestHandler):
             or self.headers.get("Host") != self.server.host
         ):
             return self.send_error(403)
+        url = urlsplit(self.path)
+        selected = self.server.fight
         try:
+            if url.path == "/state" and getattr(selected, "start", None) is not None:
+                return self.send_state(selected, url.query, settle=True)
             from scripts import ufc_feedback as feedback
 
             size = int(self.headers["Content-Length"])
             if not 0 < size <= 512000:
                 raise ValueError("Invalid request size")
             raw = self.rfile.read(size)
-            fight = self.server.fight.key
-            selected = self.server.fight
+            fight = selected.key
             indexed = hasattr(selected, "player")
             if self.path.startswith("/paper/"):
                 args = json.loads(raw)
@@ -980,8 +986,8 @@ class Handler(BaseHTTPRequestHandler):
                         args["key"],
                         args["position"],
                         args["control"],
-                        submission=args.get("submission"),
-                        false_alarm=args.get("false_alarm"),
+                        submission=args.get("submission", False),
+                        false_alarm=args.get("false_alarm", False),
                         attacker=args.get("attacker"),
                         sub_type=args.get("sub_type"),
                         request_id=args.get("request_id"),

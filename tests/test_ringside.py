@@ -296,3 +296,65 @@ def test_bug_refuses_times_past_any_video(monkeypatch, tmp_path):
     index.write_text(json.dumps([{"path": "clip.mp4", "names": ["A", "B"]}]))
     monkeypatch.setattr(dataset, "INDEX", index)
     assert ufc_ringside.bug_for("clip.mp4", 1e308) == {"read": False, "why": "time outside the video"}
+
+
+def test_state_get_is_read_only_and_post_settles(tmp_path):
+    from types import SimpleNamespace
+
+    from ufc_analyzer import paper
+
+    f = replay_with_market()
+    f.ledger = paper.Ledger(tmp_path, "t")
+    f.trade("buy", "a", 1, "likely", 361)
+    f.results = {"a": "yes", "b": "no"}
+    handler = screen.Handler.__new__(screen.Handler)
+    handler.server = SimpleNamespace(host="localhost:8765", fight=f)
+    handler.path = "/state?400"
+    handler.headers = {"Host": handler.server.host}
+    responses = []
+    handler.send = handler.send_error = responses.append
+    handler.do_GET()
+    assert responses[-1]["paper"]["positions"]
+    assert len(f.ledger.trades) == 1
+    handler.do_POST()
+    assert responses[-1] == 403
+    assert len(f.ledger.trades) == 1
+    handler.headers["Origin"] = "http://" + handler.server.host
+    handler.path = "/state?399"
+    handler.do_POST()
+    assert len(f.ledger.trades) == 1
+    handler.path = "/state?400"
+    handler.do_POST()
+    handler.do_POST()
+    assert responses[-1]["paper"]["settled"]
+    assert len(f.ledger.trades) == 2
+
+
+def test_ringside_mark_survives_torn_tail(tmp_path, monkeypatch):
+    import json
+
+    monkeypatch.setattr(screen, "LABELS", tmp_path)
+    path = tmp_path / "ringside_marks.jsonl"
+    path.write_bytes(b"{")
+    row = screen.save_mark("f1", {"video": "a.mp4", "t": 12.5, "label": "finish"})
+    assert json.loads(path.read_bytes().splitlines()[-1]) == row
+
+
+@pytest.mark.parametrize(
+    "action,side,qty,source,error",
+    [
+        ("buy", "b", 1, "likely", "quote"),
+        ("buy", "a", 0, "likely", "Quantity"),
+        ("sell", "a", 1, "sell", "Not enough"),
+    ],
+)
+def test_invalid_earlier_trade_keeps_ledger(tmp_path, action, side, qty, source, error):
+    from ufc_analyzer import paper
+
+    f = replay_with_market()
+    ledger = f.ledger = paper.Ledger(tmp_path, "t")
+    f.trade("buy", "a", 1, "likely", 365)
+    with pytest.raises(ValueError, match=error):
+        f.trade(action, side, qty, source, 362)
+    assert f.ledger is ledger
+    assert len(ledger.trades) == 1

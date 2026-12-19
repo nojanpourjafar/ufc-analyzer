@@ -14,6 +14,7 @@ import random
 import re
 import time
 from collections import defaultdict, deque
+from contextlib import contextmanager
 from itertools import zip_longest
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -28,7 +29,6 @@ from ufc_analyzer.inplay import ROOT
 from ufc_analyzer.inplay_data import timeline
 from ufc_analyzer.vision import gates
 from ufc_analyzer.vision.dataset import _write as save
-from ufc_analyzer.vision.position_model import read_labels
 
 ATTEMPTS = dict(zip("12345", ("rear naked choke", "guillotine", "armbar", "triangle", "other")))
 POSITIONS = dict(zip("gmhdke", ("guard", "mount", "half guard", "side control", "back control", "standing")))
@@ -50,6 +50,14 @@ def read(name, default):
     return json.loads(path.read_text()) if path.exists() else default
 
 
+@contextmanager
+def locked_file(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+b") as stream:
+        fcntl.flock(stream, fcntl.LOCK_EX)
+        yield stream
+
+
 def mark(fight, video, t, key, *, sha256=None, fighter=None, repeat=None, source="person", request_id=None):
     """Indexed marks include a slot. Legacy side keys attach to the last mark."""
     if (
@@ -66,12 +74,10 @@ def mark(fight, video, t, key, *, sha256=None, fighter=None, repeat=None, source
         or key not in ((*KEYS, "a", "b", "u") if sha256 is None else (*INDEX_KEYS, "u"))
     ):
         raise ValueError("invalid feedback")
-    with LOCK:
-        ROOT.mkdir(exist_ok=True)
+    path = ROOT / ("feedback.json.lock" if sha256 is None else "index_feedback.jsonl")
+    with LOCK, locked_file(path) as stream:
         if sha256 is not None:
-            with (ROOT / "index_feedback.jsonl").open("a+b") as stream:
-                fcntl.flock(stream, fcntl.LOCK_EX)
-                return _record(stream, fight, video, t, key, sha256, fighter, repeat, source, request_id)
+            return _record(stream, fight, video, t, key, sha256, fighter, repeat, source, request_id)
         labels = read("feedback.json", [])
         if key in "abu":
             i = next(
@@ -220,7 +226,13 @@ def _record(stream, fight, video, t, key, sha256, fighter, repeat, source, reque
         if key in ATTEMPTS or key in POSITIONS:
             item["type"] = ATTEMPTS.get(key) or POSITIONS[key]
     item.update(id=request_id or uuid4().hex, received=time.time())
-    line = json.dumps(item, allow_nan=False).encode() + b"\n"
+    append_event(stream, item)
+    return item
+
+
+def append_event(stream, row):
+    """Append to an exclusively locked JSONL stream, isolating any incomplete tail."""
+    line = json.dumps(row, allow_nan=False).encode() + b"\n"
     if stream.seek(0, os.SEEK_END):
         stream.seek(-1, os.SEEK_END)
         if stream.read(1) != b"\n":
@@ -228,7 +240,6 @@ def _record(stream, fight, video, t, key, sha256, fighter, repeat, source, reque
     stream.write(line)
     stream.flush()
     os.fsync(stream.fileno())
-    return item
 
 
 def _repeats(rows):
@@ -414,26 +425,36 @@ def contact_events():
     path = contact_path()
     if not path.exists():
         return []
-    rows = []
     with LOCK, path.open("rb") as stream:
         fcntl.flock(stream, fcntl.LOCK_SH)
-        for number, line in enumerate(stream, 1):
-            try:
-                row = json.loads(line)
-                if not isinstance(row["id"], str) or not (
-                    "undo" in row or (row["position"] in CONTACT_POSITIONS and row["source"])
-                ):
-                    raise ValueError
-                rows.append(row)
-            except (ValueError, KeyError, TypeError):
-                logging.getLogger(__name__).warning("Skipping corrupt contact label at line %d", number)
-    return rows
+        return list(_contact_events(stream))
+
+
+def _contact_events(stream):
+    stream.seek(0)
+    for number, line in enumerate(stream, 1):
+        try:
+            row = json.loads(line)
+            if not isinstance(row["id"], str) or not (
+                isinstance(row["undo"], str)
+                if "undo" in row
+                else isinstance(row["key"], str) and row["position"] in CONTACT_POSITIONS and row["source"]
+            ):
+                raise ValueError
+        except (ValueError, KeyError, TypeError, RecursionError):
+            logging.getLogger(__name__).warning("Skipping corrupt contact label at line %d", number)
+            continue
+        yield row
 
 
 def contact_live():
     """Label events in order with every undone one removed (an undo removes exactly its target)."""
+    return _contact_live(contact_events())
+
+
+def _contact_live(events):
     live = []
-    for row in contact_events():
+    for row in events:
         if "undo" in row:
             live = [r for r in live if r["id"] != row["undo"]]
         else:
@@ -468,7 +489,10 @@ def contact_next(plan):
 
 def contact_progress():
     """Pilot-minimum counts from the same code the training script uses, plus the minimums themselves."""
-    counts = gates.pilot_progress(read_labels(contact_path()))
+    active = {r["key"]: r for r in contact_live() if r["source"] == "person"}
+    counts = gates.pilot_progress(
+        [r for r in active.values() if not r.get("blind") and not r["key"].startswith("r:")]
+    )
     return {**{k: v for k, v in counts.items() if k != "audit"}, **gates.MINIMUMS}
 
 
@@ -496,6 +520,8 @@ def contact_save(
     window = next((w for w in plan if w["key"] == key), None)
     if window is None or position not in CONTACT_POSITIONS or control not in CONTACT_CONTROLS:
         raise ValueError("invalid contact label")
+    if type(submission) is not bool or type(false_alarm) is not bool:
+        raise ValueError("submission and false_alarm must be booleans")
     if attacker not in (None, "A", "B") or sub_type not in (None, *SUBMISSION_TYPES):
         raise ValueError("invalid contact label")
     if not isinstance(request_id, str) or not re.fullmatch("[a-f0-9]{32}", request_id):
@@ -508,8 +534,8 @@ def contact_save(
         "blind": window["blind"],
         "position": position,
         "control": "none" if position == "apart" else control,
-        "submission": bool(submission),
-        "false_alarm": bool(false_alarm),
+        "submission": submission,
+        "false_alarm": false_alarm,
         "attacker": attacker if submission else None,
         "sub_type": sub_type if submission else None,
         "source": "person",
@@ -519,43 +545,27 @@ def contact_save(
 
 
 def contact_undo(request_id):
-    rows = contact_live()
-    if not rows:
-        raise ValueError("nothing to undo")
-    return _contact_append({"id": request_id, "undo": rows[-1]["id"], "received": time.time()}, request_id)
+    return _contact_append(None, request_id)
 
 
 def _contact_append(row, request_id):
     if not isinstance(request_id, str) or not re.fullmatch("[a-f0-9]{32}", request_id):
         raise ValueError("Invalid request ID")
-    path = contact_path()
-    with LOCK:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a+b") as stream:
-            fcntl.flock(stream, fcntl.LOCK_EX)
-            old = next((r for r in contact_events_locked(stream) if r.get("id") == request_id), None)
-            if old is not None:
-                if "undo" not in row and {**old, "received": 0} != {**row, "received": 0}:
-                    raise ValueError("request ID already used for a different label")
-                return {"saved": True}
-            line = json.dumps(row, allow_nan=False).encode() + b"\n"
-            if stream.seek(0, os.SEEK_END):
-                stream.seek(-1, os.SEEK_END)
-                if stream.read(1) != b"\n":
-                    line = b"\n" + line
-            stream.write(line)
-            stream.flush()
-            os.fsync(stream.fileno())
+    with LOCK, locked_file(contact_path()) as stream:
+        events = list(_contact_events(stream))
+        old = next((event for event in events if event["id"] == request_id), None)
+        if old is not None:
+            same = "undo" in old if row is None else {**old, "received": 0} == {**row, "received": 0}
+            if not same:
+                raise ValueError("request ID already used for a different label")
+            return {"saved": True}
+        if row is None:
+            live = _contact_live(events)
+            if not live:
+                raise ValueError("nothing to undo")
+            row = {"id": request_id, "undo": live[-1]["id"], "received": time.time()}
+        append_event(stream, row)
     return {"saved": True}
-
-
-def contact_events_locked(stream):
-    stream.seek(0)
-    for line in stream:
-        try:
-            yield json.loads(line)
-        except ValueError:
-            continue
 
 
 def swap_ab(row):
