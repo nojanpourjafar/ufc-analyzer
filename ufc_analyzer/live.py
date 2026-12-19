@@ -166,7 +166,8 @@ def append_picks(path: Path, picks: pd.DataFrame) -> tuple[pd.DataFrame, int]:
     log = read_log(path)
     # keyed on the fighters too: a late replacement keeps ESPN's fight id but is a new fight to predict
     seen = set(_bout_keys(log))
-    new = picks[[k not in seen for k in _bout_keys(picks)]]
+    keys = pd.Series(_bout_keys(picks), index=picks.index)
+    new = picks.loc[~keys.isin(seen) & ~keys.duplicated()]
     if new.empty:
         return log, 0
     path.parent.mkdir(parents=True, exist_ok=True)
