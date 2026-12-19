@@ -137,7 +137,11 @@ def main():
             args.out.parent.mkdir(parents=True, exist_ok=True)
             save(args.out, payload)
             print(args.out)
-    except (ValueError, FileNotFoundError) as e:
+    except FileNotFoundError as e:
+        if Path(e.filename or "").name.startswith("ufc_"):
+            p.error(f"{e.filename} is missing: python scripts/ufc_inplay.py fetch")
+        p.error(str(e))
+    except ValueError as e:
         p.error(str(e))
 
 

@@ -75,7 +75,11 @@ monitor and review the experiment</a></p></section>"""
 
 if __name__ == "__main__":
     argparse.ArgumentParser(description=__doc__).parse_args()
-    data = json.dumps([snapshot(key) for key in BOUTS], separators=(",", ":"), allow_nan=False)
+    try:
+        snaps = [snapshot(key) for key in BOUTS]
+    except ValueError as e:  # the message names the fetch command
+        raise SystemExit(str(e)) from None
+    data = json.dumps(snaps, separators=(",", ":"), allow_nan=False)
     payload = '<script type="application/json" id="fight-data">' + data.replace("<", "\\u003c") + "</script>"
     html = page(
         "Ringside · UFC fight replay",
