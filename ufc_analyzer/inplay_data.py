@@ -35,13 +35,20 @@ def db():
     return c
 
 
-def empty_plays(url, payload):
-    """A plays page cached before a card finished is empty and must be fetched again."""
+def empty_plays(url, payload, received=None):
+    """A plays page cached before a card finished (empty, or still running when fetched) is fetched again."""
     if "/plays" not in url:
         return False
     try:
-        return not json.loads(payload).get("items")
-    except (ValueError, AttributeError):
+        items = json.loads(payload).get("items")
+        if not items or received is None:
+            return not items
+        plays = [r for r in items if isinstance(r, dict)]
+        last = max((stamp(r["wallclock"]) for r in plays if r.get("wallclock") is not None), default=0)
+        over = any("fight over" in json.dumps(r).lower() for r in items)
+        # shortcut: a feed with no end play stays cached once fetched 6 h after its last play
+        return not over and received - last < 6 * 3600
+    except (ValueError, AttributeError, TypeError):
         return True
 
 
@@ -49,8 +56,8 @@ def get(c, url, refresh=False, **params):
     if params:
         url += "?" + urlencode(params)
     if not refresh:
-        cached = c.execute("select payload from responses where url=?", (url,)).fetchone()
-        if cached and not empty_plays(url, cached[0]):
+        cached = c.execute("select payload, received from responses where url=?", (url,)).fetchone()
+        if cached and not empty_plays(url, *cached):
             return cached[0]
     for attempt in range(6):
         if shutil.disk_usage(ROOT).free < 13 * 1024**3:
@@ -202,9 +209,15 @@ def candle(row):
         if side.get("close") is not None:
             raw = side["close"]
             # Historical fixed-point dollar strings coexist with legacy integer cents.
-            if isinstance(raw, float) and raw <= 1 or isinstance(raw, str) and "." in raw:
+            if (
+                isinstance(raw, float)
+                and raw <= 1
+                and not raw.is_integer()
+                or isinstance(raw, str)
+                and "." in raw
+            ):
                 return float(raw)
-            return int(raw) / 100
+            return int(float(raw)) / 100
 
     return (
         int(row["end_period_ts"]),
@@ -292,6 +305,6 @@ def depth_history(c, ticker, max_gap=5):
         bid = (
             max(float(p) for p, size in yes if float(size) > 0) if any(float(s) > 0 for _, s in yes) else None
         )
-        no_price, qty = max(((float(p), float(q)) for p, q in no), default=(0, 0))
+        no_price, qty = max(((float(p), float(q)) for p, q in no if float(q) > 0), default=(0, 0))
         rows.append({"ts": ts, "status": status, "size": qty, "bid": bid, "ask": round(1 - no_price, 6)})
     return rows
