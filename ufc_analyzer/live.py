@@ -13,7 +13,7 @@ from tempfile import NamedTemporaryFile
 import numpy as np
 import pandas as pd
 
-from ufc_analyzer.backtest import live_k
+from ufc_analyzer.backtest import FIRST_YEAR, live_k
 from ufc_analyzer.features import FEATURES, FighterHistory, build_features
 from ufc_analyzer.market import american_to_decimal, name_key, no_vig_prob
 from ufc_analyzer.model import LogisticModel, fit, predict
@@ -57,16 +57,18 @@ class LiveModel:
 
     def matchup(self, a: str, b: str, when: pd.Timestamp) -> tuple[float, float, pd.Series]:
         """(P(a wins), Elo's P(a wins), each feature's contribution to a's log-odds)."""
+        if when.normalize() <= self.trained_through.normalize():
+            raise ValueError("matchup date must be after the last training date")
         row = self.hist.features(a, b, when)
         x = np.array([[row[f] for f in FEATURES]], dtype=float)
         contrib = pd.Series(self.model.coef * np.nan_to_num(x[0]) / self.model.scale, index=FEATURES)
         return float(predict(self.model, x)[0]), self.hist.elo.win_prob(a, b), contrib
 
 
-def train_live(tables: dict[str, pd.DataFrame]) -> LiveModel:
+def train_live(tables: dict[str, pd.DataFrame], first_year: int = FIRST_YEAR) -> LiveModel:
     """The backtested model, refit on every fight so far."""
     fights = tables["fights"]
-    k = live_k(fights)
+    k = live_k(fights, first_year)
     X, hist = build_features(fights, tables["fight_stats"], tables["fighters"], k)
     decisive = (fights["result"] != 0.5).to_numpy()
     model = fit(X[FEATURES].to_numpy(float)[decisive], fights["result"].to_numpy()[decisive])

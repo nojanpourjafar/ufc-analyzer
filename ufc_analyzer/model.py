@@ -2,7 +2,7 @@
 
 Every feature is "fighter_a minus fighter_b", and the model has no intercept, so it is symmetric by
 construction: swapping the two fighters flips every feature's sign and gives exactly 1 - p.
-Unknown features (a debut, a missing reach) count as 0, meaning "no known difference".
+Unknown differences (e.g. a missing reach) count as 0, meaning "no known difference".
 """
 
 from __future__ import annotations

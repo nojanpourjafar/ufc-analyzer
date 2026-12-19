@@ -4,6 +4,7 @@ import json
 
 import numpy as np
 import pandas as pd
+import pytest
 from test_features_model_market import _sim
 
 from ufc_analyzer import site
@@ -70,6 +71,26 @@ def _tables():
         }
     )
     return {"fights": fights, "fight_stats": stats, "fighters": profiles, "odds": odds}
+
+
+def test_live_and_backtest_freeze_feature_k_before_the_first_test_year():
+    tables = _tables()
+    tables["fights"] = (
+        tables["fights"]
+        .iloc[:3]
+        .assign(
+            date=pd.to_datetime(["2009-12-31", "2010-01-01", "2011-01-01"]),
+            fighter_a="A",
+            fighter_b="B",
+            result=1.0,
+        )
+    )
+    # One prior bout ties the grid. Only after the rematch is a large K rewarded.
+    lm = train_live(tables)
+    assert lm.k == run_backtest(tables).k_features == 16
+    assert train_live(tables, first_year=2011).k == run_backtest(tables, first_year=2011).k_features == 96
+    with pytest.raises(ValueError, match="after the last training date"):
+        lm.matchup("A", "B", pd.Timestamp("2011-01-01 23:00"))
 
 
 def test_picks_skip_started_fights_and_the_log_never_rewrites(tmp_path):

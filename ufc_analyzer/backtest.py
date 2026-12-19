@@ -14,9 +14,10 @@ from ufc_analyzer.market import attach_odds, paper_bets
 from ufc_analyzer.model import walk_forward_model
 
 K_GRID = (16.0, 24.0, 32.0, 48.0, 64.0, 96.0)
+FIRST_YEAR = 2010
 
 
-def walk_forward(fights: pd.DataFrame, ks=K_GRID, first_year: int = 2010) -> pd.DataFrame:
+def walk_forward(fights: pd.DataFrame, ks=K_GRID, first_year: int = FIRST_YEAR) -> pd.DataFrame:
     """Elo only. Return the decisive fights from first_year on, with p_a (pre-fight P(fighter_a wins)) and k.
 
     For each test year Y, K is the value with the lowest log loss on decisive fights dated before Y.
@@ -44,14 +45,17 @@ def walk_forward(fights: pd.DataFrame, ks=K_GRID, first_year: int = 2010) -> pd.
 
 def best_k(fights: pd.DataFrame, before_year: int, ks=K_GRID) -> float:
     """The Elo K with the lowest log loss on decisive fights dated before before_year."""
-    y = fights["result"].to_numpy(dtype=float)
-    past = (fights["date"].dt.year.to_numpy() < before_year) & (y != 0.5)
-    return min(ks, key=lambda k: log_loss(run_elo(fights, k)[0][past], y[past]))
+    history = fights[fights["date"].dt.year < before_year]
+    y = history["result"].to_numpy(dtype=float)
+    decisive = y != 0.5
+    if not decisive.any():
+        raise ValueError(f"no decisive fights before {before_year} to choose K from")
+    return min(ks, key=lambda k: log_loss(run_elo(history, k)[0][decisive], y[decisive]))
 
 
-def live_k(fights: pd.DataFrame) -> float:
-    """K for predictions made today: chosen on every fight so far (the backtest never uses this)."""
-    return best_k(fights, int(fights["date"].dt.year.max()) + 1)
+def live_k(fights: pd.DataFrame, first_year: int = FIRST_YEAR) -> float:
+    """Freeze the model's feature K before the first walk-forward year, including for live fits."""
+    return best_k(fights, first_year)
 
 
 @dataclass
@@ -62,9 +66,11 @@ class Backtest:
     k_features: float  # the Elo K inside the model's features, chosen on pre-first_year fights
 
 
-def run_backtest(tables: dict[str, pd.DataFrame], first_year: int = 2010, min_edge: float = 0.05) -> Backtest:
+def run_backtest(
+    tables: dict[str, pd.DataFrame], first_year: int = FIRST_YEAR, min_edge: float = 0.05
+) -> Backtest:
     fights = tables["fights"]
-    k = best_k(fights, first_year)
+    k = live_k(fights, first_year)
     X, _ = build_features(fights, tables["fight_stats"], tables["fighters"], k)
     p_model = walk_forward_model(fights, X[FEATURES], first_year)
     elo = walk_forward(fights, first_year=first_year)
