@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Ringside · Fight monitor</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/ringside.css">
 <body>
-<a class="skip" href="#controls">Skip to controls</a>
+<a class="skip" href="#main">Skip to main content</a>
 <header>
 <h1 class="logo">Ringside</h1>
 <div class="flag"><b id="mode">Replay</b><b>Paper</b></div>
@@ -9,7 +9,7 @@
 <div class="ages" id="ages" role="status"></div>
 </header>
 <div class="reason"><span id="notice" aria-live="polite">Loading…</span><span id="basis"></span></div>
-<main>
+<main id="main" tabindex="-1">
 <figure class="stage">
 <video id="video" playsinline muted controls hidden aria-label="Fight video"></video>
 <canvas id="pose" aria-hidden="true"></canvas><div class="posenote" id="posenote" role="status"></div>
