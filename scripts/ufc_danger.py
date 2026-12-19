@@ -46,7 +46,10 @@ def build_labels(data=DATA):
             events += found
             row = finish.get((day, frozenset((name_key(a), name_key(b)))))
             if row is not None:
-                events.append(dg.result_event(fight, row.round, row.minutes))
+                try:
+                    events.append(dg.result_event(fight, row.round, row.minutes, lengths[fight]))
+                except ValueError as e:
+                    print(f"skipped finish: {e}", file=sys.stderr)
     return events, covered, lengths
 
 
@@ -100,7 +103,7 @@ def main(argv=None):
     args = p.parse_args(argv)
     events, covered, lengths = build_labels()
     args.out.mkdir(parents=True, exist_ok=True)
-    (args.out / "labels.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+    dg.write_atomic(args.out / "labels.jsonl", "".join(json.dumps(e) + "\n" for e in events))
     report = {
         "label_counts": {
             f"{s}/{k}": n for (s, k), n in Counter((e["source"], e["kind"]) for e in events).items()
@@ -143,7 +146,7 @@ def main(argv=None):
         )
         dg.DangerStage(heads, horizon=args.horizon).save(args.out)
         report["trained_heads"] = [k for k, h in heads.items() if h]
-    (args.out / "report.json").write_text(json.dumps(report, indent=1))
+    dg.write_atomic(args.out / "report.json", json.dumps(report, indent=1))
     print(json.dumps(report, indent=1))
     return 0
 
