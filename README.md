@@ -103,7 +103,9 @@ These are speed and robustness checks on untrained stages; the trading quotes in
 
 The full ordered sequence, with footage setup, is in [INPLAY.md](INPLAY.md#fight-vision).
 
-<!-- A second figure, docs/figures/ringside.png (Ringside with KO and submission prices), can go here once that file exists. -->
+![Ringside replaying Adesanya vs Kopylov in round 1, with the momentum plot and Kalshi paper prices for the win, KO and submission markets](docs/figures/ringside.png)
+
+Ringside's momentum plot and Kalshi paper prices (win, KO and submission) in round 1 of Adesanya vs Kopylov, shown without video.
 
 ### Status and limits
 
