@@ -144,7 +144,7 @@ Needs Python 3.10 or newer.
 git clone https://github.com/nojanpourjafar/ufc-analyzer.git && cd ufc-analyzer
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-python -m pytest -q                  # 23 offline tests
+python -m pytest -q                  # offline tests; video tests skip without the vision extra
 
 python scripts/ufc_fetch.py          # download every UFC result, fight stats, fighter profiles and odds into data/
 python scripts/ufc_backtest.py       # the full walk-forward backtest (a few seconds)
@@ -152,6 +152,7 @@ python scripts/ufc_backtest.py       # the full walk-forward backtest (a few sec
 
 To predict the next card and rebuild the site locally: `python scripts/ufc_live.py` (then open `docs/index.html`).
 To redraw the charts in `docs/figures/`: `pip install -e ".[charts]"`, then `python scripts/ufc_charts.py`.
+For the video tools (pose tracking, Ringside, labeling): `pip install -e ".[vision]"`. Run `UFC_FULL=1 python -m pytest -q` to make a missing video decoder fail the tests instead of skipping them.
 
 ## Predict a fight
 
