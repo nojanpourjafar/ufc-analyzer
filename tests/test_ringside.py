@@ -284,3 +284,15 @@ def test_pose_uses_the_current_cache_and_says_when_missing(tmp_path, monkeypatch
     assert got["rows"][0]["bodies"][0] is not None and got["rows"][0]["bodies"][1] is None
     monkeypatch.setattr(pipeline, "TRACKER_VERSION", pipeline.TRACKER_VERSION + 1)
     assert screen.pose_for("v.mp4") is None  # a bump hides the old file
+
+
+def test_bug_refuses_times_past_any_video(monkeypatch, tmp_path):
+    import json
+
+    from scripts import ufc_ringside
+    from ufc_analyzer.vision import dataset
+
+    index = tmp_path / "index.json"
+    index.write_text(json.dumps([{"path": "clip.mp4", "names": ["A", "B"]}]))
+    monkeypatch.setattr(dataset, "INDEX", index)
+    assert ufc_ringside.bug_for("clip.mp4", 1e308) == {"read": False, "why": "time outside the video"}

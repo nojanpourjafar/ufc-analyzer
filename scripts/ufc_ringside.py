@@ -516,6 +516,8 @@ def bug_for(video, t):
     )
     if not item or not math.isfinite(t) or t < 0:
         return {"read": False, "why": "no stored file for this video"}
+    if t > 6 * 3600:  # no fight video is longer; refuse before seeking the decoder
+        return {"read": False, "why": "time outside the video"}
     path = INDEX.parent / item["path"]
     bug = broadcast.read_file_bug(path, t, tuple(item.get("names") or ()))
     out = {"read": bug is not None, "audio": broadcast.audio_present(path), "names": item.get("names")}

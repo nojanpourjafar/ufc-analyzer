@@ -247,6 +247,7 @@ const session=crypto.randomUUID();
 let pose=null, name="", serial=0, pending=false, lastFrame=null, lastMediaTime=-1, fps=0, frames=0, lastSeen=null, busyBug=false;
 function stop(){
   serial++;pose=null;drawPose();show("posenote",""); name=""; lastFrame=null;lastMediaTime=-1;fps=0;
+  lastSeen=null;show("graphic","Graphic · not read yet");show("audio","Audio · not read yet");
   video.srcObject?.getTracks().forEach(t=>t.stop());
   video.srcObject=null;
   if(video.src)URL.revokeObjectURL(video.src);
