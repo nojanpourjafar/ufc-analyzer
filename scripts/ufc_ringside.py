@@ -1121,7 +1121,11 @@ class Handler(BaseHTTPRequestHandler):
             video = args["video"]
             if not video or Path(video).name != video or video in (".", ".."):
                 raise ValueError("Use a video basename")
-            extra = {} if indexed or self.path != "/mark" else {"target": args.get("id")}
+            extra = (
+                {}
+                if indexed or self.path != "/mark"
+                else {"target": args.get("id"), "expect": args.get("expect")}
+            )
             if indexed:
                 if video != selected.path.name:
                     raise ValueError("Wrong video")

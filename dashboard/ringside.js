@@ -454,29 +454,40 @@ async function undoTop(stack,post,current){
   if(e.saved){
     if(e.fight!==current)return "Undo failed · this mark belongs to another session, entry kept";
     // an edit goes back to exactly the previous fighter (or none) with one more edit; a label is removed by its id
-    const body=e.edit?{key:e.prev?e.prev.toLowerCase():"n",id:e.id,t:e.t,video:e.video}
-      :e.market?{label:"undo",undo:e.id,o:e.o,t:e.t,video:e.video}:{key:"u",id:e.id,t:e.t,video:e.video};
+    if(!e.id)return "Undo failed · this mark has no id, entry kept";
+    // the server refuses an undo when the row was edited since (expect = the revision this entry left it at)
+    const body=e.edit?{key:e.prev?e.prev.toLowerCase():"n",id:e.id,expect:e.rev,t:e.t,video:e.video}
+      :e.market?{label:"undo",undo:e.id,o:e.o,t:e.t,video:e.video}:{key:"u",id:e.id,expect:e.rev,t:e.t,video:e.video};
     try{
       const r=await post(e.market&&!e.edit,body);
       if(r.error)return "Undo failed · "+r.error+" · entry kept";
+      // the restored state is what the entry below recorded, at the row's new revision
+      const below=stack.slice(0,-1).findLast(x=>x.id===e.id&&!x.market);
+      if(e.edit&&below)below.rev=r.rev;
     }catch{return "Undo failed · could not reach local labels, entry kept";}
   }
   stack.pop();
   return e.edit?"Fighter edit undone · "+(e.prev?"restored "+e.prev.toUpperCase():"fighter cleared"):"Last mark removed";
 }
 function save(key,text,market,label){
-  return inOrder(()=>saveNow(key,text,market,label));
+  // the moment of the keypress, not of whenever the queue gets to it
+  const cap={ready:!name||clipReady(),t:name?video.currentTime:null,o:offset,name,fight:session,d};
+  return inOrder(()=>saveNow(key,text,market,label,cap));
 }
-async function saveNow(key,text,market,label){
-  const when=d?.replay?"R"+d.n+" "+mmss(Math.max(0,d.n*300-d.seconds)):"Live";
-  const m={text:when+" · "+text,market,o:offset,delay:null,saved:false,video:name,fight:session,t:null,edit:false,id:null};
-  if(name&&!clipReady())return say("Video is still cueing · key ignored, press again");
+async function saveNow(key,text,market,label,cap){
+  const dd=cap.d,name=cap.name;
+  const when=dd?.replay?"R"+dd.n+" "+mmss(Math.max(0,dd.n*300-dd.seconds)):"Live";
+  const m={text:when+" · "+text,market,o:cap.o,delay:null,saved:false,video:name,fight:cap.fight,t:null,edit:false,id:null,rev:0};
+  if(name&&!cap.ready)return say("Video is still cueing · key ignored, press again");
   if(name&&(key||label)){
-    const t=video.currentTime;
+    const t=cap.t,fix=key==="a"||key==="b";
+    // a fighter edit names the newest label this tab saved for this clip, so another tab's row is never touched
+    const own=fix&&marks.findLast(x=>x.saved&&!x.market&&x.id&&x.video===name&&x.fight===cap.fight);
+    if(fix&&!own)return say("Mark a moment first");
     try{
-      const r=await (await fetch(label?"/ringside/mark":"/mark",{method:"POST",body:JSON.stringify(label?{label,o:offset,t,video:name}:{key,t,video:name})})).json();
+      const r=await (await fetch(label?"/ringside/mark":"/mark",{method:"POST",body:JSON.stringify(label?{label,o:cap.o,t,video:name}:{key,t,video:name,...(fix&&{id:own.id})})})).json();
       if(r.error){say(r.error);return;}
-      m.text+=" · saved at "+t.toFixed(1)+"s";m.saved=true;m.t=t;m.id=r.id;
+      m.text+=" · saved at "+t.toFixed(1)+"s";m.saved=true;m.t=t;m.id=r.id;m.rev=r.rev||0;
       if(key==="a"||key==="b"){m.edit=true;m.key=key;m.prev=r.prev||null;} // the server edits the newest label and says who it had before
     }catch{say("Could not reach local labels");return;}
   }else m.text+=" · this session only";

@@ -21,11 +21,12 @@ def test_keyboard_and_queue(tmp_path):
     mark("f", "a.mp4", 1.2, "p")
     mark("other", "a.mp4", 1.3, "f")
     assert mark("f", "a.mp4", 2, "a")["t"] == 1.2
-    assert mark("f", "a.mp4", 3, "2")["type"] == "guillotine"
+    typed = mark("f", "a.mp4", 3, "2")
+    assert typed["type"] == "guillotine"
     assert mark("f", "a.mp4", 3.2, "b")["fighter"] == "B"
     (tmp_path / "review_queue.json").write_text(json.dumps([{"fight": "f", "video": "a.mp4", "t": 7}]))
     assert not feedback.queue("f", "a.mp4")
-    assert mark("f", "a.mp4", 4, "u")["label"] == "undo"
+    assert mark("f", "a.mp4", 4, "u", target=typed["id"])["label"] == "undo"
     assert feedback.queue("f", "a.mp4")[0]["t"] == 7
     assert feedback.marks("f", "a.mp4")[0]["fighter"] == "A"
     assert feedback.marks("other", "a.mp4")[0]["label"] == "false alarm"

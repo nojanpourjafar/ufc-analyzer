@@ -94,6 +94,7 @@ def mark(
     source="person",
     request_id=None,
     target=None,
+    expect=None,
 ):
     """Indexed marks include a slot. Legacy side keys attach to the last mark."""
     if (
@@ -109,6 +110,8 @@ def mark(
         or not isinstance(key, str)
         or key not in ((*KEYS, "a", "b", "n", "u") if sha256 is None else (*INDEX_KEYS, "u"))
         or not (target is None or isinstance(target, str) and target)
+        or not (expect is None or type(expect) is int and expect >= 0)
+        or (sha256 is None and key == "u" and target is None)
     ):
         raise ValueError("invalid feedback")
     path = ROOT / (LEGACY_LOCK if sha256 is None else "index_feedback.jsonl")
@@ -131,11 +134,15 @@ def mark(
                     "mark a moment first" if target is None else "That mark is gone or not yours"
                 )
             item = labels[i]
+            if expect is not None and item.get("rev", 0) != expect:
+                raise ValueError("That mark was changed since; undo refused")
             before = item.get("fighter")
             if key == "u":
                 item = {**labels.pop(i), "label": "undo"}
             else:  # "n" puts a label back to no fighter
+                item.setdefault("id", uuid4().hex)  # an old row without an id gets one before it is edited
                 item["fighter"] = None if key == "n" else key.upper()
+                item["rev"] = item.get("rev", 0) + 1
                 item = {**item, "prev": before}
         else:
             item = {
