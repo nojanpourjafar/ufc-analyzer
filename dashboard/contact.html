@@ -37,6 +37,13 @@ button[value=A][aria-pressed=true]{background:var(--accent);border-color:var(--a
 .foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 32px 12px}
 #enter{background:var(--chalk);color:var(--ink);border-color:var(--chalk);font-weight:700}
 .foot p{margin:0 0 0 auto;max-width:66ch;color:var(--stone);font-size:14px;line-height:1.45}
+#alert{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:8px 32px;background:var(--accent);color:var(--ink);font-weight:700}
+#alert button{background:var(--ink);color:var(--chalk);border-color:var(--ink)}
+#alert button:focus-visible{outline-color:var(--ink);outline-offset:2px;box-shadow:0 0 0 2px var(--chalk)}
+#done{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:var(--ink);text-align:center;padding:16px}
+#done h2{font:italic 700 25px/1.05 Arial,sans-serif;letter-spacing:-.03em;text-transform:none;color:var(--chalk)}
+#done p{margin:0;color:var(--stone)}
+[aria-disabled=true]{opacity:.5;cursor:progress}
 [hidden]{display:none!important}
 @media(max-height:820px){.foot p{display:block;position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);margin:0}}
 @media(max-width:900px){
@@ -45,6 +52,7 @@ header{flex-wrap:wrap;gap:8px 16px;padding:8px 16px}
 #minimums{flex-basis:100%;order:4}
 .stage{flex:none;height:240px}
 #who{left:8px;right:8px}
+#alert{padding:8px 16px}
 #who span{font-size:16px}
 .desk{grid-template-columns:1fr;gap:16px;padding:12px 16px 8px}
 .foot{padding:8px 16px 24px}
@@ -61,10 +69,12 @@ body{height:auto;min-height:100%}
   <output id="minimums" title="Audit windows only. Minimums for the first model."></output>
   <output id="save" role="status" aria-live="polite">Loading…</output>
 </header>
+<div id="alert" role="alert" hidden><span id="why"></span><button id="retry" type="button">Retry</button></div>
 <main class="stage">
   <video id="clip" muted playsinline preload="auto" aria-label="Fight footage"></video>
   <video id="spare" muted playsinline preload="auto" hidden aria-label="Fight footage"></video>
   <div id="who" role="group" aria-label="Fighters"></div>
+  <div id="done" role="status" hidden><h2>All windows labeled</h2><p>Nothing left to label. Press U to undo the last label, or close this tab.</p></div>
 </main>
 <div class="desk" role="region" aria-label="Label choices">
   <section><h2>Position</h2><span class="keys" id="position" role="group" aria-label="Position"></span></section>
@@ -97,6 +107,17 @@ let names, view, choice, saving = false;
 let last = JSON.parse(sessionStorage.getItem("last") || "null");
 const setText = (el, text) => { if (el.textContent !== text) el.textContent = text; }; // announce real changes only
 const status = text => setText($("save"), text);
+// A failed action keeps its draft; the banner says why and offers the same action again.
+let retry;
+const fail = (what, error, again) => {
+  const why = error.name === "TimeoutError" ? "the server took too long" : error instanceof TypeError ? "cannot reach the server" : error.message;
+  retry = again;
+  setText($("why"), what + " failed: " + why + (what === "Save" ? ". Your label is kept." : "."));
+  $("alert").hidden = false;
+  status(what + " failed");
+};
+const clearFail = () => { retry = null; $("alert").hidden = true; };
+$("retry").onclick = () => retry?.();
 const id = () => crypto.randomUUID().replaceAll("-", "");
 async function post(path, data = {}) {
   const response = await fetch(path, {
@@ -123,7 +144,11 @@ function pick(field, value) {
 function show(next) {
   view = next;
   clip.pause();
+  clearFail();
   const item = view.item;
+  $("done").hidden = !!item;
+  $("who").hidden = !item;
+  for (const el of [document.querySelector(".desk"), ...["enter", "same", "play", "replay"].map($)]) el.hidden = !item;
   $("bar").firstChild.style.width = (100 * view.done / view.total) + "%";
   $("bar").setAttribute("aria-valuenow", Math.round(100 * view.done / view.total));
   setText($("progress"), (item ? (view.done + 1) + " of " + view.total : "All windows labeled")
@@ -132,7 +157,7 @@ function show(next) {
   if (m) setText($("minimums"), "audit contacts " + m.contacts + "/" + m.audit_contacts + " · " + m.contact_fights + "/"
     + m.audit_fights + " fights · windows with a clear leader " + m.clear + "/" + m.clear_control + " · " + m.clear_fights + "/"
     + m.control_fights + " fights");
-  if (!item) return status("Done");
+  if (!item) { clip.removeAttribute("src"); clip.load(); return status("Done"); }
   const [a, b] = names[item.fight];
   $("who").innerHTML = "";
   for (const [cls, slot, name] of [["a", "A", a], ["b", "B", b]]) {
@@ -202,7 +227,9 @@ async function submit() {
   if (!choice.position) return status("Choose a position first");
   if (choice.position !== "apart" && !choice.control) return status("Choose who has control (1 A, 2 B, 3 none, 4 unclear)");
   saving = true;
+  $("enter").setAttribute("aria-disabled", "true");
   status("Saving…");
+  const slow = setTimeout(() => status("Saving… still waiting for the server"), 3000);
   try {
     const next = await post("/save", {
       key: view.item.key, position: choice.position, control: choice.control || "none",
@@ -215,14 +242,14 @@ async function submit() {
     show(next);
     status("Saved");
   } catch (error) {
-    status("Save failed · " + error.message + " · press Enter to retry");
-  } finally { saving = false; }
+    fail("Save", error, submit);
+  } finally { clearTimeout(slow); saving = false; $("enter").removeAttribute("aria-disabled"); }
 }
 async function undo() {
   if (saving) return;
   saving = true;
   try { sessionStorage.removeItem("draft"); show(await post("/undo", {request_id: id()})); status("Undone"); }
-  catch (error) { status("Undo failed · " + error.message); }
+  catch (error) { fail("Undo", error, undo); }
   finally { saving = false; }
 }
 function add(group, value, text, handler) {
@@ -270,9 +297,12 @@ document.addEventListener("keydown", event => {
   if (!event.repeat) act();
 });
 window.addEventListener("beforeunload", event => { if (saving) { event.preventDefault(); event.returnValue = true; } });
-try {
-  names = (await (await fetch("/state")).json()).names;
-  show(await post("/next"));
-} catch (error) { status("Cannot load · " + error.message); }
+async function boot() {
+  try {
+    names = (await (await fetch("/state", {signal: AbortSignal.timeout(15000)})).json()).names;
+    show(await post("/next"));
+  } catch (error) { fail("Load", error, boot); }
+}
+boot();
 </script>
 </html>
