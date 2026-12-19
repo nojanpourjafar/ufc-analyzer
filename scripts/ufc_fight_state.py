@@ -3,7 +3,7 @@
     python -m scripts.ufc_fight_state [--out data/fight_state_report.json]
 
 Also fits the stats in-round model (play-by-play events with their clock, no video) on fights before 2026,
-chooses its ridge penalty by whole-fight cross-validation, saves data/inround_weights.json
+chooses its ridge penalty by event-date cross-validation, saves data/inround_weights.json
 and scores 2026 against the round model every 60 active seconds.
 
 The stage is replayed fight by fight through StateModel and compared with the round model on the SAME
@@ -15,10 +15,12 @@ import argparse
 import json
 from contextlib import closing
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 
 from ufc_analyzer.inplay import METHODS, metrics, score
+from ufc_analyzer.inplay import beta as win_weights
 from ufc_analyzer.inplay_data import db, match
 from ufc_analyzer.inplay_history import FILES, ROOT, dataset, history, round_index
 from ufc_analyzer.model import _sigmoid
@@ -58,7 +60,8 @@ def run():
             side = "a_" if r.y else "b_"
             loss.append(-np.log(max(method[side + METHODS[r.m]], 1e-12)))
     y = np.array(ys)
-    return {
+    in_round_report, weights = in_round(w, train)
+    report = {
         "split": {"train_rows": len(train), "test_rows": len(test), "test_fights": int((test.n == 1).sum())},
         "state": metrics(y, state_p),
         "round_model": metrics(y, round_p),
@@ -68,15 +71,23 @@ def run():
             np.mean((np.array(state_p) - y) ** 2 - (np.array(round_p) - y) ** 2)
         ),
         "max_abs_diff_vs_round_model": drift,
-        "in_round": in_round(w),
+        "in_round": in_round_report,
         "ablation": {
             "with_video": "not available: perception model not trained (G4 needs it to improve unseen fights)"
         },
     }
+    return report, weights
 
 
-def samples(w):
+def samples(w, train):
     """One row per fight per STEP active seconds: round-model logit, event inputs (up to that second), outcome."""
+    folds = {day: i % 5 for i, day in enumerate(train.date.unique())}
+    split = train.date.map(folds)
+    # Only the winner head feeds the in-round layer. Hold out every round on the same date.
+    oof = {}
+    for fold in range(5):
+        past = train[split != fold]
+        oof[fold] = win_weights(np.stack(past.x), past.y, w["l2"])
     index, rows = round_index(), []
     with closing(db()) as c:
         for f, total, _, a, b in history():
@@ -88,6 +99,9 @@ def samples(w):
             events = fs.play_events(items)
             if not events or not np.isfinite(f.minutes):
                 continue
+            # First-round finishes may have no round-model rows on their date.
+            fold = folds.setdefault(day, len(folds) % 5)
+            win = oof[fold] if day < CUTOFF else w["win"]
             stop, done = round(f.minutes * 60), []
             for k in range(f.round):
                 if k:
@@ -97,11 +111,12 @@ def samples(w):
                         )
                     except KeyError:
                         break
-                p = fs.forecast(w, a, b, done, total)[0]["a"]
+                x, _ = fs.inputs(a, b, done, total)
+                p = float(_sigmoid(np.dot(win, x)))
                 for t in range(k * ROUND, min((k + 1) * ROUND, stop), STEP):
                     rows.append(
                         (
-                            len(rows) and rows[-1][0],
+                            fold,
                             day,
                             f.event + f.bout,
                             k + 1,
@@ -136,8 +151,8 @@ def predict(beta, z, u, mu, sd):
     return 1 / (1 + np.exp(-(z + (v * z[:, None]) @ beta)))
 
 
-def in_round(w):
-    rows = samples(w)
+def in_round(w, train):
+    rows = samples(w, train)
     fid = {k: i for i, k in enumerate(dict.fromkeys(r[2] for r in rows))}
     g = np.array([fid[r[2]] for r in rows])
     day = np.array([r[1] for r in rows])
@@ -146,7 +161,7 @@ def in_round(w):
     y, p0 = np.array([r[7] for r in rows], float), np.array([r[8] for r in rows])
     tr, te = day < CUTOFF, day >= CUTOFF
     mu, sd = u[tr].mean(0), u[tr].std(0) + 1e-9
-    fold = g % 5  # whole fights per fold
+    fold = np.array([r[0] for r in rows])
     cv = {}
     for lam in LAMBDAS:
         q = np.zeros(len(y))
@@ -158,10 +173,7 @@ def in_round(w):
     lam = min(cv, key=cv.get)
     beta = fit(z[tr], u[tr], y[tr], lam, mu, sd)
     recal = fit(z[tr], u[tr], y[tr], 0, mu, sd, full=False)
-    Path("data/inround_weights.json").write_text(
-        json.dumps({"cutoff": CUTOFF, "l2": lam, "mu": mu.tolist(), "sd": sd.tolist(), "beta": beta.tolist()})
-        + "\n"
-    )
+    weights = {"cutoff": CUTOFF, "l2": lam, "mu": mu.tolist(), "sd": sd.tolist(), "beta": beta.tolist()}
     pq, pr = predict(beta, z[te], u[te], mu, sd), predict(recal, z[te], u[te], mu, sd)
     yt, p0t, gt, rt = y[te], p0[te], g[te], rnd[te]
     sq = lambda p: (p - yt) ** 2
@@ -182,7 +194,7 @@ def in_round(w):
     # momentum: win change over the last 60 active s, only within one round and one fight
     prev = np.r_[-1, np.arange(len(t[te]) - 1)]
     ok = (gt == gt[prev]) & (t[te] - t[te][prev] == STEP) & (rt == rt[prev])
-    return {
+    report = {
         "rows": {
             "train": int(tr.sum()),
             "test": int(te.sum()),
@@ -211,6 +223,19 @@ def in_round(w):
         },
         "note": "stats in-round: play events carry no fighter, so they only rescale the round model's confidence; not video",
     }
+    return report, weights
+
+
+def save_run(out, report, weights):
+    target = ROOT / "inround_weights.json"
+    if out.resolve() == target.resolve():
+        raise ValueError("report and weights need distinct paths")
+    with TemporaryDirectory(dir=target.parent) as a, TemporaryDirectory(dir=out.parent) as b:
+        staged_weights, staged_report = Path(a) / target.name, Path(b) / out.name
+        staged_weights.write_text(json.dumps(weights, allow_nan=False) + "\n")
+        staged_report.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
+        staged_report.replace(out)
+        staged_weights.replace(target)
 
 
 def replay(w, rows):
@@ -230,8 +255,8 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", default="data/fight_state_report.json")
     out = ap.parse_args().out  # parse before the long run so a bad flag fails at once
-    report = run()
-    Path(out).write_text(json.dumps(report, indent=2) + "\n")
+    report, weights = run()
+    save_run(Path(out), report, weights)
     for k in ("state", "round_model", "elo_only"):
         m = report[k]
         print(f"{k:12} n={m['n']} acc={m['accuracy']:.4f} brier={m['brier']:.4f} loss={m['loss']:.4f}")
