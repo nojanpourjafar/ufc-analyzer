@@ -14,11 +14,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from ufc_analyzer.vision import gates
 from ufc_analyzer.vision.danger import MINIMUMS as DANGER
 from ufc_analyzer.vision.gates import IDENTITY, MINIMUMS, THRESHOLDS
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA, UI = ROOT / "data", ROOT / "dashboard"
+CONTAINMENT = Path(gates.__file__).with_name("containment.json")
 PAGE = ("proof.html", "proof.css", "proof.js")
 SUBGROUPS = ("stance", "weight class", "sex", "skin tone", "shorts contrast", "camera angle")
 DOES_NOT_SHOW = (
@@ -133,13 +135,38 @@ def subgroup_block(report):
     )
 
 
-def g1(report):
+def extras(report, data):
+    """Containment is measured, not gated; the pilot counts say what is still missing (audit windows only)."""
+    c = (report or {}).get("containment_measured") or read(CONTAINMENT)
+    out = []
+    if c:
+        out.append(
+            table(
+                "Contact region containment (measured, not gated)",
+                ["Contained", "Of", "Share", "False regions", "Of apart"],
+                [[c["hits"], c["of"], c["share"], c["false_regions"], c["of_apart"]]],
+            )
+        )
+    pilot = read(Path(data) / "models" / "position" / "pilot.json")
+    if pilot:
+        out.append(
+            table(
+                "Pilot minimums (audit windows only)",
+                ["Still missing"],
+                [[m] for m in pilot.get("missing_minimums") or ["none"]],
+            )
+        )
+    return out
+
+
+def g1(report, data=DATA):
     if not report or "protocols" not in report:
         return gate(
             "G1",
             "Tracking and position in contact",
             "not yet",
             "No position report: the pilot minimums are not met.",
+            extras(report, data),
         )
     verdicts = []
     for p in report["protocols"].values():
@@ -166,6 +193,7 @@ def g1(report):
         ),
         *holdout_blocks(report),
         subgroup_block(report),
+        *extras(report, data),
     ]
     status = worst(verdicts)
     return gate(
@@ -336,7 +364,7 @@ def build(data=DATA):
     fs = read(data / "fight_state_report.json")
     return {
         "market": market(data),
-        "gates": [g1(position), g2(position), g3(danger), g4(fs), g5(data)],
+        "gates": [g1(position, data), g2(position), g3(danger), g4(fs), g5(data)],
         "limits": list(DOES_NOT_SHOW),
     }
 

@@ -3,6 +3,7 @@
 import json
 
 import numpy as np
+import pytest
 
 from scripts import ufc_train_position as train
 from ufc_analyzer.vision import contact_features as cf
@@ -142,7 +143,7 @@ def test_script_refuses_without_pilot_minimums(monkeypatch, tmp_path, capsys):
     assert run(monkeypatch, tmp_path, labels, tracks, {"f0": ["a", "b"], "f1": ["c", "d"]}) == 1
     out = capsys.readouterr().out
     assert "Missing pilot minimums" in out and "audit contacts" in out
-    assert not (tmp_path / "out").exists()
+    assert not list((tmp_path / "out").glob("lr-*"))  # no model, only the pilot counts
 
 
 def test_script_end_to_end(monkeypatch, tmp_path):
@@ -187,3 +188,18 @@ def test_label_backup_is_once_a_day_and_never_overwritten(tmp_path):
     train.backup(f)
     (kept,) = (tmp_path / "backups").iterdir()
     assert kept.read_text() == "one\n" and f.read_text() == "one\ntwo\n"
+
+
+def test_load_checks_columns_not_the_declared_feature_list(tmp_path):
+    labels, tracks = fixture()
+    m = matrix(labels, tracks)
+    model = PositionModel(seed=1).fit(m, [r["position"] for r in labels], [r["control"] for r in labels])
+    model.save(tmp_path, {"features": [cf.SHARED[:1]]}, "abc")  # a caller's claim must not be stored
+    blob = json.loads((tmp_path / "model.json").read_text())
+    assert blob["features"] == [*cf.SHARED, *cf.FIGHTER]
+    assert blob["columns"] == [len(cf.SHARED), len(cf.FIGHTER)]
+    PositionModel.load(tmp_path)
+    blob["columns"] = [len(cf.SHARED) - 1, len(cf.FIGHTER)]
+    (tmp_path / "model.json").write_text(json.dumps(blob))
+    with pytest.raises(ValueError, match="columns"):
+        PositionModel.load(tmp_path)

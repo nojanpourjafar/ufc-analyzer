@@ -95,6 +95,8 @@ def main(argv=None):
     short, supported = gates.pilot_minimums(rows)
     report["missing_minimums"] = short
     if m is None or short:
+        Path(args.out).mkdir(parents=True, exist_ok=True)  # the accuracy page shows these counts
+        (Path(args.out) / "pilot.json").write_text(json.dumps(report, indent=1))
         print("Gate results withheld. Missing pilot minimums:")
         print("\n".join(f"  - {s}" for s in short) or "  - no usable labeled windows")
         if missing:

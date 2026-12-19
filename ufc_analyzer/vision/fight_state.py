@@ -53,6 +53,11 @@ def in_round_inputs(events, t):
     return np.concatenate(([(t % ROUND) / ROUND], last, cum))
 
 
+def _logit(p):
+    p = min(max(p, 1e-6), 1 - 1e-6)  # a certain win would otherwise be log(0)
+    return float(np.log(p / (1 - p)))
+
+
 def in_round_logit(z, u, w):
     """z is the round model's logit for fighter 0 (odd under a swap); u is unsigned, so the output stays odd."""
     v = (u - np.asarray(w["mu"])) / np.asarray(w["sd"])
@@ -124,7 +129,7 @@ class StateModel:
             )
         if frame.clock is not None and frame.round is not None and self.events is not None and self.inround:
             t = (frame.round - 1) * ROUND + frame.clock
-            u, z = in_round_inputs(self.events, t), np.log(win0 / (1 - win0))
+            u, z = in_round_inputs(self.events, t), _logit(win0)
             win0 = 1 / (1 + np.exp(-in_round_logit(z, u, self.inround)))
             for i, kind in enumerate(KINDS):
                 if u[1 + i]:
@@ -135,7 +140,7 @@ class StateModel:
                     reasons.append(f"{n} {kind}{'s' if n > 1 else ''} in last {WINDOW} s: {pp:+.0f} pp")
         used = self.use_perception and self.shift is not None and perception.position_trained
         if used:
-            z = np.log(win0 / (1 - win0)) + self.shift(perception)
+            z = _logit(win0) + self.shift(perception)
             moved = 1 / (1 + np.exp(-z)) - win0
             win0 += moved
             reasons.append(f"video: {100 * moved:+.0f} pp")

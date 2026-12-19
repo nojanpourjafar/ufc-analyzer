@@ -91,6 +91,7 @@ class PositionModel:
     def fit(self, m: Matrix, position, control):
         """position: labels from POSITIONS; control: labels from CONTROLS or None (unclear / unknown)."""
         y = np.array([POSITIONS.index(p) for p in position])
+        self.shared_cols, self.fighter_cols = m.shared.shape[1], m.a.shape[1]
         x = _position_inputs(m)
         self.px_mean, self.px_std = x.mean(0), x.std(0) + 1e-6
         theta = _fit_position((x - self.px_mean) / self.px_std, y, _balance(y, len(POSITIONS)), self.c)
@@ -148,7 +149,8 @@ class PositionModel:
         blob = {
             "format": FORMAT,
             "config": {**config, "c": self.c, "seed": self.seed},
-            "features": sorted(_feature_names(config.get("features"))),
+            "features": _columns(),
+            "columns": [self.shared_cols, self.fighter_cols],
             "data_hash": data_hash,
             "threshold": self.threshold,
             "position": self.position.tolist(),
@@ -164,10 +166,14 @@ class PositionModel:
         blob = json.loads((Path(folder) / "model.json").read_text())
         if blob["format"] != FORMAT:
             raise ValueError("unknown model format")
-        unknown = set(blob.get("features") or ["<missing>"]) - _allowed_features()
+        unknown = set(blob.get("features") or ["<missing>"]) - set(_columns())
         if unknown:
             raise ValueError(f"model uses features outside the allow-list: {sorted(unknown)}")
+        # the matrix columns, not a caller-declared list, decide whether this model fits today's features
+        if blob.get("features") != _columns() or blob.get("columns") != _column_counts():
+            raise ValueError("model columns do not match the current feature set")
         model = cls(blob["config"]["c"], blob["config"]["seed"])
+        model.shared_cols, model.fighter_cols = blob["columns"]
         model.threshold = blob["threshold"]
         model.position = np.array(blob["position"])
         model.control = None if blob["control"] is None else np.array(blob["control"])
@@ -177,14 +183,16 @@ class PositionModel:
         return model
 
 
-def _allowed_features():
+def _columns():
     from ufc_analyzer.vision import contact_features as cf
 
-    return {*cf.SHARED, *cf.FIGHTER}
+    return [*cf.SHARED, *cf.FIGHTER]
 
 
-def _feature_names(groups):
-    return [name for group in (groups or [_allowed_features()]) for name in group]
+def _column_counts():
+    from ufc_analyzer.vision import contact_features as cf
+
+    return [len(cf.SHARED), len(cf.FIGHTER)]
 
 
 def _index():

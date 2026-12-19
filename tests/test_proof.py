@@ -72,3 +72,14 @@ def test_numbers_follow_the_json(tmp_path):
 def test_static_copy_goes_to_target_only(tmp_path):
     out = proof.write_static(tmp_path / "proof", tmp_path)
     assert sorted(p.name for p in out.iterdir()) == ["proof.css", "proof.data.js", "proof.html", "proof.js"]
+
+
+def test_g1_shows_measured_containment_and_pilot_counts(tmp_path):
+    folder = tmp_path / "models" / "position"
+    folder.mkdir(parents=True)
+    (folder / "pilot.json").write_text(
+        json.dumps({"missing_minimums": ["audit contacts: 23 over 4 fights, need 200 over 5"]})
+    )
+    g1 = proof.build(tmp_path)["gates"][0]
+    cells = json.dumps(g1["blocks"])
+    assert g1["status"] == "not yet" and "not gated" in cells and "0.828" in cells and "23 over 4" in cells

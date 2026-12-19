@@ -110,3 +110,13 @@ def test_pbp_and_result_events():
 def test_script_dry_run(tmp_path, capsys):
     assert ufc_danger.main(["--windows", str(tmp_path / "none.jsonl"), "--out", str(tmp_path)]) == 0
     assert "no windows" in capsys.readouterr().out
+
+
+def test_heads_are_saved_only_past_their_gate():
+    rows, events, _athletes = synthetic()
+    for r in rows:
+        r["y"] = dg.attempt_target(r["active"], dg.attempt_times(events, r["fight"]))
+    founder = [{"fight": "0", "kind": "possible", "t0": 0, "t1": 1000}]  # one fight, far below the minimum
+    heads = ufc_danger.fit_gated_heads(rows, founder, {"fight": {"verdict": "not shown"}})
+    assert heads == {"attempt": None, "possible": None, "finish": None}
+    assert ufc_danger.fit_gated_heads(rows, founder, {"fight": {"verdict": "pass"}})["attempt"] is not None
