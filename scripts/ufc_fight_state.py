@@ -220,7 +220,7 @@ def replay(w, rows):
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", default="data/fight_state_report.json")
     out = ap.parse_args().out  # parse before the long run so a bad flag fails at once
     report = run()

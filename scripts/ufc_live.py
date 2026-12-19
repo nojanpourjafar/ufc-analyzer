@@ -22,7 +22,7 @@ from ufc_analyzer.live import LOG_COLUMNS, append_picks, grade, make_picks, trai
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--data-dir", default="data")
     ap.add_argument("--log", default="predictions/picks.csv")
     ap.add_argument("--site", default="docs")

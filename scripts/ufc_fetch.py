@@ -14,7 +14,7 @@ from ufc_analyzer.data import fetch_all
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--data-dir", default="data")
     args = ap.parse_args()
 

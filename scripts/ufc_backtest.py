@@ -29,7 +29,7 @@ def score_table(df, columns: dict[str, str]) -> None:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--data-dir", default="data")
     ap.add_argument("--first-year", type=int, default=2010)
     ap.add_argument("--min-edge", type=float, default=0.05)

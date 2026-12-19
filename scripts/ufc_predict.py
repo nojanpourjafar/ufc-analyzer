@@ -31,7 +31,7 @@ def resolve(name: str, known: set[str]) -> str:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("fighter_1")
     ap.add_argument("fighter_2")
     ap.add_argument("--data-dir", default="data")
