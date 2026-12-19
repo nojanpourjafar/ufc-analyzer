@@ -129,7 +129,7 @@ function show(next) {
     + " · today " + view.pace.today + " · last hour " + view.pace.hour;
   const m = view.progress;
   if (m) $("minimums").textContent = "audit contacts " + m.contacts + "/" + m.audit_contacts + " · " + m.contact_fights + "/"
-    + m.audit_fights + " fights · clear control " + m.clear + "/" + m.clear_control + " · " + m.clear_fights + "/"
+    + m.audit_fights + " fights · windows with a clear leader " + m.clear + "/" + m.clear_control + " · " + m.clear_fights + "/"
     + m.control_fights + " fights";
   if (!item) return status("Done");
   const [a, b] = names[item.fight];
