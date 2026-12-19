@@ -1,6 +1,7 @@
 """Loopback-only Ringside screen: --live, --replay, local --review, or --label/--contact window labeling."""
 
 import argparse
+import functools
 import json
 import logging
 import math
@@ -564,6 +565,14 @@ def bug_for(video, t):
     return out
 
 
+@functools.lru_cache(maxsize=32)
+def _video_hash(path, size, mtime):
+    """Content hash of an indexed video, computed once per file version (size and mtime key the cache)."""
+    from ufc_analyzer.vision.dataset import file_hash
+
+    return file_hash(Path(path))
+
+
 def pose_for(video):
     """Stored skeletons for an indexed video file name, or None when no cache exists for the current tracker.
 
@@ -581,8 +590,13 @@ def pose_for(video):
         return None
     live = item.get("live")
     try:  # same key as scripts/ufc_windows.load_tracks, so a tracker version bump hides old files
+        sha = item.get("sha256")
+        if not sha:  # the raw index has no hashes; dataset.load_index adds them but hashes every video
+            source = INDEX.parent / item["path"]
+            stat = source.stat()
+            sha = _video_hash(str(source), stat.st_size, stat.st_mtime_ns)
         path, _, rows = pipeline._cache(
-            item["sha256"],
+            sha,
             DEFAULT_MODEL,
             None,
             item["boxes"],
