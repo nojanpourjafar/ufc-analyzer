@@ -110,9 +110,23 @@ def _verify(lock, entries):
 
 
 def _write(path, value):
-    with NamedTemporaryFile(dir=path.parent, delete=False, mode="w") as stream:
-        json.dump(value, stream, indent=2, allow_nan=False)
-    Path(stream.name).replace(path)
+    temporary = None
+    try:
+        with NamedTemporaryFile(dir=path.parent, delete=False, mode="w") as stream:
+            temporary = Path(stream.name)
+            json.dump(value, stream, indent=2, allow_nan=False)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+        temporary = None
+        directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
 
 def split(index, *, unseal=False, freeze=False):

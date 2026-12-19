@@ -43,6 +43,8 @@ KEYS = {
 }
 INDEX_KEYS = {**KEYS, "M": "moment", "E": "finish"}
 LOCK = Lock()
+LEGACY_FEEDBACK = "feedback.json"
+LEGACY_LOCK = "feedback.json.lock"
 
 
 def read(name, default):
@@ -56,6 +58,27 @@ def locked_file(path):
     with path.open("a+b") as stream:
         fcntl.flock(stream, fcntl.LOCK_EX)
         yield stream
+
+
+def _legacy_marks():
+    """Load a snapshot while the caller holds the legacy sidecar lock."""
+    path = ROOT / LEGACY_FEEDBACK
+    try:
+        rows = read(LEGACY_FEEDBACK, [])
+        if not isinstance(rows, list) or not all(
+            isinstance(row, dict)
+            and all(isinstance(row.get(key), str) for key in ("fight", "video", "label"))
+            and type(row.get("t")) in (int, float)
+            and -math.inf < row["t"] < math.inf
+            for row in rows
+        ):
+            raise ValueError("Invalid feedback snapshot")
+        return rows
+    except (OSError, ValueError, RecursionError) as exc:
+        backup = path.with_name(f"{path.name}.corrupt-{time.time_ns()}")
+        path.rename(backup)
+        logging.getLogger(__name__).warning("Moved unreadable feedback to %s: %s", backup, exc)
+        return []
 
 
 def mark(fight, video, t, key, *, sha256=None, fighter=None, repeat=None, source="person", request_id=None):
@@ -74,11 +97,11 @@ def mark(fight, video, t, key, *, sha256=None, fighter=None, repeat=None, source
         or key not in ((*KEYS, "a", "b", "u") if sha256 is None else (*INDEX_KEYS, "u"))
     ):
         raise ValueError("invalid feedback")
-    path = ROOT / ("feedback.json.lock" if sha256 is None else "index_feedback.jsonl")
+    path = ROOT / (LEGACY_LOCK if sha256 is None else "index_feedback.jsonl")
     with LOCK, locked_file(path) as stream:
         if sha256 is not None:
             return _record(stream, fight, video, t, key, sha256, fighter, repeat, source, request_id)
-        labels = read("feedback.json", [])
+        labels = _legacy_marks()
         if key in "abu":
             i = next(
                 (
@@ -107,12 +130,13 @@ def mark(fight, video, t, key, *, sha256=None, fighter=None, repeat=None, source
             if key in ATTEMPTS or key in POSITIONS:
                 item["type"] = ATTEMPTS.get(key) or POSITIONS[key]
             labels.append(item)
-        save(ROOT / "feedback.json", labels)
+        save(ROOT / LEGACY_FEEDBACK, labels)
         return item
 
 
 def marks(fight, video):
-    return [r for r in read("feedback.json", []) if (r["fight"], r["video"]) == (fight, video)]
+    with LOCK, locked_file(ROOT / LEGACY_LOCK):
+        return [r for r in _legacy_marks() if (r["fight"], r["video"]) == (fight, video)]
 
 
 def backup_marks():
