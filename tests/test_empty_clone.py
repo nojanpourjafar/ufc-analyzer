@@ -1,3 +1,5 @@
+import importlib.util
+
 """On a checkout with no data, scripts stop with one line naming the gap and the command that fills it."""
 
 import os
@@ -32,9 +34,15 @@ CASES = [
     (["ufc_vision.py", "nope.mp4", "--boxes", "1", "1", "2", "2", "5", "5", "2", "2"], "local video"),
 ]
 
+# Scripts that import an optional extra before they can look for data.
+NEEDS = {"ufc_vision.py": "cv2", "ufc_clip_demo.py": "cv2", "ufc_charts.py": "matplotlib"}
+
 
 @pytest.mark.parametrize(("argv", "fix"), CASES, ids=[c[0][0] for c in CASES])
 def test_missing_data_is_one_line(tmp_path, argv, fix):
+    extra = NEEDS.get(argv[0])
+    if extra and importlib.util.find_spec(extra) is None:
+        pytest.skip(f"needs the optional {extra} package")
     (tmp_path / "data").mkdir()
     env = {**os.environ, "PYTHONPATH": str(REPO)}
     p = subprocess.run(

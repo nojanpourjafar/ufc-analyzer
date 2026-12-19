@@ -52,11 +52,20 @@ def test_load_tracks_returns_none_without_a_cache():
     assert uw.load_tracks({"live": [], "sha256": "x", "boxes": []}) is None
 
 
+def index(tmp_path):
+    """A stand-in footage index file; load_index itself is patched in these tests."""
+    path = tmp_path / "index.json"
+    path.write_text("[]")
+    return ["--index", str(path)]
+
+
 def test_main_lists_stale_fights_and_exits_nonzero(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(uw, "load_index", lambda path: [{"fight_id": "f1"}, {"fight_id": "f2", "boxes": 1}])
     monkeypatch.setattr(uw, "read_labels", lambda path: [])
     monkeypatch.setattr(uw, "load_tracks", lambda item, pose: None)
-    rc = uw.main(["--out", str(tmp_path), "--labels", str(tmp_path / "l.jsonl"), "--fight", "f1"])
+    rc = uw.main(
+        [*index(tmp_path), "--out", str(tmp_path), "--labels", str(tmp_path / "l.jsonl"), "--fight", "f1"]
+    )
     out = capsys.readouterr().out
     assert rc == 1 and "no current cache for f1" in out and "f2" not in out
     assert (tmp_path / "windows").is_dir()
@@ -66,4 +75,4 @@ def test_main_lists_stale_fights_and_exits_nonzero(tmp_path, monkeypatch, capsys
 def test_main_with_nothing_indexed_succeeds(tmp_path, monkeypatch, fights):
     monkeypatch.setattr(uw, "load_index", lambda path: fights)
     monkeypatch.setattr(uw, "read_labels", lambda path: [])
-    assert uw.main(["--out", str(tmp_path), "--labels", str(tmp_path / "l.jsonl")]) == 0
+    assert uw.main([*index(tmp_path), "--out", str(tmp_path), "--labels", str(tmp_path / "l.jsonl")]) == 0
