@@ -1,4 +1,5 @@
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -6,6 +7,8 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+# Packages from the optional extras in pyproject.toml; the base test install has none of them.
+OPTIONAL = {"matplotlib", "cv2", "onnxruntime", "tokenizers", "torch", "xgboost", "catboost", "lightgbm"}
 SCRIPTS = sorted(path.stem for path in (ROOT / "scripts").glob("ufc_*.py"))
 
 
@@ -27,5 +30,8 @@ def test_cli_help(script):
         text=True,
         timeout=20,
     )
+    missing = re.search(r"No module named '([\w.]+)'", result.stderr)
+    if result.returncode and missing and missing.group(1).split(".")[0] in OPTIONAL:
+        pytest.skip(f"needs an optional extra ({missing.group(1)})")
     assert result.returncode == 0, result.stderr
     assert "usage" in result.stdout.lower(), result.stdout
