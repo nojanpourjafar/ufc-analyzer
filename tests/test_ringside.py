@@ -282,5 +282,5 @@ def test_pose_uses_the_current_cache_and_says_when_missing(tmp_path, monkeypatch
     got = screen.pose_for("v.mp4")
     assert got["size"] == [640, 360] and [r["t"] for r in got["rows"]] == [2, 3]
     assert got["rows"][0]["bodies"][0] is not None and got["rows"][0]["bodies"][1] is None
-    monkeypatch.setattr(pipeline, "TRACKER_VERSION", 7)
+    monkeypatch.setattr(pipeline, "TRACKER_VERSION", pipeline.TRACKER_VERSION + 1)
     assert screen.pose_for("v.mp4") is None  # a bump hides the old file

@@ -222,6 +222,17 @@ def test_cut_keeps_one_clear_identity_before_both_return(step):
     assert not recovered.cut and positions(recovered) == [240, 40]
 
 
+def test_lone_clear_body_fills_the_other_slot_after_a_cut(step):
+    _, update = step
+    update(0, [(40, BLUE), (240, RED)])
+    # The first fighter's colours drifted too far to match alone, but nobody else is in the shot.
+    cut = update(1, [(40, (150, 70, 70)), (240, RED)], 180)
+    assert cut.cut and positions(cut) == [40, 240]
+    # An official whose colours match neither fighter is not promoted.
+    other = update(2, [(40, REF), (240, RED)], 180)
+    assert positions(other) == [None, 240]
+
+
 def test_round_cache_filters_breaks_and_stops_on_low_disk(clip, session, monkeypatch):
     import shutil
 
