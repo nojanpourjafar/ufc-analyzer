@@ -237,6 +237,16 @@ Video reading is experimental and untrained. Nothing here passes a gate yet; see
 
 Keys: position **A** apart, **C** clinch, **G** ground, **B** back, **S** scramble. Control **1** fighter A, **2** fighter B, **3** none, **4** unclear. A and B are the fighters as first seen, left and right. **X** marks a submission as possible, **F** a false alarm; after X, **Q**/**W** pick the attacker and **5** choke, **6** arm lock, **7** leg lock, **8** other. **Enter** saves, **Space** plays, **R** replays, **U** undoes the last save. Labels go to `data/labels/contact.jsonl`.
 
+Windows are ordered by likely contact across all fights, the next clip is preloaded, and a progress line shows the distance to the pilot minimums. **L** repeats the previous label. About 10% of windows return blind so the labeler's own consistency can be measured. Every write is locked and validated. Check progress and what to label next at any time, read-only:
+
+```sh
+.venv/bin/python -m scripts.ufc_label_status [--json]
+```
+
+It prints counts against the minimums, the fights that would reach them soonest, blind-repeat consistency once there are 10 pairs, and an hours-left estimate from your saved pace.
+
+**Ringside prices and paper trading.** KO and submission prices per fighter come from stored Kalshi method markets; collect them for archived fights with `.venv/bin/python scripts/ufc_inplay.py methods [--since YYYY-MM-DD] [--limit N]`. A fight with no stored price shows "no quote yet" or "no method market for this fight". Paper positions settle per contract at what Kalshi paid (a tie or no contest pays 50c on both sides); a cancelled fight stays unsettled. The server accepts settlement only by POST, from a matching Host and Origin on loopback.
+
 **Retrain.** From the project root, after a labeling session. Each step reads the previous one's output:
 
 ```sh
@@ -252,6 +262,6 @@ done
 .venv/bin/python -m scripts.ufc_proof                        # local accuracy page from the saved reports
 ```
 
-Gate verdicts require the pilot minimums and complete held-out scoring. G5 requires a named runner other than the commit author. Add `UFC_FULL=1` to the test command to make a missing video decoder a failure.
+Gate verdicts require the pilot minimums and complete held-out scoring: a verdict is withheld if any held-out window is unscored, audit labels never train, scores are out-of-fold only, and windows with unreadable or non-finite features abstain. G5 requires a named runner other than the commit author. Add `UFC_FULL=1` to the test command to make a missing video decoder a failure.
 
 **Docs.** `docs/MODEL_CARD.md` (inputs, gates, status), `docs/DATASET.md` (footage, labels, splits, seeds), `docs/LICENSES.md` (pose models, packages, footage).
