@@ -48,8 +48,11 @@ def parse_card(scoreboard: dict) -> pd.DataFrame:
 
 
 def parse_moneylines(odds: dict) -> dict[str, float]:
-    """{ESPN athlete id: American moneyline} from the first bookmaker listed (DraftKings when present)."""
+    """{ESPN athlete id: American moneyline} from DraftKings; a feed that names no provider is taken as is."""
     for item in odds.get("items", []):
+        name = (item.get("provider") or {}).get("name") or "DraftKings"
+        if "draftkings" not in name.lower().replace(" ", ""):
+            continue
         lines = {}
         for side in ("homeAthleteOdds", "awayAthleteOdds"):
             o = item.get(side) or {}

@@ -555,7 +555,9 @@ earlier years, so nothing from the future leaks in.</div>
 <p>Results, per-round fight stats and fighter profiles for every UFC fight since 1993 come from ufcstats.com. For each
 fight the model describes both fighters using only their <i>earlier</i> fights: an Elo rating, age, reach and height, strikes
 landed and absorbed per minute, accuracy and defence, takedowns, control time, finish rates, experience, recent form and
-time since the last fight. It then learns how much each difference matters with a regularised logistic regression.</p>
+time since the last fight. It then learns how much each difference matters with a regularised logistic regression. Height, reach
+and birth date come from each fighter's current profile, not as of the fight, so a later profile edit can reach back into the
+backtest (live picks are not affected).</p>
 <h2>Three traps it avoids</h2>
 <ul><li><b>Winner-first ordering.</b> ufcstats.com lists the winner first in about 64% of fights. Keep that order and a model
 "learns" to pick the first name. Fighters are put in alphabetical order before anything else.</li>
