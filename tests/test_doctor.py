@@ -2,11 +2,26 @@ import json
 import sqlite3
 
 import numpy as np
+import pytest
 
 from scripts import ufc_doctor
 from scripts.ufc_ringside import pose_cache
 
 BOXES, LIVE = [[1, 2, 3, 4], [5, 6, 7, 8]], [[0, 10]]
+
+
+@pytest.fixture(autouse=True)
+def stand_in_model(tmp_path, monkeypatch):
+    """The cache key hashes the pose model, which a clean checkout does not ship."""
+    stand_in_pose_model(tmp_path, monkeypatch)
+
+
+def stand_in_pose_model(tmp_path, monkeypatch):
+    from ufc_analyzer.vision import pose
+
+    model = tmp_path / "model.onnx"
+    model.write_bytes(b"stand-in model")
+    monkeypatch.setattr(pose, "DEFAULT_MODEL", model)
 
 
 def tree(tmp_path, cache=True):
