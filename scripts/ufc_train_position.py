@@ -8,6 +8,8 @@ withheld, with the missing pilot minimums listed, until enough labels exist.
 
 import argparse
 import json
+import shutil
+from datetime import date
 from pathlib import Path
 
 import numpy as np
@@ -25,6 +27,7 @@ from ufc_analyzer.vision.position_model import (
     read_labels,
 )
 
+CONTAINMENT = Path(gates.__file__).with_name("containment.json")
 ROOT = Path(__file__).resolve().parent.parent / "data"
 SEED = 20261218
 C = 1.0
@@ -45,6 +48,29 @@ def build(labels, tracks):
     return rows, m, sorted(missing)
 
 
+def backup(path):
+    """Copy a label file to <name>.<date> beside a backups folder once per day, before anything reads it."""
+    path = Path(path)
+    if path.exists():
+        folder = path.parent / "backups"
+        folder.mkdir(exist_ok=True)
+        target = folder / f"{path.stem}-{date.today():%Y%m%d}{path.suffix}"
+        if not target.exists():  # a day's first copy is kept, never overwritten
+            shutil.copy2(path, target)
+
+
+def fold_threshold(m, position, control, rows, train):
+    """Control threshold from leave-one-fight-out inside `train` (row indices); audit rows never reach it."""
+    train = [i for i in train if rows[i]["origin"] != "audit"]
+    fights = sorted({rows[i]["fight"] for i in train})
+    inner = [
+        ([i for i in train if rows[i]["fight"] != f], [i for i in train if rows[i]["fight"] == f])
+        for f in fights
+    ]
+    inner = [(a, b) for a, b in inner if len({position[i] for i in a}) > 1]
+    return gates._inner_threshold(m, position, control, inner, C, SEED) if inner else 0.0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--labels", default=ROOT / "labels" / "contact.jsonl")
@@ -55,6 +81,8 @@ def main(argv=None):
 
     index = json.loads(Path(args.videos).read_text())
     athletes = {e["fight_id"]: e["athlete_ids"] for e in index}
+    backup(args.labels)
+    backup(Path(args.labels).with_name("audit.json"))
     labels = [r for r in read_labels(args.labels) if r["fight"] in athletes]
     rows, m, missing = build(labels, load_all(args.videos))
     report = {
@@ -82,28 +110,43 @@ def main(argv=None):
         pred = gates.cross_predict(rows, m, athletes, protocol, C, SEED)
         score = gates.score_protocol(rows, pred, supported, args.draws, SEED)
         report["protocols"][protocol] = score | {"g1_contact": gates.g1_contact(score)}
+    report["containment_measured"] = json.loads(CONTAINMENT.read_text())
     exits = Path(args.labels).parent / "exits.json"
     report["g1_identity"] = (
         gates.g1_identity(json.loads(exits.read_text())) if exits.exists() else "unresolved: no exit checks"
     )
     position = [r["position"] for r in rows]
     control = [r["control"] if r["control"] in CONTROLS else None for r in rows]
+    config = {"classes": POSITIONS, "features": [cf.SHARED, cf.FIGHTER]}
+    everyone = list(range(len(rows)))
     model = PositionModel(C, SEED).fit(m, position, control)
-    by_fight = [
-        (
-            [i for i, r in enumerate(rows) if r["fight"] != f],
-            [i for i, r in enumerate(rows) if r["fight"] == f],
+    model.threshold = fold_threshold(m, position, control, rows, everyone)
+    model.save(folder, config, digest)
+    # Out-of-fold models for the danger feed: each fight is read by a model that never saw it or its fighters.
+    sharing = gates.holdout_sets(athletes)
+    for fight in athletes:
+        train = [i for i, r in enumerate(rows) if r["fight"] not in sharing[fight] and r["origin"] != "audit"]
+        if len({position[i] for i in train}) < 2:
+            continue
+        fold = PositionModel(C, SEED).fit(
+            m.take(train), [position[i] for i in train], [control[i] for i in train]
         )
-        for f in athletes
-    ]
-    model.threshold = gates._inner_threshold(m, position, control, by_fight, C, SEED)
-    model.save(folder, {"classes": POSITIONS, "features": [cf.SHARED, cf.FIGHTER]}, digest)
+        fold.threshold = fold_threshold(m, position, control, rows, train)
+        fold.save(folder / "folds" / fight, config, digest)
+    report["shipped_model"] = {
+        "fit_on": "all labels including audit windows",
+        "threshold_from": "leave-one-fight-out inside non-audit windows",
+        "never_score_on_audit": True,
+        "folds": "folds/<fight>: out-of-fold models for the danger feed",
+    }
     (folder / "report.json").write_text(json.dumps(report, indent=1, default=float))
     (folder / "model_card.md").write_text(
         f"# Position and control model {version}\n\nRegularized logistic regression on symmetric geometry, motion and "
         f"pose-fragment features of a trailing {cf.WINDOW_SECONDS:g} s window. Trained on {len(rows)} founder-labeled "
         f"windows from {len(athletes)} fights; seed {SEED}; data hash {digest}.\n\nScored leave-one-fight-out and "
-        "leave-out-all-fights-sharing-a-fighter on frozen audit windows only. Scores: report.json. "
+        "leave-out-all-fights-sharing-a-fighter on frozen audit windows only. The shipped model is refit on all "
+        "labels including the audit windows (its threshold comes from folds without audit), so its own outputs "
+        "must never be scored on audit; scores come from out-of-fold predictions. Scores: report.json. "
         "A pass covers these fights, not new cameras or lighting.\n"
     )
     print(f"wrote {folder}")

@@ -122,3 +122,23 @@ def test_proposals_come_from_pose_cache_never_audit_and_stay_under_a_quarter(ent
     proposals = [w for w in plan if w["origin"] == "proposal"]
     assert proposals and not {w["id"] for w in proposals} & audit
     assert len(proposals) <= len(plan) / 3
+
+
+def test_undo_takes_back_the_latest_event_and_restores_an_earlier_label(entries):
+    plan = feedback.contact_plan(entries)
+    feedback.contact_save(plan, plan[0]["key"], "clinch", "A", request_id=rid(1))
+    feedback.contact_save(plan, plan[1]["key"], "ground", "B", request_id=rid(2))
+    feedback.contact_save(plan, plan[0]["key"], "back", "B", request_id=rid(3))  # relabel the first window
+    feedback.contact_undo(rid(4))
+    assert feedback.contact_active()[plan[0]["key"]]["position"] == "clinch"  # restored, not dropped
+    assert plan[1]["key"] in feedback.contact_active()
+    feedback.contact_undo(rid(5))  # now the ground label, not whichever key came last in a dict
+    assert list(feedback.contact_active()) == [plan[0]["key"]]
+
+
+def test_reused_request_id_with_other_content_is_rejected_not_dropped(entries):
+    plan = feedback.contact_plan(entries)
+    feedback.contact_save(plan, plan[0]["key"], "clinch", "A", request_id=rid(1))
+    feedback.contact_save(plan, plan[0]["key"], "clinch", "A", request_id=rid(1))  # a true retry is fine
+    with pytest.raises(ValueError):
+        feedback.contact_save(plan, plan[1]["key"], "ground", "B", request_id=rid(1))

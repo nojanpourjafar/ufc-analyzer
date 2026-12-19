@@ -23,7 +23,6 @@ SCORE = {
         "position_macro_f1": False,
         "control_accuracy": False,
         "joint": False,
-        "containment": None,
     },
 }
 

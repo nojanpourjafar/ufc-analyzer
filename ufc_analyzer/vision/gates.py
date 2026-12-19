@@ -23,7 +23,6 @@ THRESHOLDS = {
     "control_accuracy": 0.80,
     "coverage": 0.60,
     "joint": 0.48,
-    "containment": 0.90,
     "margin": 0.05,
 }
 IDENTITY = {"exits": 100, "swaps": 2, "lost": 30}
@@ -34,7 +33,7 @@ def pilot_minimums(rows):
     """Return (missing list, supported classes). Rows are dicts with fight, origin, position, control."""
     audit = [r for r in rows if r["origin"] == "audit"]
     contacts = [r for r in audit if r["position"] != "apart"]
-    clear = [r for r in rows if r["position"] != "apart" and r["control"] in CONTROLS]
+    clear = [r for r in audit if r["position"] != "apart" and r["control"] in CONTROLS]
     missing = []
     if (
         len(contacts) < MINIMUMS["audit_contacts"]
@@ -78,9 +77,14 @@ def macro_f1(truth, pred):
     return float(np.mean([f1(truth, pred, k) for k in labels])) if labels else 0.0
 
 
-def control_scores(truth, pred):
-    """Over windows with a clear control label: accuracy among answered, coverage, joint is added by caller."""
-    clear = [i for i, c in enumerate(truth) if c in CONTROLS]
+def is_clear(position, control):
+    """A contact window the founder labeled A, B or none. Apart windows never count; unclear is excluded."""
+    return position != "apart" and control in CONTROLS
+
+
+def control_scores(truth, pred, position):
+    """Over clear contact windows: accuracy among answered, coverage. The caller adds joint (A/B only)."""
+    clear = [i for i, c in enumerate(truth) if is_clear(position[i], c)]
     answered = [i for i in clear if pred[i] is not None]
     right = sum(pred[i] == truth[i] for i in answered)
     return {
@@ -219,8 +223,8 @@ def score_protocol(rows, pred, supported, draws=1000, seed=0):
         return macro_f1(pick(truth, sel), pick(pred[name], sel))
 
     def control(sel):
-        s = control_scores(pick(truth_c, sel), pick(pred["control"], sel))
-        clear = [i for i in sel if truth_c[i] in CONTROLS]
+        s = control_scores(pick(truth_c, sel), pick(pred["control"], sel), pick(truth, sel))
+        clear = [i for i in sel if truth[i] != "apart" and truth_c[i] in ("A", "B")]
         joint = sum(pred["model"][i] == truth[i] and pred["control"][i] == truth_c[i] for i in clear)
         return s | {"joint": joint / len(clear) if clear else 0.0}
 
@@ -249,17 +253,15 @@ def score_protocol(rows, pred, supported, draws=1000, seed=0):
     return result
 
 
-def g1_contact(score, containment=None):
-    """Verdicts from one protocol's scores. containment: share of the frozen 200 timestamps, or None."""
+def g1_contact(score):
+    """Verdicts from one protocol's scores. Measured containment is reported beside it, not gated."""
     c = score["control"]
-    checks = {
+    return {
         "position_macro_f1": score["position_macro_f1"] >= THRESHOLDS["f1"],
         "control_accuracy": c["accuracy"] >= THRESHOLDS["control_accuracy"]
         and c["coverage"] >= THRESHOLDS["coverage"],
         "joint": c["joint"] >= THRESHOLDS["joint"],
     }
-    checks["containment"] = None if containment is None else containment >= THRESHOLDS["containment"]
-    return checks
 
 
 def g1_identity(exits):

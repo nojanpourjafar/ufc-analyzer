@@ -68,11 +68,11 @@ class Ledger:
         return Ledger(self.path.parent, f"{base}-r{n}")
 
     def settle(self, winner, clock, now, reason):
-        """Close every open position at 100c (the winning side) or 0c. Settlement pays no fee."""
+        """Close every open position at 100c (the winning side) or 0c; no winner refunds the cost. No fee."""
         rows = []
         with self.lock:
             for side, h in self.positions().items():
-                price = 1.0 if side == winner else 0.0
+                price = h["avg"] if winner is None else 1.0 if side == winner else 0.0
                 rows.append(
                     self._append(
                         {
@@ -91,8 +91,10 @@ class Ledger:
 
     def _append(self, row):
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.path.open("a") as f:
-            f.write(json.dumps(row, allow_nan=False) + "\n")
+        with self.path.open("a+b") as f:
+            if f.seek(0, os.SEEK_END) and (f.seek(-1, os.SEEK_END), f.read(1))[1] != b"\n":
+                f.write(b"\n")  # a torn last line must not swallow this row
+            f.write((json.dumps(row, allow_nan=False) + "\n").encode())
             f.flush()
             os.fsync(f.fileno())
         self.trades.append(row)

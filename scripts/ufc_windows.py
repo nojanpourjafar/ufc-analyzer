@@ -108,7 +108,7 @@ def main(argv=None):
     ap.add_argument("--out", type=Path, default=DATA)
     ap.add_argument("--fight", nargs="*", help="only these fight IDs")
     args = ap.parse_args(argv)
-    model = PositionModel.load(args.model) if args.model else None
+    folds = args.model / "folds" if args.model else None
     labels = read_labels(args.labels)
     (args.out / "windows").mkdir(parents=True, exist_ok=True)
     stale, danger = [], []
@@ -120,6 +120,12 @@ def main(argv=None):
         if tracks is None:
             stale.append(fight)
             continue
+        model = None
+        if folds is not None:  # only a model that never saw this fight or its fighters may read it
+            if not (folds / fight / "model.json").exists():
+                print(f"no out-of-fold model for {fight}: danger feed skips it")
+            else:
+                model = PositionModel.load(folds / fight)
         rows = fight_rows(item, tracks, [r for r in labels if r["fight"] == fight], model)
         (args.out / "windows" / f"{fight}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
         danger += [
@@ -128,7 +134,7 @@ def main(argv=None):
             if "position_probs" in r and r["round"] is not None
         ]
         print(f"{fight}: {len(rows)} windows, {sum(r['has_data'] for r in rows)} with samples")
-    if model is not None:
+    if folds is not None:
         (args.out / "danger").mkdir(exist_ok=True)
         (args.out / "danger" / "windows.jsonl").write_text("".join(json.dumps(r) + "\n" for r in danger))
         print(f"danger feed: {len(danger)} rows")

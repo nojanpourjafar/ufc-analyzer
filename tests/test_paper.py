@@ -94,3 +94,14 @@ def test_move_delay_uses_only_quotes_seen_so_far():
         and paper.median([10, 20]) == 15
         and paper.median([]) is None
     )
+
+
+def test_torn_line_does_not_swallow_the_next_trade_and_a_draw_refunds(tmp_path):
+    led = paper.Ledger(tmp_path, "s4")
+    led.trade("buy", "a", 10, 0.40, R, "c", 1.0)
+    led.path.write_text(led.path.read_text() + '{"ts": 1, "cl')
+    led = paper.Ledger(tmp_path, "s4")
+    led.trade("buy", "b", 5, 0.30, R, "c", 2.0)
+    assert [t["side"] for t in paper.Ledger(tmp_path, "s4").trades] == ["a", "b"]
+    rows = led.settle(None, "c", 3.0, "No contest")
+    assert [(r["side"], r["price"]) for r in rows] == [("a", 0.4), ("b", 0.3)]

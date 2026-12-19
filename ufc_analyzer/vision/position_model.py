@@ -209,14 +209,15 @@ def read_labels(path):
     path = Path(path)
     if not path.exists():
         return []
-    active = {}
+    live = []
     for line in path.read_text().splitlines():
         try:
             row = json.loads(line)
         except ValueError:
             continue
         if "undo" in row:
-            active = {k: v for k, v in active.items() if v["id"] != row["undo"]}
+            live = [r for r in live if r["id"] != row["undo"]]
         elif row.get("source") == "person" and row.get("position") in POSITIONS:
-            active[row["key"]] = row
+            live.append(row)
+    active = {r["key"]: r for r in live}  # an undone relabel falls back to the earlier label
     return [r for r in active.values() if not r.get("blind") and not str(r["key"]).startswith("r:")]

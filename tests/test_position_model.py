@@ -163,3 +163,27 @@ def test_script_end_to_end(monkeypatch, tmp_path):
     assert set(fight["per_fight"]) == set(athletes) and fight["position_macro_f1"] > 0.9
     assert report["protocols"]["fighter"]["n"] > 0 and (folder / "model_card.md").exists()
     assert PositionModel.load(folder).position is not None
+
+
+def test_threshold_and_folds_never_see_audit_rows(tmp_path):
+    seen = []
+    real = train.gates._inner_threshold
+    train.gates._inner_threshold = lambda m, pos, ctl, inner, c, seed: seen.append(inner) or 0.5
+    try:
+        rows = [{"fight": f"f{i % 3}", "origin": "audit" if i % 2 else "proposal"} for i in range(12)]
+        position = ["clinch", "clinch", "ground", "ground"] * 3
+        assert train.fold_threshold(None, position, [None] * 12, rows, list(range(12))) == 0.5
+    finally:
+        train.gates._inner_threshold = real
+    used = {i for a, b in seen[0] for i in a + b}
+    assert used and all(rows[i]["origin"] != "audit" for i in used)
+
+
+def test_label_backup_is_once_a_day_and_never_overwritten(tmp_path):
+    f = tmp_path / "contact.jsonl"
+    f.write_text("one\n")
+    train.backup(f)
+    f.write_text("one\ntwo\n")
+    train.backup(f)
+    (kept,) = (tmp_path / "backups").iterdir()
+    assert kept.read_text() == "one\n" and f.read_text() == "one\ntwo\n"

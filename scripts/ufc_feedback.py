@@ -392,14 +392,20 @@ def contact_events():
     return rows
 
 
-def contact_active():
-    active = {}
+def contact_live():
+    """Label events in order with every undone one removed (an undo removes exactly its target)."""
+    live = []
     for row in contact_events():
         if "undo" in row:
-            active = {k: v for k, v in active.items() if v["id"] != row["undo"]}
+            live = [r for r in live if r["id"] != row["undo"]]
         else:
-            active[row["key"]] = row
-    return active
+            live.append(row)
+    return live
+
+
+def contact_active():
+    """key -> its latest surviving label, so undoing a relabel restores the earlier one."""
+    return {r["key"]: r for r in contact_live()}
 
 
 def contact_next(plan):
@@ -457,7 +463,7 @@ def contact_save(
 
 
 def contact_undo(request_id):
-    rows = list(contact_active().values())
+    rows = contact_live()
     if not rows:
         raise ValueError("nothing to undo")
     return _contact_append({"id": request_id, "undo": rows[-1]["id"], "received": time.time()}, request_id)
@@ -471,7 +477,10 @@ def _contact_append(row, request_id):
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a+b") as stream:
             fcntl.flock(stream, fcntl.LOCK_EX)
-            if any(r.get("id") == request_id for r in contact_events_locked(stream)):
+            old = next((r for r in contact_events_locked(stream) if r.get("id") == request_id), None)
+            if old is not None:
+                if "undo" not in row and {**old, "received": 0} != {**row, "received": 0}:
+                    raise ValueError("request ID already used for a different label")
                 return {"saved": True}
             line = json.dumps(row, allow_nan=False).encode() + b"\n"
             if stream.seek(0, os.SEEK_END):
