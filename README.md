@@ -69,7 +69,7 @@ The round, clock and fighter names are read from the broadcast score bug for dis
 
 These are speed and robustness checks on untrained stages; the trading quotes in that run were synthetic, so its decisions are not evidence. Two other measurements:
 
-- **Contact region:** it contained the contact in 77 of 93 contact timestamps (82.8%) and appeared on 5 of 107 apart timestamps. This is reported as measured; the 90% target was missed twice and retired as a requirement, not passed. Models therefore take the full frame, not a crop.
+- **Contact region:** it contained the contact in 77 of 93 contact timestamps (82.8%) and appeared on at most 5 of 107 apart timestamps (a hand count from an earlier tracker version, kept as an upper bound). This is reported as measured; the 90% target was missed twice and retired as a requirement, not passed. Models therefore take the full frame, not a crop.
 - **Score-bug reader** (template matching, no OCR package): on 40 random frames checked by eye, bug present or absent was right 40 of 40. On the 30 frames with a bug, round 30 of 30, clock within a second 30 of 30, names 27 of 30. The templates were cut from other frames of the same eight broadcasts, so this shows it works on this footage, not on an unseen layout.
 - **Tracking in contact:** with RTMO-s and RTMO-m, no checked ground frame had both fighters (0 of 12), and clinch 1 of 28. This is why contact is handled as a region.
 

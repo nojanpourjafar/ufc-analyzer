@@ -35,7 +35,7 @@ Momentum is the change in win chance over 60 active seconds, never a made-up sco
 - **G4 win and method:** calibrated, and better than the round model on the same unseen fights. Status: not run.
 - **G5:** every configured report must match a clean-checkout rerun by a named person other than the commit author. Status: inconclusive. The last run matched the fight-state report (236 of 236 forecasts); the other reports need trained models, and no independent person has rerun it.
 
-Containment is measured separately from the gates. The region covered 77 of 93 contact timestamps (82.8%) and appeared on 5 of 107 apart timestamps (`ufc_analyzer/vision/containment.json`).
+Containment is measured separately from the gates. The region covered 77 of 93 contact timestamps (82.8%) and appeared on at most 5 of 107 apart timestamps (a hand count from an earlier tracker version, kept as an upper bound) (`ufc_analyzer/vision/containment.json`).
 
 ## End-to-end run
 
