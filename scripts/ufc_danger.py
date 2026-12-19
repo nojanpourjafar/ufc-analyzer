@@ -64,12 +64,19 @@ def load_windows(path, covered, lengths):
     return rows, dropped
 
 
-def fit_gated_heads(rows, founder, g3):
+def fit_gated_heads(rows, founder, g3, *, horizon=dg.HORIZON):
     """Heads are saved only past their gate: attempt after G3 passes under both holdouts, possible after enough founder windows."""
     rows = [r for r in rows if r.get("origin") != "audit"]
     x = [dg.row_features(r) for r in rows]
     heads = {"attempt": None, "possible": None, "finish": None}
-    if g3 and all(g3.get(p, {}).get("verdict") == "pass" for p in ("fight", "fighter")):
+    if (
+        horizon == dg.HORIZON
+        and g3
+        and all(
+            g3.get(p, {}).get("verdict") == "pass" and g3[p].get("horizon", horizon) == dg.HORIZON
+            for p in ("fight", "fighter")
+        )
+    ):
         heads["attempt"] = dg.fit_head(x, [r["y"] for r in rows])
     labeled = [(xi, dg.possible_label(r, founder), r["fight"]) for xi, r in zip(x, rows)]
     labeled = [t for t in labeled if t[1] is not None]
@@ -83,7 +90,12 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--windows", type=Path, default=DATA / "danger" / "windows.jsonl")
     p.add_argument("--out", type=Path, default=DATA / "danger")
-    p.add_argument("--horizon", type=float, default=dg.HORIZON)
+    p.add_argument(
+        "--horizon",
+        type=float,
+        default=dg.HORIZON,
+        help=f"Only the {dg.HORIZON:g} s horizon qualifies for G3",
+    )
     p.add_argument("--draws", type=int, default=1000)
     args = p.parse_args(argv)
     events, covered, lengths = build_labels()
@@ -104,6 +116,9 @@ def main(argv=None):
         "dropped_no_labels": dropped,
         "fights": len({r["fight"] for r in rows}),
     }
+    if args.horizon != dg.HORIZON:
+        report["horizon"] = args.horizon
+        report["g3_status"] = f"G3 requires a {dg.HORIZON:g} s horizon. This run is not a gate result."
     if not rows:
         report["status"] = f"no windows at {args.windows}: perception output not available yet"
     else:
@@ -111,15 +126,21 @@ def main(argv=None):
         athletes = (
             {e["fight_id"]: e["athlete_ids"] for e in json.loads(index.read_text())} if index.exists() else {}
         )
-        report["g3"] = {
-            proto: dg.g3(rows, events, athletes, proto, args.horizon, args.draws)
-            for proto in ("fight", "fighter")
-        }
+        if args.horizon == dg.HORIZON:
+            report["g3"] = {
+                proto: dg.g3(rows, events, athletes, proto, args.horizon, args.draws)
+                for proto in ("fight", "fighter")
+            }
         training = [r for r in rows if r.get("origin") != "audit"]
         fitted = dg.position_rows(training, dg.gates.holdout_sets(athletes), set())
         if fitted is None:
             report["status"] = "incomplete position folds or missing raw features; regenerate windows"
-        heads = fit_gated_heads(fitted or [], [e for e in events if e["source"] == "person"], report["g3"])
+        heads = fit_gated_heads(
+            fitted or [],
+            [e for e in events if e["source"] == "person"],
+            report.get("g3"),
+            horizon=args.horizon,
+        )
         dg.DangerStage(heads, horizon=args.horizon).save(args.out)
         report["trained_heads"] = [k for k, h in heads.items() if h]
     (args.out / "report.json").write_text(json.dumps(report, indent=1))

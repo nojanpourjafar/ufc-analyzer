@@ -10,14 +10,18 @@ import struct
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from functools import lru_cache
+from os import fspath
 from pathlib import Path
+from threading import Lock
 
 import numpy as np
 
 try:
     import cv2
-except ImportError:  # base install: no video reading, so the bug reads as not seen
+except ImportError:  # base install: video reading is unavailable
     cv2 = None
+
+_DECODE_LOCK = Lock()
 
 # Cut from local broadcast frames, so they stay with the footage in ignored data/, never in git.
 TEMPLATES = Path(__file__).resolve().parents[2] / "data" / "models" / "broadcast_templates.npz"
@@ -121,7 +125,7 @@ def clock_glyphs(gray, bug):
 
 
 def read_clock(gray, bug, templates=None):
-    """Seconds left in the round, or None when the box does not hold three digits."""
+    """Seconds left in the round, or None when the clock is invalid or unreadable."""
     templates = templates or _templates()
     glyphs = clock_glyphs(gray, bug)
     if len(glyphs) != 3:
@@ -133,9 +137,8 @@ def read_clock(gray, bug, templates=None):
             return None
         digits.append(int(label))
     minutes, tens, ones = digits
-    if tens > 5:
-        return None
-    return float(minutes * 60 + tens * 10 + ones)
+    seconds = minutes * 60 + tens * 10 + ones
+    return float(seconds) if tens <= 5 and seconds <= 300 else None
 
 
 def badge(gray, bug):
@@ -270,6 +273,11 @@ def audio_present(path):
 
     Reads container metadata only: the sound itself is never decoded or analysed.
     """
+    return _audio_present(fspath(path))
+
+
+@lru_cache(maxsize=128)
+def _audio_present(path):
     try:
         with open(path, "rb") as f:
             while head := f.read(8):
@@ -292,10 +300,13 @@ def audio_present(path):
 
 def read_file_bug(path, t, fighters=()):
     """Decode the single frame at t seconds of a video file and read its bug; None if unreadable."""
-    cap = cv2.VideoCapture(str(path))
-    try:
-        cap.set(cv2.CAP_PROP_POS_MSEC, t * 1000)
-        ok, image = cap.read()
-    finally:
-        cap.release()
+    if cv2 is None:
+        return None
+    with _DECODE_LOCK:
+        cap = cv2.VideoCapture(str(path))
+        try:
+            cap.set(cv2.CAP_PROP_POS_MSEC, t * 1000)
+            ok, image = cap.read()
+        finally:
+            cap.release()
     return read_bug(image, fighters) if ok else None

@@ -16,6 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.ufc_reproduce import verdict
 from ufc_analyzer.vision import gates
+from ufc_analyzer.vision.danger import HORIZON
 from ufc_analyzer.vision.danger import MINIMUMS as DANGER
 from ufc_analyzer.vision.gates import IDENTITY, MINIMUMS, THRESHOLDS
 
@@ -247,6 +248,18 @@ def g2(report):
 def g3(report):
     g = (report or {}).get("g3")
     title = "Submission danger"
+    horizon = (report or {}).get("horizon")
+    if (horizon is not None and horizon != HORIZON) or any(
+        r.get("horizon", horizon) != HORIZON
+        for r in (g or {}).values()
+        if "horizon" in r or r.get("verdict") != "insufficient"
+    ):
+        return gate(
+            "G3",
+            title,
+            "not yet",
+            f"G3 requires a confirmed {HORIZON:g} s horizon. This run is not a gate result.",
+        )
     if not g:
         return gate("G3", title, "not yet", "No danger report with scored windows.")
     blocks, verdicts = [], []

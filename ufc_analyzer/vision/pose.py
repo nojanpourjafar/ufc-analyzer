@@ -174,28 +174,7 @@ class PoseTracker:
                 return score >= 0.65 and shorts[i] < 105 and shorts[1 - i] - shorts[i] > 32
 
             matches = tuple(j if reliable(i, j) else None for i, j in enumerate(matches))
-        return self._by_elimination(people, matches, costs, missing)
-
-    def _by_elimination(self, people, matches, costs, missing):
-        """Give an empty slot the only other clear body when its partner is already matched."""
-        if matches.count(None) != 1:
-            return matches
-        i = matches.index(None)
-        anchor = people[matches[1 - i]][0]
-        height = self.shape[0]
-        left = [
-            j
-            for j, (box, _, score, _) in enumerate(people)
-            if j != matches[1 - i]
-            and score >= 0.65
-            and box[3] >= 0.3 * height
-            and costs[i][j] < missing
-            and np.linalg.norm(box[:2] - anchor[:2]) < 2.5 * anchor[3]
-        ]
-        # Two candidates could include an official: leave the slot empty rather than guess.
-        if len(left) != 1:
-            return matches
-        return tuple(left[0] if k == i else m for k, m in enumerate(matches))
+        return matches
 
     def update(self, frame: Frame) -> Tracks:
         return self._track(frame, list(detections(self.session, frame.image)))
