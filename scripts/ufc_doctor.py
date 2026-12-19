@@ -99,7 +99,7 @@ def check_archive(data):
         yield FAIL, "archive", "data/archive.sqlite missing", "python -m scripts.ufc_catalog (see README)"
         return
     try:
-        with sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True) as db:
+        with sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True) as db:
             for kind, series in SERIES.items():
                 (n,) = db.execute(
                     "select count(*) from markets where ticker like ?", (series + "-%",)
