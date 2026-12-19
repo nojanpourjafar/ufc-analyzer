@@ -29,7 +29,7 @@ span.keys{display:flex;flex-wrap:wrap;gap:8px}
 .keys+.keys{margin-top:0}
 button,select{font:inherit;color:var(--chalk);background:var(--ink);border:1px solid var(--mat);border-radius:0;padding:4px 12px;cursor:pointer}
 button:hover{border-color:var(--chalk)}
-button:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+button:focus-visible,select:focus-visible,video:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 kbd{font:700 16px Arial,sans-serif;border:1px solid currentColor;padding:0 8px;margin-right:8px}
 .desk button{font-size:20px;font-weight:700}
 [aria-pressed=true]{background:var(--chalk);color:var(--ink);border-color:var(--chalk)}
@@ -38,34 +38,35 @@ button[value=A][aria-pressed=true]{background:var(--accent);border-color:var(--a
 #enter{background:var(--chalk);color:var(--ink);border-color:var(--chalk);font-weight:700}
 .foot p{margin:0 0 0 auto;max-width:66ch;color:var(--stone);font-size:14px;line-height:1.45}
 [hidden]{display:none!important}
-@media(max-height:820px){.foot p{display:none}}
+@media(max-height:820px){.foot p{display:block;position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);margin:0}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
 </style>
 <header>
   <h1>Contact labels</h1>
-  <div id="bar" role="progressbar" aria-label="Windows labeled"><i></i></div>
-  <output id="progress">Loading…</output>
+  <div id="bar" role="progressbar" aria-label="Windows labeled" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+  <output id="progress" role="status">Loading…</output>
   <output id="minimums" title="Audit windows only. Minimums for the first model."></output>
-  <output id="save">Loading…</output>
+  <output id="save" role="status" aria-live="polite">Loading…</output>
 </header>
-<div class="stage">
+<main class="stage">
   <video id="clip" muted playsinline preload="auto" aria-label="Fight footage"></video>
   <video id="spare" muted playsinline preload="auto" hidden aria-hidden="true"></video>
-  <div id="who"></div>
-</div>
+  <div id="who" role="group" aria-label="Fighters"></div>
+</main>
 <div class="desk">
-  <section><h2>Position</h2><span class="keys" id="position"></span></section>
-  <section><h2>Control</h2><span class="keys" id="control"></span></section>
+  <section><h2>Position</h2><span class="keys" id="position" role="group" aria-label="Position"></span></section>
+  <section><h2>Control</h2><span class="keys" id="control" role="group" aria-label="Control"></span></section>
   <section><h2>Submission</h2>
-    <span class="keys" id="extra"></span>
-    <span class="keys" id="sub" hidden><span class="keys" id="attacker"></span><span class="keys" id="type"></span></span>
+    <span class="keys" id="extra" role="group" aria-label="Submission flags"></span>
+    <span class="keys" id="sub" hidden><span class="keys" id="attacker" role="group" aria-label="Attacker"></span><span class="keys" id="type" role="group" aria-label="Submission type"></span></span>
   </section>
 </div>
 <div class="foot">
-  <button id="enter"><kbd>Enter</kbd>save and next</button>
-  <button id="same"><kbd>L</kbd>same as last</button>
-  <button id="undo"><kbd>U</kbd>undo last saved</button>
-  <button id="play"><kbd>Space</kbd>play / pause</button>
-  <button id="replay"><kbd>R</kbd>replay</button>
+  <button id="enter" aria-keyshortcuts="Enter"><kbd>Enter</kbd>save and next</button>
+  <button id="same" aria-keyshortcuts="L"><kbd>L</kbd>same as last</button>
+  <button id="undo" aria-keyshortcuts="U"><kbd>U</kbd>undo last saved</button>
+  <button id="play" aria-keyshortcuts="Space"><kbd>Space</kbd>play / pause</button>
+  <button id="replay" aria-keyshortcuts="R"><kbd>R</kbd>replay</button>
   <label>Speed <select id="speed">
     <option value=".5">½×</option><option selected value="1">1×</option><option value="1.5">1.5×</option>
   </select></label>
@@ -110,6 +111,7 @@ function show(next) {
   clip.pause();
   const item = view.item;
   $("bar").firstChild.style.width = (100 * view.done / view.total) + "%";
+  $("bar").setAttribute("aria-valuenow", Math.round(100 * view.done / view.total));
   $("progress").textContent = (item ? (view.done + 1) + " of " + view.total : "All windows labeled")
     + " · today " + view.pace.today + " · last hour " + view.pace.hour;
   const m = view.progress;
@@ -195,6 +197,7 @@ async function undo() {
 function add(group, value, text, handler) {
   const button = document.createElement("button");
   button.value = value;
+  button.setAttribute("aria-keyshortcuts", text.split(" · ")[0]);
   const [key, ...rest] = text.split(" · ");
   button.innerHTML = "<kbd></kbd>";
   button.firstChild.textContent = key;
