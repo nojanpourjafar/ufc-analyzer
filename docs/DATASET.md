@@ -1,16 +1,16 @@
 # Dataset record: fight vision
 
-State on 2026-12-18. Founder labels are in progress and the pilot minimums are unmet.
+State on 2026-12-18. Hand labels are in progress and the pilot minimums are unmet.
 
 ## Footage
 
-- Eight founder-supplied fights (pilot), mixed dates, one constant-frame-rate H.264 MP4 each under `data/videos/`, listed in `data/videos/index.json`. Local only, never committed or published (see LICENSES.md).
+- Eight locally supplied fights (pilot), mixed dates, one constant-frame-rate H.264 MP4 each under `data/videos/`, listed in `data/videos/index.json`. Local only, never committed or published (see LICENSES.md).
 - Perception is developed leave-one-whole-fight-out and reported as a pilot only. Win and method forecasting keeps the date split. 2026 fights are retrospective; 2027 stays sealed until a model is frozen.
 - A footage census (contact seconds, exchanges and exits per fight) comes before any promise about label counts.
 
 ## Labels
 
-Judged by the founder from the video, in 3-second time windows.
+Judged by hand from the video, in 3-second time windows.
 
 - position: apart, clinch, ground, back, scramble.
 - control: the fighter in the dominant spot (top on the ground, the one behind on the back), or none. "Unclear" is its own answer and is left out of training. Lost identity forces control to none.
@@ -18,7 +18,7 @@ Judged by the founder from the video, in 3-second time windows.
 
 Source trust, highest first:
 
-1. The founder's confirmed marks (`data/labels/contact.jsonl`, person source only; undone rows and blind repeats are not training rows).
+1. Confirmed hand marks (`data/labels/contact.jsonl`, person source only; undone rows and blind repeats are not training rows).
 2. Official round stats and results (150 submission finishes).
 3. ESPN play-by-play supplies 503 weak attempt labels for G3, with round clock times and no attacker or video timestamp.
 

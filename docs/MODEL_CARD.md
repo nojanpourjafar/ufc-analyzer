@@ -12,7 +12,7 @@ A standalone model. Inputs are video, the round and clock, and fight history fro
 
 - **Allowed:** what is visible in the video, round and clock, validated pre-fight history.
 - **Forbidden:** odds or prices, commentary, crowd noise, fighter names or nationality, popularity, anything that happened later. Market prices appear beside the model, never in it. Guarded by `tests/test_feature_leakage.py`, and `PositionModel.load` refuses a saved model whose feature names are not all on the allow-list (`tests/test_model_files.py`).
-- The broadcast score-bug reader shows round, clock and matched names for display only. Its templates are local footage crops under ignored `data/models/`.
+- The broadcast score-bug reader shows round, clock and matched names for display only. Its templates are local footage crops under ignored `data/models/`. Checked by eye on 40 sampled frames, 5 per fight: graphic present or absent correct 40 of 40; on the 30 frames showing it, round 30 of 30, clock within 1 s 30 of 30, names 27 of 30 (the misses all on one older graphic style, returned as not read). The templates come from the same eight broadcasts, so this shows it works on this footage, not on an unseen graphic design.
 - **Pretrained exception:** a generic person and pose detector (RTMO-s default, RTMO-m tested; Apache-2.0, see LICENSES.md) locates bodies and joints. It knows nothing about fighting. No ImageNet-pretrained features in any fighting model. Everything about fighting is trained here.
 
 ## Parts
