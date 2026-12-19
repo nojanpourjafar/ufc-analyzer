@@ -122,7 +122,7 @@ async function paperPost(path,body){
 async function buy(list){
   if(!d||d.review)return;
   const row=d[list]?.[0];
-  if(!row)return say("No "+(list==="value"?"best-value":"most-likely")+" pick right now");
+  if(!row)return say(list==="value"?"No pick clears the 5-point edge right now":"No most-likely pick right now");
   if(await paperPost("/paper/buy",{side:row.side,list,qty:10}))say("Paper buy filled at the ask");
 }
 async function sellAll(){
@@ -176,15 +176,17 @@ function render(next){
   tag();
   show("mode",d.replay?"Replay":"Live");
   show("clock",d.phase==="Active"?mmss(Math.max(0,d.n*300-d.seconds)):d.phase);
-  show("round",names[0]+" vs "+names[1]+" · "+d.day+" · Round "+Math.max(d.n,1)+" of "+d.total);
+  const out=d.outcome&&d.phase==="Ended"?" · Result: "+names[d.outcome.winner==="a"?0:1]+" won"+(d.outcome.method?" by "+{ko:"KO/TKO",sub:"submission",decision:"decision"}[d.outcome.method]:""):"";
+  show("round",names[0]+" vs "+names[1]+" · "+d.day+" · "+(d.replay?"Replay clock · ":"")+"Round "+Math.max(d.n,1)+" of "+d.total+out);
   $("round").title="Fight "+d.fight;
   $("transport").hidden=!d.replay;
   if(d.phase==="Ended")pause();
   const feeds=d.replay?["Last play","Kalshi","Round stats"]:["ESPN","Last play","Stats A","Stats B","Kalshi"];
   show("ages",[(video.hidden?"Video none":"Video "+(fps||"—")+" fps"),...feeds.map(k=>k+" "+(d.errors[k]?"unavailable":ages[k]==null?"—":
-    ages[k]+"s"+(!d.replay&&k!=="Last play"&&ages[k]>5?" stale":"")+(d.latency[k]!=null?" ("+d.latency[k]+" ms)":"")))].join(" · "));
+    ages[k]+"s"+(d.replay&&k==="Kalshi"?" in replay time":"")+(!d.replay&&k!=="Last play"&&ages[k]>5?" stale":"")+(d.latency[k]!=null?" ("+d.latency[k]+" ms)":"")))].join(" · "));
   const trained=vision.available&&vision.trained;
-  show("notice",trained?"Video models trained":"Models not trained yet · win split from clock, stats and history only");
+  const untrained=vision.available?[!vision.position_trained&&"position",!vision.submission_attempt&&"submission read"].filter(Boolean):["all video stages"];
+  show("notice","Win chances: round model, trained · "+(trained&&!untrained.length?"video models trained":"video models not trained: "+(untrained.join(", ")||"fight state")+" (no effect on win chances)"));
   show("basis",(d.through?"Win forecast after R"+d.through:"Pre-fight Elo")+" · history "+d.history.join(" / "));
   show("pa",pct(p.a));show("pb",pct(p.b));$("split").style.width=p.a*100+"%";
   $("splitbar").setAttribute("aria-label","Win split "+pct(p.a)+" to "+pct(p.b));
@@ -202,7 +204,7 @@ function render(next){
   for(const [k,name] of [["sub","Win by submission"],["ko","Win by KO/TKO"],["decision","Win by decision"]])
     row(pct(p["a_"+k]),name,pct(p["b_"+k]));
   const attempt=vision.available&&vision.submission_attempt;
-  show("forecasttag",attempt?"trained":"not trained yet");
+  show("forecasttag",attempt?"video model trained":"video model not trained yet");
   show("sub0",attempt?names[0]+" "+pct(attempt[0]):names[0]+" —");show("sub1",attempt?names[1]+" "+pct(attempt[1]):names[1]+" —");
   show("risk","Events model · submission in 60s "+pct(risk.submission60)+" · any finish in 60s "+pct(risk.finish60)+
     " · submission by end "+pct(risk.submission)+" · round finish "+(Object.entries(d.mass).map(([k,v])=>"R"+k+" "+pct(v)).join(" / ")||"pending"));
@@ -396,7 +398,8 @@ setInterval(async()=>{
     if(r.seen){
       lastSeen=performance.now();
       const clk=r.clock==null?"":" "+mmss(r.clock),rd=r.round==null?"":" R"+r.round,nm=r.matched&&r.matched[0]?" · "+r.matched.join(" vs "):"";
-      show("graphic","Graphic ok"+rd+clk+nm);
+      const alt=d?.replay&&r.round!=null&&r.clock!=null&&clockText()!=="R"+r.round+" "+mmss(r.clock)?" · Replay clock "+clockText():"";
+      show("graphic","Graphic ok · Video:"+(rd+clk||" no clock")+nm+alt);
     }else show("graphic","Graphic · not seen"+(lastSeen==null?"":" for "+Math.round((performance.now()-lastSeen)/1000)+" s"));
   }catch{if(id===serial)show("graphic","Graphic · not read (server unavailable)");}
   finally{busyBug=false;}

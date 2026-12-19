@@ -91,7 +91,8 @@ def method_books(c, suffix, names):
         kind = METHODS.get((m.get("custom_strike") or {}).get("Method"))
         side = sides.get(name_key((m.get("yes_sub_title") or "").rsplit(" by ", 1)[0]))
         if kind and side:
-            out[side, kind] = Book(read_books(c, ticker))
+            out[side, kind] = book = Book(read_books(c, ticker))
+            book.result = m.get("result")  # "yes" once that method won, from the stored settlement
     return out
 
 
@@ -231,6 +232,21 @@ class Fight:
             view["note"] = "Method markets exist for this fight but no prices were stored for them."
         return view
 
+    def outcome(self):
+        """Winner side and method from the stored settlements, or None where they are not stored."""
+        won = [side for side, r in self.results.items() if r == "yes"]
+        if len(won) != 1:
+            return None
+        hit = [
+            kind
+            for (side, kind), b in self.methods.items()
+            if side == won[0] and getattr(b, "result", None) == "yes"
+        ]
+        done = self.methods and all(
+            getattr(b, "result", None) in ("yes", "no") for b in self.methods.values()
+        )
+        return {"winner": won[0], "method": hit[0] if hit else "decision" if done else None}
+
     def settle(self):
         """Once the replay reaches the official result, close open paper positions at what Kalshi paid."""
         if self.ledger is None or self.start is None or not self.payouts:
@@ -362,6 +378,7 @@ class Fight:
             "market": market,
             "method": self.method_view(now),
             "result": self.results,
+            "outcome": self.outcome(),
             "vision": vision(now),
             "offset": now - self.start if replay else None,
             "duration": self.end - self.start if replay and self.end else None,
@@ -870,6 +887,9 @@ class Handler(BaseHTTPRequestHandler):
         fight = self.server.fight
         if self.headers.get("Host") != self.server.host:
             return self.send_error(403)
+        if url.path == "/favicon.ico":
+            self.send_response(204)  # no icon file; an empty answer keeps the console clean
+            return self.end_headers()
         if hasattr(fight, "contact"):
             if url.path == "/state":
                 return self.send({"names": {k: v["names"] for k, v in fight.fights.items()}})
