@@ -59,6 +59,7 @@ function renderPlot(){
   }
   const now=d.replay?offset:total;
   $("nowline").setAttribute("d","M"+(1000*(now-lo)/(hi-lo||1)).toFixed(1)+" 0V100");
+  drawCursor(lo,hi);
   const lanes=[-1,-1,-1];
   $("events").replaceChildren(...(d.replay?[...events.filter(e=>e.o<=offset),...moves.filter(e=>e.o<=offset)]:[])
     .filter(e=>e.o>=lo&&e.o<=hi).sort((a,b)=>a.o-b.o).flatMap(e=>{
@@ -236,11 +237,38 @@ $("reset").onclick=()=>{pause();rewound(0);offset=0;update();};
 $("forward").onclick=()=>{offset+=60;update();};
 $("full").onclick=()=>setRange(false);$("recent").onclick=()=>setRange(true);
 function setRange(r){recent=r;$("recent").setAttribute("aria-pressed",String(r));$("full").setAttribute("aria-pressed",String(!r));if(d&&!d.review)renderPlot();}
+function jump(to){rewound(to);offset=to;update();}
 $("plot").onclick=e=>{
   if(!d?.replay||!duration)return;
   const box=e.currentTarget.getBoundingClientRect(),f=(e.clientX-box.left)/box.width;
-  const to=recent?Math.max(0,offset-120)+120*f:duration*f;rewound(to);offset=to;update();
+  jump(recent?Math.max(0,offset-120)+120*f:duration*f);
 };
+// Keyboard cursor: only while the plot has focus, so page shortcuts are untouched.
+let cur=null;
+const latest=()=>d?.replay?offset:(livePoints.at(-1)?.o||0);
+function curSummary(){
+  const pts=points().filter(p=>p.o<=Math.min(cur,latest()));
+  if(!pts.length)return "no data yet";
+  const p=pts.at(-1),mo=mom(pts,pts.length-1),at="R"+p.n+" "+mmss(Math.max(0,p.n*300-p.s));
+  if(cur>latest())return "after the replay position, not played yet";
+  return at+", "+(mo==null?"no 60 s change yet":d.names[mo<0?1:0]+" "+signed(Math.abs(mo)*100,"")+" pp over 60 s");
+}
+function drawCursor(lo,hi){
+  const el=$("plot");
+  if(cur==null||!d){$("curline").setAttribute("d","");return;}
+  cur=Math.max(0,Math.min(cur,d.replay?duration:latest()));
+  $("curline").setAttribute("d","M"+Math.max(0,Math.min(1000,1000*(cur-lo)/(hi-lo||1))).toFixed(1)+" 0V100");
+  el.setAttribute("aria-valuemax",d.replay?duration:latest());el.setAttribute("aria-valuenow",Math.round(cur));
+}
+function moveCursor(to){cur=to;if(d)renderPlot();show("plotcur",curSummary());}
+$("plot").addEventListener("focus",e=>{if(cur==null&&d&&e.target.matches(":focus-visible"))moveCursor(latest());});
+$("plot").addEventListener("blur",()=>{cur=null;show("plotcur","");if(d)renderPlot();});
+$("plot").addEventListener("keydown",e=>{
+  if(e.ctrlKey||e.altKey||e.metaKey||cur==null||!d)return;
+  const step=e.shiftKey?60:5,to={ArrowLeft:cur-step,ArrowRight:cur+step,Home:0,End:latest()}[e.key];
+  if(to!==undefined){e.preventDefault();e.stopPropagation();moveCursor(Math.max(0,Math.min(to,d.replay?duration:latest())));}
+  else if(e.key==="Enter"){e.preventDefault();e.stopPropagation();if(d.replay&&duration)jump(cur);}
+});
 update();setInterval(update,1000);
 
 // Video: local file or camera, only ever read by this page

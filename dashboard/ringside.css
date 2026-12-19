@@ -60,6 +60,8 @@ header{padding:12px var(--pad);border-bottom:1px solid var(--line)}
 .price{stroke:var(--fg);stroke-width:2;stroke-dasharray:8 5}
 .buyline{stroke:var(--fg);stroke-width:2;stroke-dasharray:2 4}
 .nowline{stroke:var(--line);stroke-width:1}
+.cursor{fill:none;stroke:var(--fg);stroke-width:2;vector-effect:non-scaling-stroke}
+#plotcur:empty{display:none}
 .ticks{position:relative;height:64px;line-height:1.25;font-size:14px}
 .ticks span{position:absolute;transform:translateX(-50%);white-space:nowrap;border-left:1px solid var(--line);padding-left:4px}
 button{white-space:nowrap;font:inherit;color:inherit;background:var(--base);border:1px solid var(--line);padding:4px 8px;cursor:pointer;border-radius:0}

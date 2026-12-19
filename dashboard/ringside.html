@@ -39,12 +39,13 @@
 <div class="chart">
 <div class="axis"><span id="ym1">+10</span><span>0 pp</span><span id="ym2">−10</span></div>
 <div class="graph">
-<svg class="plot" id="plot" viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label="Momentum and Kalshi price over the fight">
+<svg class="plot" id="plot" viewBox="0 0 1000 100" preserveAspectRatio="none" tabindex="0" role="slider" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-label="Momentum over the fight, 60-second win-chance change and Kalshi price. Left and Right move the cursor 5 seconds, Shift 60, Home and End jump to start and latest, Enter replays from the cursor.">
 <path d="M0 1H1000M0 50H1000M0 99H1000" stroke="var(--line)" fill="none" opacity=".55" vector-effect="non-scaling-stroke"/>
-<path class="buyline" id="buyline"/><path class="price" id="priceline"/><path class="change" id="changeline"/><path class="nowline" id="nowline"/>
+<path class="buyline" id="buyline"/><path class="price" id="priceline"/><path class="change" id="changeline"/><path class="nowline" id="nowline"/><path class="cursor" id="curline"/>
 </svg>
 <div class="ticks" id="events"></div>
 <p id="chartnote"></p>
+<p id="plotcur" aria-live="polite"></p>
 </div>
 <div class="axis"><span id="yp1">—</span><span id="yp0">—</span><span id="yp2">—</span></div>
 </div>
