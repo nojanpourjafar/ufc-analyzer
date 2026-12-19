@@ -20,6 +20,16 @@ CASES = [
     ),
     (["ufc_fight_state.py"], "ufc_inplay.py fetch"),
     (["ufc_charts.py", "--data-dir", "data"], "ufc_fetch.py"),
+    (["ufc_census.py"], "ufc_fightvision add"),
+    (["ufc_windows.py"], "ufc_fightvision add"),
+    (["ufc_fightvision.py", "cache", "x"], "ufc_fightvision add"),
+    (["ufc_containment.py", "score", "x"], "ufc_fightvision add"),
+    (["ufc_clip_demo.py", "x", "1", "2"], "ufc_fightvision add"),
+    (["ufc_context.py", "--date", "2026-01-01", "--a", "A B", "--b", "C D"], "ufc_inplay.py fetch"),
+    (["ufc_replay_page.py"], "ufc_inplay.py espn 2026"),
+    (["ufc_predict.py", "A B", "C D"], "ufc_fetch.py"),
+    (["ufc_backtest.py"], "ufc_fetch.py"),
+    (["ufc_vision.py", "nope.mp4", "--boxes", "1", "1", "2", "2", "5", "5", "2", "2"], "local video"),
 ]
 
 
