@@ -9,7 +9,7 @@ const money = x => (x < 0 ? "−$" : "$")+Math.abs(x).toFixed(2);
 const KIND = {"round start":"Start","round end":"End","takedown":"Takedown","takedown attempt":"TD attempt",
   "knockdown":"Knockdown","submission attempt":"Sub attempt","reversal":"Reversal"};
 const TYPES = ["Rear naked choke","Guillotine","Armbar","Triangle","Other"];
-let offset=0, playing=false, busy=false, lastTick=performance.now(), recent=false, swapped=false;
+let timelineRetry=0, offset=0, playing=false, busy=false, lastTick=performance.now(), recent=false, swapped=false;
 let d=null, line=[], moves=[], events=[], duration=0, livePoints=[];
 let fighter="a", typeIndex=0, marks=[];
 const noteEl=document.querySelector("output");
@@ -38,9 +38,10 @@ function renderPlot(){
   const pts=points().filter(p=>p.o<=(d.replay?offset:Infinity));
   const total=d.replay?duration:Math.max(60,pts.at(-1)?.o||0);
   const lo=recent?Math.max(0,(d.replay?offset:total)-120):0, hi=recent?lo+120:total;
-  const vis=pts.filter(p=>p.o>=lo&&p.o<=hi);
+  const at=[];pts.forEach((p,i)=>{if(p.o>=lo&&p.o<=hi)at.push(i);});
+  const vis=at.map(i=>pts[i]);
   const x=p=>1000*(p.o-lo)/(hi-lo||1);
-  const m=pts.map((p,i)=>mom(pts,i)), mv=vis.map(p=>m[pts.indexOf(p)]);
+  const mv=at.map(i=>mom(pts,i));
   const scale=Math.max(10,Math.ceil(Math.max(0,...mv.map(v=>Math.abs((v??0)*100)))/5)*5);
   const path=(arr,f)=>arr.reduce((s,[p,v])=>v==null?s:s+(s?"L":"M")+x(p).toFixed(1)+" "+f(v).toFixed(1),"");
   $("changeline").setAttribute("d",path(vis.map((p,i)=>[p,mv[i]]),v=>50-50*v*100/scale));
@@ -139,12 +140,18 @@ function renderWhy(){
     p.textContent=e.when+" · "+e.text+move;box.append(p);
   }
 }
-let delayInfo=null;
+let delayInfo=null, delaying=false;
 async function loadDelays(){
   const list=marks.filter(m=>m.market);
   if(!d?.replay||!list.length){delayInfo=null;return;}
-  try{delayInfo=await (await fetch("/delay",{method:"POST",body:JSON.stringify({marks:list.map(m=>m.o),o:offset})})).json();
-    if(delayInfo.rows)list.forEach((m,i)=>{m.delay=delayInfo.rows[i].delay;m.why=delayInfo.rows[i].reason;});}catch{delayInfo=null;}
+  if(delaying)return;
+  delaying=true;
+  try{
+    const got=await (await fetch("/delay",{method:"POST",body:JSON.stringify({marks:list.map(m=>m.o),o:offset}),signal:AbortSignal.timeout(5000)})).json();
+    if(Array.isArray(got.rows)&&got.rows.length===list.length)list.forEach((m,i)=>{m.delay=got.rows[i].delay;m.why=got.rows[i].reason;});
+    delayInfo=got;
+  }catch{delayInfo=null;}
+  finally{delaying=false;}
 }
 function renderMarks(){
   const m=marks.at(-1);
@@ -223,7 +230,8 @@ async function update(){
   if(playing)offset=Math.min(duration||Infinity,offset+(now-lastTick)*Number($("speed").value)/1000);
   lastTick=now;
   try{
-    if(!line.length&&(d===null||d.replay)){
+    if(!line.length&&(d===null||d.replay)&&now>=timelineRetry){
+      timelineRetry=now+30000; // an empty or failed fetch is retried every 30 s, not every tick
       const r=await fetch("/timeline",{signal:AbortSignal.timeout(20000)});
       if(r.ok)deriveTimeline(await r.json());
     }
@@ -274,7 +282,7 @@ update();setInterval(update,1000);
 // Video: local file or camera, only ever read by this page
 const video=$("video"), canvas=document.createElement("canvas");
 const session=crypto.randomUUID();
-let pose=null, name="", serial=0, pending=false, lastFrame=null, lastMediaTime=-1, fps=0, frames=0, lastSeen=null, busyBug=false;
+let readyAt=Infinity, pose=null, name="", serial=0, pending=false, lastFrame=null, lastMediaTime=-1, fps=0, frames=0, lastSeen=null, busyBug=false;
 function stop(){
   serial++;pose=null;drawPose();show("posenote",""); name=""; lastFrame=null;lastMediaTime=-1;fps=0;
   lastSeen=null;show("graphic","Graphic · not read yet");show("audio","Audio · not read yet");
@@ -335,15 +343,20 @@ $("file").onchange=()=>{
 };
 $("camera").onclick=async()=>{
   stop();
+  const id=serial;
   try{
-    video.srcObject=await navigator.mediaDevices.getUserMedia({video:true,audio:false});
+    const stream=await navigator.mediaDevices.getUserMedia({video:true,audio:false});
+    if(id!==serial){stream.getTracks().forEach(t=>t.stop());return;} // a newer choice won while the camera was starting
+    video.srcObject=stream;
     video.srcObject.getVideoTracks()[0].onended=()=>{stop();show("source","Camera disconnected");};
     name="camera-"+Date.now()+".mp4";show("posenote","No pose for this video");start("Not recording. Save matching footage separately as data/videos/"+name);
     await video.play();
-  }catch{stop();show("source","Camera unavailable");}
+  }catch{if(id===serial){stop();show("source","Camera unavailable");}}
 };
 video.onseeking=()=>{serial++;lastFrame=null;show("signal","");show("frame","Seeking");};
-video.onseeked=()=>show("frame","Play to analyze");
+video.onseeked=()=>{readyAt=performance.now();show("frame","Play to analyze");};
+video.addEventListener("loadeddata",()=>{readyAt=performance.now();});
+video.addEventListener("emptied",()=>{readyAt=Infinity;});
 video.onpause=()=>{show("signal","");serial++;};
 video.onerror=()=>{if(video.src||video.srcObject){show("frame","Video unavailable");show("signal","This browser cannot decode that file");}};
 if("requestVideoFrameCallback" in video){
@@ -390,15 +403,19 @@ setInterval(async()=>{
 },2000);
 
 // Marks: saved through the local label route when a video is loaded, otherwise kept for this session
+// a clip that is still seeking or has just been cued is not the moment the key was meant for
+const clipReady=()=>!video.seeking&&video.readyState>=2&&performance.now()-readyAt>=500;
 async function save(key,text,market,label){
   const when=d?.replay?"R"+d.n+" "+mmss(Math.max(0,d.n*300-d.seconds)):"Live";
-  const m={text:when+" · "+text,market,o:offset,delay:null};
-  if(name&&video.readyState>=1&&(key||label)){
+  const m={text:when+" · "+text,market,o:offset,delay:null,saved:false};
+  if(name&&!clipReady())return say("Video is still cueing · key ignored, press again");
+  if(name&&(key||label)){
+    const t=video.currentTime;
     try{
-      const r=await (await fetch(label?"/ringside/mark":"/mark",{method:"POST",body:JSON.stringify(label?{label,o:offset,t:video.currentTime,video:name}:{key,t:video.currentTime,video:name})})).json();
+      const r=await (await fetch(label?"/ringside/mark":"/mark",{method:"POST",body:JSON.stringify(label?{label,o:offset,t,video:name}:{key,t,video:name})})).json();
       if(r.error){say(r.error);return;}
-      m.text+=" · saved at "+video.currentTime.toFixed(1)+"s";
-    }catch{say("Could not reach local labels");}
+      m.text+=" · saved at "+t.toFixed(1)+"s";m.saved=true;
+    }catch{say("Could not reach local labels");return;}
   }else m.text+=" · this session only";
   marks.push(m);renderMarks();say(m.text);
 }
@@ -430,7 +447,7 @@ const commands={
   z(){
     if(!marks.length)return say("No new marks");
     const gone=marks.pop();renderMarks();say("Last mark removed");
-    if(name&&video.readyState>=1)fetch(gone.market?"/ringside/mark":"/mark",{method:"POST",body:JSON.stringify(gone.market?{label:"undo",o:offset,t:video.currentTime,video:name}:{key:"u",t:video.currentTime,video:name})}).catch(()=>{});
+    if(gone.saved&&name)fetch(gone.market?"/ringside/mark":"/mark",{method:"POST",body:JSON.stringify(gone.market?{label:"undo",o:offset,t:video.currentTime,video:name}:{key:"u",t:video.currentTime,video:name})}).catch(()=>{});
   }
 };
 document.querySelectorAll("[data-key]").forEach(b=>b.onclick=commands[b.dataset.key]);
