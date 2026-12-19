@@ -19,7 +19,7 @@ A standalone model. Inputs are video, the round and clock, and fight history fro
 
 | Part | State |
 |---|---|
-| Tracking and pose | Works when fighters are apart. Fails in contact: no ground frame had both fighters in the checked set (0 of 12 with RTMO-s and RTMO-m), clinch 1 of 28. Fighters in contact are handled as one shared region. A body that fails the identity checks never fills a fighter slot; after a camera cut the slot stays lost until a verified match. |
+| Tracking and pose | Tracker version 9 (`TRACKER_VERSION` in `ufc_analyzer/vision/pipeline.py`; older caches are ignored). Works when fighters are apart. Fails in contact: no ground frame had both fighters in the checked set (0 of 12 with RTMO-s and RTMO-m), clinch 1 of 28. Only identity-verified bodies fill the two fighter slots: a body that fails the identity checks never fills one, and after a camera cut a slot stays lost until a verified match. Fighters in contact are one shared region (`ufc_analyzer/vision/contact.py`): it ends after 5 consecutive apart samples (5 s at one sample per second), or at once when two confident bodies (both detection scores ≥0.75) are more than 0.8 body heights apart; a weaker body that far away (referee, spectator) neither widens the region nor counts as a separation. The region is dropped after 10 s with no detection. When it ends, the fighters are re-matched by shorts colour, and a failed match leaves both slots lost. |
 | Position and control | Regularised logistic regression on symmetric geometry, motion and pose-fragment features from full-frame tracks (`ufc_analyzer/vision/position_model.py`); swapping A and B swaps the output exactly (tested). Untrained: needs more labels. |
 | Danger | Position-allows-a-submission and attempt-happening are separate targets (`ufc_analyzer/vision/danger.py`). Untrained. |
 | Fight state | Still the round and clock model; the video state returns 50/50. |
@@ -40,6 +40,12 @@ Containment is measured separately from the gates. The region covered 77 of 93 c
 ## End-to-end run
 
 `scripts/ufc_e2e.py` measured one fight held out from contact tuning at one sample per second. The initial run recorded zero exceptions, 0.114 s median latency, 8.1 processed frames/s and 347 MB peak RSS. Model outputs matched with networking blocked and with odds removed. The saved run for the same fight also matched with zero exceptions. Its baseline measured 0.136 s, 7.5 frames/s and 356 MB peak RSS. Both used untrained perception and danger stages.
+
+## Paper settlement and method prices
+
+Paper positions settle per contract at what Kalshi stored as paid: a `yes` result pays 100¢, `no` pays 0¢, and a `scalar` result pays its stored settlement value (a tie or no contest resolves 50/50, so every winner contract pays 50¢ on both sides). Fees are as charged. A result with no usable value, such as a fight cancelled or rescheduled for more than two weeks (Kalshi's "fair price" cannot be known offline), stays unsettled: no price is invented (`scripts/ufc_ringside.py`, `ufc_analyzer/paper.py`).
+
+KO/TKO and submission prices per fighter come from stored method markets. Collect them for archived fights with `.venv/bin/python scripts/ufc_inplay.py methods [--since YYYY-MM-DD] [--limit N]`. A market with no stored price shows "no quote yet".
 
 ## Splits, seeds, config
 
