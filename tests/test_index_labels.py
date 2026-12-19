@@ -105,6 +105,7 @@ def routes(tmp_path, monkeypatch):
             makefile=lambda *_: BytesIO(raw.encode() + b"\r\n" + body),
             sendall=response.write,
             settimeout=lambda _: None,
+            gettimeout=lambda: None,
         )
         ringside.Handler(connection, ("127.0.0.1", 2020), server)
         head, content = response.getvalue().split(b"\r\n\r\n", 1)

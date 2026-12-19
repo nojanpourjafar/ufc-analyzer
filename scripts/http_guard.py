@@ -1,5 +1,7 @@
 """Request guard shared by the loopback servers: Host, Origin and fetch-site checks."""
 
+import time
+
 LOOPBACK = ("127.0.0.1", "localhost", "[::1]")
 
 
@@ -21,5 +23,22 @@ def refuse(handler):
     except ValueError:
         size = 0
     if 0 < size <= 512000:
-        handler.rfile.read(size)
+        connection = handler.connection
+        original_timeout = connection.gettimeout()
+        deadline = time.monotonic() + 2
+        try:
+            while size:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                connection.settimeout(remaining)
+                # read1 does at most one socket read per deadline check.
+                chunk = handler.rfile.read1(size)
+                if not chunk:
+                    break
+                size -= len(chunk)
+        except TimeoutError:
+            pass
+        finally:
+            connection.settimeout(original_timeout)
     handler.send_error(403)
