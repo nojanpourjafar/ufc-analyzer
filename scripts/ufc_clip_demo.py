@@ -1,4 +1,8 @@
-"""Render a local Ringside replay from registered video seconds."""
+"""Render a local Ringside replay from registered video seconds.
+
+Example (makes the README fight-vision GIF):
+    python -m scripts.ufc_clip_demo 401867610 1208 1216
+"""
 
 import argparse
 import sys

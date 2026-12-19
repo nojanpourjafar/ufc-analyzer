@@ -229,6 +229,8 @@ The Node harness checks UI state and simulated inputs. It does not validate brow
 
 Video reading is experimental and untrained. Nothing here passes a gate yet; see `docs/MODEL_CARD.md`.
 
+The README fight-vision GIF is made with `python -m scripts.ufc_clip_demo 401867610 1208 1216` (needs the registered footage). Replay links accept a moment, such as `ringside#t=R1-2:30` or `#t=150`.
+
 **Label.** Footage stays under `data/videos/` and never leaves this Mac. Start the 3-second window labeler:
 
 ```sh
