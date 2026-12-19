@@ -184,6 +184,11 @@ table.rank th:nth-child(3) { width: 208px; }
 .meter span { flex: none; width: 3.2ch; text-align: right; }
 @media (max-width: 600px) {
   table.rank { table-layout: auto; }
+  table.rank th:nth-child(3) { width: auto; }
+  table.rank td:nth-child(2) { min-width: 96px; }
+  table.rank td:last-child { white-space: nowrap; }
+  table.years td:first-child { white-space: nowrap; }
+  table.years td:nth-child(2) { font-size: 12px; color: var(--text-secondary); }
   .meter .track { display: none; }
   .meter span { width: auto; }
   table.stack, table.stack tbody { display: block; }
@@ -223,6 +228,8 @@ footer { border-top: 1px solid var(--border); margin-top: 48px; }
   th, td { padding: 8px 4px; font-size: 13px; }
   .chart { overflow-x: auto; }
   .chart svg { min-width: 560px; }
+  .figure { display: block; overflow-x: auto; }
+  .figure img { min-width: 520px; }
 }
 """
 

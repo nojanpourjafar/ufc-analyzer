@@ -271,7 +271,7 @@ def year_chart(bt: Backtest) -> str:
 <svg viewBox="0 0 {W} {H}" role="img" aria-label="Accuracy by year for the model, Elo and the market">
 {grid}{xlab}<line class="cross" y1="{T}" y2="{H - B}" stroke="var(--axis)" style="display:none"/>{lines}{hits}</svg>
 <div class="tip"></div></div>
-<details><summary>Table</summary><div class="scroll"><table><tr><th>Year</th><th class=num>Fights</th>
+<details><summary>Table</summary><div class="scroll"><table class="years"><tr><th>Year</th><th class=num>Fights</th>
 {"".join(f"<th class=num>{n}</th>" for n, *_ in series)}</tr>{table}</table></div></details>"""
 
 
