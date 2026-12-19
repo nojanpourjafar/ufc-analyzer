@@ -20,7 +20,7 @@ import numpy as np
 
 from ufc_analyzer.inplay import METHODS, metrics, score
 from ufc_analyzer.inplay_data import db, match
-from ufc_analyzer.inplay_history import dataset, history, round_index
+from ufc_analyzer.inplay_history import FILES, ROOT, dataset, history, round_index
 from ufc_analyzer.model import _sigmoid
 from ufc_analyzer.vision import fight_state as fs
 from ufc_analyzer.vision.types import Danger, Frame, Perception
@@ -32,11 +32,18 @@ LAMBDAS = (1, 10, 100, 1000, 10000)
 
 
 def run():
+    gone = [f for f in FILES if not (ROOT / f).exists()]
+    if gone:
+        raise SystemExit(
+            f"{ROOT / gone[0]} is missing: python scripts/ufc_inplay.py fetch, then python scripts/ufc_inplay.py train"
+        )
     d = dataset()
     train, test = d[d.date < CUTOFF], d[d.date >= CUTOFF]
     w = fs.load_weights()
     if w is None or w.get("cutoff") != CUTOFF:
-        raise SystemExit("inplay_weights.json missing or not trained before the test year")
+        raise SystemExit(
+            f"{fs.WEIGHTS} is missing or not trained before {CUTOFF}: python scripts/ufc_inplay.py train"
+        )
     state_p, round_p, elo_p, loss, ys = [], [], [], [], []
     drift = 0.0
     for _, rows in test.groupby(["date", "a", "b"], sort=False):
