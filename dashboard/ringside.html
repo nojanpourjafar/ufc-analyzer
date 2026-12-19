@@ -1,22 +1,23 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Ringside · Fight monitor</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/ringside.css">
 <body>
+<a class="skip" href="#controls">Skip to controls</a>
 <header>
 <h1 class="logo">Ringside</h1>
 <div class="flag"><b id="mode">Replay</b><b>Paper</b></div>
 <div class="clock"><strong id="clock">—</strong><span id="round">Loading fight…</span></div>
 <div class="ages" id="ages" role="status"></div>
 </header>
-<div class="reason"><span id="notice">Loading…</span><span id="basis"></span></div>
+<div class="reason"><span id="notice" aria-live="polite">Loading…</span><span id="basis"></span></div>
 <main>
 <figure class="stage">
-<video id="video" playsinline muted controls hidden></video>
+<video id="video" playsinline muted controls hidden aria-label="Fight video"></video>
 <canvas id="pose" aria-hidden="true"></canvas><div class="posenote" id="posenote" role="status"></div>
 <div class="empty" id="empty"><h2>No video loaded</h2><p id="source">Choose authorized footage. Video never affects odds or forecasts.</p>
 <div class="actions"><input type="file" id="file" accept="video/*" aria-label="Authorized footage"><button id="camera">Camera</button></div></div>
 <div class="tag left" id="tag0"><strong data-n="0"></strong><span data-market="0"></span></div>
 <div class="tag right" id="tag1"><strong data-n="1"></strong><span data-market="1"></span></div>
-<div class="position"><b id="position"></b><br><span id="signal"></span></div>
+<div class="position" aria-live="polite"><b id="position"></b><br><span id="signal"></span></div>
 <div class="summary">
 <section><b data-n="0"></b><strong id="pa" class="delta">—</strong><span id="ma">—</span><div class="move"><b id="mba"></b></div></section>
 <section><b data-n="1"></b><strong id="pb">—</strong><span id="mb">—</span><div class="move"><b id="mbb"></b></div></section>
@@ -26,8 +27,8 @@
 <div class="split" role="img" id="splitbar" aria-label="Win split"><i id="split"></i></div>
 <div class="identity">
 <span id="shorts"></span>
-<button data-key="s"><kbd>S</kbd> Swap names</button>
-<span><span id="graphic">Graphic · not read yet</span> · <span id="audio">Audio · not read yet</span> · <span id="frame">Video missing</span> <button id="stop" hidden>Remove video</button></span>
+<button data-key="s" aria-keyshortcuts="S"><kbd>S</kbd> Swap names</button>
+<span><span id="graphic" aria-live="polite">Graphic · not read yet</span> · <span id="audio" aria-live="polite">Audio · not read yet</span> · <span id="frame" aria-live="polite">Video missing</span> <button id="stop" hidden>Remove video</button></span>
 </div>
 <section class="tape only-fight">
 <div class="row">
@@ -48,21 +49,21 @@
 <div class="axis"><span id="yp1">—</span><span id="yp0">—</span><span id="yp2">—</span></div>
 </div>
 </section>
-<nav aria-label="Paper replay" class="only-fight">
+<nav aria-label="Paper replay and marks" class="only-fight" id="controls" tabindex="-1">
 <div class="keyset">
-<button data-key="p"><kbd>P</kbd> <span id="play">Play</span></button>
-<button data-key="b"><kbd>B</kbd> Replay 2 min</button>
-<button data-key="f"><kbd>F</kbd> Sell all</button>
-<button data-key="v"><kbd>V</kbd> Buy best value</button><button data-key="l"><kbd>L</kbd> Buy most likely</button>
-<span id="transport" class="keyset" hidden><button id="reset">Start</button><button id="forward">+60 s</button>
-<select id="speed" aria-label="Replay speed"><option>1</option><option>10</option><option selected>30</option></select><span>× speed</span></span>
+<button data-key="p" aria-keyshortcuts="P"><kbd>P</kbd> <span id="play">Play</span></button>
+<button data-key="b" aria-keyshortcuts="B"><kbd>B</kbd> Replay 2 min</button>
+<button data-key="f" aria-keyshortcuts="F"><kbd>F</kbd> Sell all</button>
+<button data-key="v" aria-keyshortcuts="V"><kbd>V</kbd> Buy best value</button><button data-key="l" aria-keyshortcuts="L"><kbd>L</kbd> Buy most likely</button>
+<span id="transport" class="keyset" hidden><button id="reset" aria-label="Restart replay">Start</button><button id="forward" aria-label="Skip forward 60 seconds">+60 s</button>
+<select id="speed" aria-label="Replay speed"><option>1</option><option>10</option><option selected>30</option></select><span aria-hidden="true">× speed</span></span>
 </div>
 <div class="keyset">
-<button data-key="m"><kbd>M</kbd> Saw a moment</button>
-<button data-key="e"><kbd>E</kbd> Saw the finish</button>
-<button data-key="u" class="primary"><kbd>U</kbd> Submission possible</button>
+<button data-key="m" aria-keyshortcuts="M"><kbd>M</kbd> Saw a moment</button>
+<button data-key="e" aria-keyshortcuts="E"><kbd>E</kbd> Saw the finish</button>
+<button data-key="u" aria-keyshortcuts="U" class="primary"><kbd>U</kbd> Submission possible</button>
 </div>
-<button data-key="q"><kbd>Q</kbd> <span id="queue">Review</span></button>
+<button data-key="q" aria-keyshortcuts="Q"><kbd>Q</kbd> <span id="queue">Review</span></button>
 </nav>
 <div class="details only-fight">
 <div>
@@ -93,20 +94,21 @@
 </section>
 <section id="review">
 <h2>Review queue</h2>
-<p id="clip">Choose a video, then press Q to load likely moments.</p>
+<p id="clip" aria-live="polite">Choose a video, then press Q to load likely moments.</p>
 <div class="actions"><button id="yes">Confirm</button><button id="no">Reject</button></div>
 </section>
 <section id="labels">
 <h2>Label the exchange</h2>
-<div class="actions">
-<button data-key="1"><kbd>1</kbd> <span data-n="0"></span></button><button data-key="2"><kbd>2</kbd> <span data-n="1"></span></button>
-<button data-key="t"><kbd>T</kbd> <span id="type">Rear naked choke</span></button>
-<button data-key="x"><kbd>X</kbd> False alarm</button><button data-key="z"><kbd>Z</kbd> Undo</button>
+<div class="actions" role="group" aria-label="Label the exchange">
+<button data-key="1" aria-keyshortcuts="1"><kbd>1</kbd> <span data-n="0"></span></button><button data-key="2" aria-keyshortcuts="2"><kbd>2</kbd> <span data-n="1"></span></button>
+<button data-key="t" aria-keyshortcuts="T"><kbd>T</kbd> <span id="type">Rear naked choke</span></button>
+<button data-key="x" aria-keyshortcuts="X"><kbd>X</kbd> False alarm</button><button data-key="z" aria-keyshortcuts="Z"><kbd>Z</kbd> Undo</button>
 </div>
-<p id="mark">No marks yet. Marks save with a loaded video, otherwise they stay in this session.</p>
+<p id="mark" aria-live="polite">No marks yet. Marks save with a loaded video, otherwise they stay in this session.</p>
 </section>
 </div>
 </div>
+<details class="keys"><summary>Keyboard shortcuts</summary><ul><li>P play or pause · B replay 2 min · F sell all · V buy best value · L buy most likely</li><li>M saw a moment · E saw the finish · U submission possible · Q review queue</li><li>1 fighter A · 2 fighter B · T submission type · X false alarm · Z undo · S swap names</li></ul></details>
 <output aria-live="polite"></output>
 <script src="/ringside.js"></script>
 </html>

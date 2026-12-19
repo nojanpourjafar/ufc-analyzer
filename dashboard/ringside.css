@@ -109,3 +109,10 @@ header,nav,.identity,.row,.legend{flex-wrap:wrap}
 .summary section{min-width:0;flex:1}
 .empty .actions{flex-wrap:wrap;justify-content:center}
 }
+html{scroll-padding-top:56px}
+.skip{position:absolute;left:8px;top:-60px;background:var(--chalk);color:var(--ink);padding:8px 12px;z-index:5}
+.skip:focus{top:8px}
+summary:focus-visible,a:focus-visible,nav:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.keys{padding:8px var(--pad) 72px;font-size:14px}
+.keys ul{margin:8px 0 0;padding-left:24px}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
