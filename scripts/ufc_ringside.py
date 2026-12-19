@@ -753,6 +753,20 @@ def indexed_fight(key, repeat):
     )
 
 
+def contact_scores(entries):
+    """Window id -> cached contact share (pose caches only, no decoding); {} if no fight has a cache."""
+    from scripts import ufc_feedback as feedback
+    from scripts.ufc_windows import load_tracks
+    from ufc_analyzer.vision.contact_features import window_features
+
+    scores = {}
+    for e in entries:
+        tracks = load_tracks(e)
+        if tracks:
+            scores |= {w["id"]: float(window_features(tracks, w["t1"])[0][0]) for w in feedback.grid([e])}
+    return scores
+
+
 def contact_session():
     from scripts import ufc_feedback as feedback
     from ufc_analyzer.vision.dataset import INDEX, load_index
@@ -765,7 +779,7 @@ def contact_session():
         contact=True,
         key="contact",
         names=[],
-        plan=feedback.contact_plan(entries),
+        plan=feedback.contact_plan(entries, contact_scores(entries)),
         fights={
             e["fight_id"]: {"path": INDEX.parent / e["path"], "names": e.get("names", e["athlete_ids"])}
             for e in entries

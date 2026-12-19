@@ -142,3 +142,40 @@ def test_reused_request_id_with_other_content_is_rejected_not_dropped(entries):
     feedback.contact_save(plan, plan[0]["key"], "clinch", "A", request_id=rid(1))  # a true retry is fine
     with pytest.raises(ValueError):
         feedback.contact_save(plan, plan[1]["key"], "ground", "B", request_id=rid(1))
+
+
+def test_score_order_keeps_the_audit_set_spreads_fights_and_reports_progress(entries, monkeypatch):
+    from ufc_analyzer.vision import gates
+
+    plain = feedback.contact_plan(entries)
+    audit = {w["id"] for w in feedback.audit_windows(entries)["windows"]}
+    scores = {w["id"]: (hash(w["id"]) % 97) / 97 for w in plain}
+    plan = feedback.contact_plan(entries, scores)
+    assert (
+        {w["id"] for w in plan if w["origin"] == "audit"}
+        == audit
+        == {w["id"] for w in plain if w["origin"] == "audit"}
+    )
+    assert sorted(w["key"] for w in plan) == sorted(w["key"] for w in plain)
+    firsts = [w for w in plan if w["origin"] == "audit" and not w["blind"]]
+    assert {w["fight"] for w in firsts[:2]} == {"a", "b"}  # fights take turns
+    a = [w["id"] for w in firsts if w["fight"] == "a"]
+    assert [scores[i] for i in a] == sorted((scores[i] for i in a), reverse=True)
+
+    monkeypatch.setenv("UFC_CONTACT_LABELS", str(feedback.ROOT / "scratch.jsonl"))
+    for n, w in enumerate(firsts[:6]):
+        feedback.contact_save(plan, w["key"], "apart" if n == 0 else "ground", "A", request_id=rid(n + 20))
+    got = feedback.contact_next(plan)
+    want = gates.pilot_progress(
+        [
+            {**w, "origin": "audit", "position": "apart" if n == 0 else "ground", "control": "A"}
+            for n, w in enumerate(firsts[:6])
+        ]
+    )
+    assert got["progress"]["contacts"] == want["contacts"] == 5
+    assert got["progress"]["clear"] == want["clear"] and got["progress"]["audit_contacts"] == 200
+    assert (
+        got["upcoming"]["key"]
+        == plan[plan.index(next(w for w in plan if w["key"] == got["item"]["key"])) + 1]["key"]
+    )
+    assert not (feedback.ROOT / "labels" / "contact.jsonl").exists()

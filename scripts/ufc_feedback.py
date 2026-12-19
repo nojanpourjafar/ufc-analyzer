@@ -14,6 +14,7 @@ import random
 import re
 import time
 from collections import defaultdict, deque
+from itertools import zip_longest
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Lock
@@ -25,7 +26,9 @@ from scripts.ufc_clip import normalized
 from scripts.ufc_vision import mobilenet_features
 from ufc_analyzer.inplay import ROOT
 from ufc_analyzer.inplay_data import timeline
+from ufc_analyzer.vision import gates
 from ufc_analyzer.vision.dataset import _write as save
+from ufc_analyzer.vision.position_model import read_labels
 
 ATTEMPTS = dict(zip("12345", ("rear naked choke", "guillotine", "armbar", "triangle", "other")))
 POSITIONS = dict(zip("gmhdke", ("guard", "mount", "half guard", "side control", "back control", "standing")))
@@ -334,8 +337,12 @@ def _touching(boxes):
     return min(ax + aw, bx + bw) > max(ax, bx) and min(ay + ah, by + bh) > max(ay, by)
 
 
-def contact_plan(entries):
-    """Fixed serving order mixing audit and proposal windows. The page never learns which is which."""
+def contact_plan(entries, scores=None):
+    """Fixed serving order mixing audit and proposal windows. The page never learns which is which.
+
+    scores maps window id -> cached contact share (never a founder answer); likelier contacts come first and
+    fights take turns. Only the order changes: the set of audit windows is the frozen file's.
+    """
     audit = audit_windows(entries)
     taken = {w["id"] for w in audit["windows"]}
     items = [{**w, "origin": "audit"} for w in audit["windows"]]
@@ -355,12 +362,15 @@ def contact_plan(entries):
         extra = sorted(random.Random(SEED + 2).sample(extra, cap), key=lambda w: w["id"])
     items += extra
     rng = random.Random(SEED + 1)
-    blocks = []
-    for fight in sorted({i["fight"] for i in items}):
-        rows = sorted((i for i in items if i["fight"] == fight), key=lambda i: i["t0"])
-        blocks += [rows[i : i + 12] for i in range(0, len(rows), 12)]
-    rng.shuffle(blocks)
-    order = [{**w, "key": w["id"], "blind": False} for block in blocks for w in block]
+    if scores is None:
+        blocks = []
+        for fight in sorted({i["fight"] for i in items}):
+            rows = sorted((i for i in items if i["fight"] == fight), key=lambda i: i["t0"])
+            blocks += [rows[i : i + 12] for i in range(0, len(rows), 12)]
+        rng.shuffle(blocks)
+        order = [{**w, "key": w["id"], "blind": False} for block in blocks for w in block]
+    else:
+        order = _by_contact(items, scores)
     spots = []
     for r in audit["repeats"]:  # a blind repeat comes at least 40 windows after its original
         i = next(i for i, w in enumerate(order) if w["id"] == r)
@@ -372,8 +382,36 @@ def contact_plan(entries):
     return order
 
 
+def _by_contact(items, scores):
+    """Audit windows by falling contact score with fights in turn; a proposal after every fourth audit."""
+    rng = random.Random(SEED + 3)
+    tie = {w["id"]: rng.random() for w in sorted(items, key=lambda w: w["id"])}
+    lanes = {}
+    for w in items:
+        lanes.setdefault((w["origin"], w["fight"]), []).append(w)
+    for lane in lanes.values():  # a window with no cached score counts as 0.5: neither first nor last
+        lane.sort(key=lambda w: (-scores.get(w["id"], 0.5), tie[w["id"]]))
+
+    def turns(origin):
+        queues = [lanes[k] for k in sorted(lanes) if k[0] == origin]
+        return [w for rank in zip_longest(*queues) for w in rank if w]
+
+    audit, proposals = turns("audit"), turns("proposal")
+    out = []
+    for i, w in enumerate(audit):
+        out.append(w)
+        if i % 4 == 3 and proposals:
+            out.append(proposals.pop(0))
+    return [{**w, "key": w["id"], "blind": False} for w in out + proposals]
+
+
+def contact_path():
+    """The founder's label file; UFC_CONTACT_LABELS points a scratch run at another file."""
+    return Path(os.environ.get("UFC_CONTACT_LABELS") or ROOT / "labels" / "contact.jsonl")
+
+
 def contact_events():
-    path = ROOT / "labels" / "contact.jsonl"
+    path = contact_path()
     if not path.exists():
         return []
     rows = []
@@ -411,9 +449,27 @@ def contact_active():
 def contact_next(plan):
     """Next unlabeled window in plan order; a blind repeat waits until its original is labeled."""
     done = contact_active()
-    item = next((w for w in plan if w["key"] not in done and (not w["blind"] or w["id"] in done)), None)
-    shown = {k: item[k] for k in ("key", "fight", "t0", "t1")} if item else None
-    return {"item": shown, "done": len(done), "total": len(plan), "pace": contact_pace(done.values())}
+    todo = (w for w in plan if w["key"] not in done and (not w["blind"] or w["id"] in done))
+    item, after = next(todo, None), next(todo, None)
+
+    def view(w):
+        return w and {k: w[k] for k in ("key", "fight", "t0", "t1")}
+
+    shown = view(item)
+    return {
+        "item": shown,
+        "upcoming": view(after),
+        "done": len(done),
+        "total": len(plan),
+        "pace": contact_pace(done.values()),
+        "progress": contact_progress(),
+    }
+
+
+def contact_progress():
+    """Pilot-minimum counts from the same code the training script uses, plus the minimums themselves."""
+    counts = gates.pilot_progress(read_labels(contact_path()))
+    return {**{k: v for k, v in counts.items() if k != "audit"}, **gates.MINIMUMS}
 
 
 def contact_pace(rows):
@@ -472,7 +528,7 @@ def contact_undo(request_id):
 def _contact_append(row, request_id):
     if not isinstance(request_id, str) or not re.fullmatch("[a-f0-9]{32}", request_id):
         raise ValueError("Invalid request ID")
-    path = ROOT / "labels" / "contact.jsonl"
+    path = contact_path()
     with LOCK:
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a+b") as stream:

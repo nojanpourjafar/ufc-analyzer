@@ -29,26 +29,33 @@ IDENTITY = {"exits": 100, "swaps": 2, "lost": 30}
 BASELINES = ("majority", "geometry", "lr_geometry")
 
 
-def pilot_minimums(rows):
-    """Return (missing list, supported classes). Rows are dicts with fight, origin, position, control."""
+def pilot_progress(rows):
+    """Counts behind the pilot minimums: audit contacts, clear-control labels, and the fights each spans."""
     audit = [r for r in rows if r["origin"] == "audit"]
     contacts = [r for r in audit if r["position"] != "apart"]
-    clear = [r for r in audit if r["position"] != "apart" and r["control"] in CONTROLS]
+    clear = [r for r in contacts if r["control"] in CONTROLS]
+    return {
+        "audit": audit,
+        "contacts": len(contacts),
+        "contact_fights": len({r["fight"] for r in contacts}),
+        "clear": len(clear),
+        "clear_fights": len({r["fight"] for r in clear}),
+    }
+
+
+def pilot_minimums(rows):
+    """Return (missing list, supported classes). Rows are dicts with fight, origin, position, control."""
+    p = pilot_progress(rows)
+    audit = p["audit"]
     missing = []
-    if (
-        len(contacts) < MINIMUMS["audit_contacts"]
-        or len({r["fight"] for r in contacts}) < MINIMUMS["audit_fights"]
-    ):
+    if p["contacts"] < MINIMUMS["audit_contacts"] or p["contact_fights"] < MINIMUMS["audit_fights"]:
         missing.append(
-            f"audit contacts: {len(contacts)} over {len({r['fight'] for r in contacts})} fights, "
+            f"audit contacts: {p['contacts']} over {p['contact_fights']} fights, "
             f"need {MINIMUMS['audit_contacts']} over {MINIMUMS['audit_fights']}"
         )
-    if (
-        len(clear) < MINIMUMS["clear_control"]
-        or len({r["fight"] for r in clear}) < MINIMUMS["control_fights"]
-    ):
+    if p["clear"] < MINIMUMS["clear_control"] or p["clear_fights"] < MINIMUMS["control_fights"]:
         missing.append(
-            f"clear control labels: {len(clear)} over {len({r['fight'] for r in clear})} fights, "
+            f"clear control labels: {p['clear']} over {p['clear_fights']} fights, "
             f"need {MINIMUMS['clear_control']} over {MINIMUMS['control_fights']}"
         )
     supported = [
