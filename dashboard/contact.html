@@ -95,7 +95,8 @@ const SUB = {5: "choke", 6: "arm lock", 7: "leg lock", 8: "other"};
 const EXTRA = {x: "submission possible", f: "false alarm"};
 let names, view, choice, saving = false;
 let last = JSON.parse(sessionStorage.getItem("last") || "null");
-const status = text => $("save").textContent = text;
+const setText = (el, text) => { if (el.textContent !== text) el.textContent = text; }; // announce real changes only
+const status = text => setText($("save"), text);
 const id = () => crypto.randomUUID().replaceAll("-", "");
 async function post(path, data = {}) {
   const response = await fetch(path, {
@@ -125,12 +126,12 @@ function show(next) {
   const item = view.item;
   $("bar").firstChild.style.width = (100 * view.done / view.total) + "%";
   $("bar").setAttribute("aria-valuenow", Math.round(100 * view.done / view.total));
-  $("progress").textContent = (item ? (view.done + 1) + " of " + view.total : "All windows labeled")
-    + " · today " + view.pace.today + " · last hour " + view.pace.hour;
+  setText($("progress"), (item ? (view.done + 1) + " of " + view.total : "All windows labeled")
+    + " · today " + view.pace.today + " · last hour " + view.pace.hour);
   const m = view.progress;
-  if (m) $("minimums").textContent = "audit contacts " + m.contacts + "/" + m.audit_contacts + " · " + m.contact_fights + "/"
+  if (m) setText($("minimums"), "audit contacts " + m.contacts + "/" + m.audit_contacts + " · " + m.contact_fights + "/"
     + m.audit_fights + " fights · windows with a clear leader " + m.clear + "/" + m.clear_control + " · " + m.clear_fights + "/"
-    + m.control_fights + " fights";
+    + m.control_fights + " fights");
   if (!item) return status("Done");
   const [a, b] = names[item.fight];
   $("who").innerHTML = "";
