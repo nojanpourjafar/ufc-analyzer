@@ -19,7 +19,7 @@ A standalone model. Inputs are video, the round and clock, and fight history fro
 
 | Part | State |
 |---|---|
-| Tracking and pose | Works when fighters are apart. Fails in contact: no ground frame had both fighters in the checked set (0 of 12 with RTMO-s and RTMO-m), clinch 1 of 28. Fighters in contact are handled as one shared region. Tracker v7 fills an empty slot after a cut when one fighter is already matched and only one other clear body qualifies. |
+| Tracking and pose | Works when fighters are apart. Fails in contact: no ground frame had both fighters in the checked set (0 of 12 with RTMO-s and RTMO-m), clinch 1 of 28. Fighters in contact are handled as one shared region. A body that fails the identity checks never fills a fighter slot; after a camera cut the slot stays lost until a verified match. |
 | Position and control | Regularised logistic regression on symmetric geometry, motion and pose-fragment features from full-frame tracks (`ufc_analyzer/vision/position_model.py`); swapping A and B swaps the output exactly (tested). Untrained: needs more labels. |
 | Danger | Position-allows-a-submission and attempt-happening are separate targets (`ufc_analyzer/vision/danger.py`). Untrained. |
 | Fight state | Still the round and clock model; the video state returns 50/50. |
