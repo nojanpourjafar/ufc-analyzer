@@ -8,7 +8,7 @@ h2{font-size:31px;font-style:italic}
 h2{margin-bottom:8px}
 h3{font-size:20px;color:var(--stone);margin:24px 0 8px}
 p{max-width:66ch}
-header{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:16px var(--pad);border-bottom:1px solid var(--line)}
+header{flex-wrap:wrap;display:flex;justify-content:space-between;align-items:center;gap:16px;padding:16px var(--pad);border-bottom:1px solid var(--line)}
 .logo:before{content:"";display:inline-block;width:8px;height:31px;background:var(--accent);margin-right:16px;transform:skew(-16deg);vertical-align:middle}
 .logo{display:flex;align-items:center}
 main{padding:0 var(--pad) 48px}
@@ -36,6 +36,6 @@ svg{max-width:560px;width:100%;height:auto;display:block;background:var(--ink)}
 svg text{fill:var(--stone);font:12px Arial,sans-serif}
 .limits li{margin:8px 0;max-width:66ch}
 .empty{color:var(--stone)}
-@media(max-width:900px){.market{grid-template-columns:1fr}}
+@media(max-width:900px){.market{grid-template-columns:1fr}table{display:block;overflow-x:auto}.big{font-size:39px}}
 a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
