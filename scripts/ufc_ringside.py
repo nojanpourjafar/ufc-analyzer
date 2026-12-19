@@ -469,7 +469,9 @@ def replay_fight(key):
     c = data.db()
     row = c.execute("select day,a,b,plays from fights where id=?", (key,)).fetchone()
     if not row or not row[0].startswith("2026-"):
-        raise ValueError("Need archived ESPN 2026 fight. Run espn 2026 first.")
+        raise ValueError(
+            "Need archived ESPN 2026 fight. Run: python scripts/ufc_inplay.py espn 2026 (then python scripts/ufc_inplay.py train-all)"
+        )
     day, a, b, raw = row
     plays = list(data.timeline(json.loads(raw)))
     starts = {n: t for t, k, n in plays if k == "round start"}
