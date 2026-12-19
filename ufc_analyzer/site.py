@@ -299,18 +299,20 @@ def record_page(log: pd.DataFrame, bt: Backtest) -> str:
         fav = r.p_1 >= 0.5
         pick = r.fighter_1 if fav else r.fighter_2
         flip = (lambda v: v) if fav else (lambda v: 1 - v)
-        mark = {"won": '<span class="ok">✓</span>', "lost": '<span class="miss">✗</span>'}.get(
-            r.status, f'<span class="note">{escape(r.status.replace("_", " "))}</span>'
-        )
+        mark = {
+            "won": '<span class="ok" title="Won" aria-label="Won">✓</span>',
+            "lost": '<span class="miss" title="Lost" aria-label="Lost">✗</span>',
+        }.get(r.status, f'<span class="note">{escape(r.status.replace("_", " "))}</span>')
         return (
-            f"<tr><td>{r.start.tz_convert(ET):%b %d}</td><td>{escape(r.fighter_1)} vs {escape(r.fighter_2)}</td>"
-            f"<td>{escape(pick)}</td><td class=num>{pct(flip(r.p_1))}</td><td class=num>{pct(flip(r.p_elo_1))}</td>"
-            f"<td class=num>{pct(flip(r.p_market_1))}</td><td>{mark}</td></tr>"
+            f"<tr><td class=d>{r.start.tz_convert(ET):%b %d}</td><td class=f>{escape(r.fighter_1)} vs {escape(r.fighter_2)}</td>"
+            f"<td class=p>{escape(pick)}</td><td class='num m' data-label=Model>{pct(flip(r.p_1))}</td>"
+            f"<td class='num e' data-label=Elo>{pct(flip(r.p_elo_1))}</td>"
+            f"<td class='num k' data-label=Market>{pct(flip(r.p_market_1))}</td><td class=r>{mark}</td></tr>"
         )
 
     shown = log[log["status"] != "pending"].sort_values("start", ascending=False)
     table = (
-        '<div class="scroll"><table><tr><th>Date</th><th>Fight</th><th>Pick</th><th class=num>Model</th>'
+        '<div class="scroll"><table class="stack"><tr><th>Date</th><th>Fight</th><th>Pick</th><th class=num>Model</th>'
         "<th class=num>Elo</th><th class=num>Market</th><th>Result</th></tr>"
         + "".join(row(r) for r in shown.itertuples())
         + "</table></div>"
@@ -324,7 +326,7 @@ ufcstats.com the day after.</p>{tiles}</section>
 <section class="section card"><h2>The backtest, year by year</h2>
 <p class="note">Each year predicted by a model fitted only on earlier years. Odds data covers 2010 to early 2020.</p>
 {year_chart(bt)}</section>
-<section class="section card"><h2>Calibration</h2>{picture("calibration", "Model and market calibration curves")}</section>"""
+<section class="section card"><h2>Calibration</h2>{picture("calibration", "Calibration curves: when the model or the market says a fighter wins X% of the time, how often they do")}<p class="note">A curve on the diagonal means the stated chance matches how often it happens.</p></section>"""
 
 
 # ---------------------------------------------------------------- rankings
@@ -364,7 +366,7 @@ def rankings_page(fights: pd.DataFrame, lm: LiveModel) -> str:
             for i, (f, r) in enumerate(top.iterrows(), 1)
         )
         sections += (
-            f'<section class="card division" id="{anchor(d)}"><h2>{d}</h2><div class="scroll"><table>'
+            f'<section class="card division" id="{anchor(d)}"><h2>{d}</h2><div class="scroll"><table class="rank">'
             f"<tr><th>#</th><th>Fighter</th><th>Elo</th><th class=num>UFC record</th><th>Last fight</th></tr>{rows}"
             "</table></div></section>"
         )
@@ -488,12 +490,12 @@ TIMEMACHINE_JS = """<script>
       const fav = pm >= 0.5, pick = fav ? a : b, f = v => v === null ? null : (fav ? v : 1 - v);
       const right = (pm >= 0.5) === (r === 1); mr += right; er += (pe >= 0.5) === (r === 1);
       if (pk !== null) { kn++; kr += (pk >= 0.5) === (r === 1); }
-      return `<tr><td>${esc(a)} vs ${esc(b)}</td><td>${esc(pick)}</td><td class="num">${pc(f(pm))}</td><td class="num">${pc(f(pe))}</td>
-        <td class="num">${pc(f(pk))}</td><td>${esc(r === 1 ? a : b)}</td><td>${right ? '<span class="ok">✓</span>' : '<span class="miss">✗</span>'}</td></tr>`;
+      return `<tr><td class="f">${esc(a)} vs ${esc(b)}</td><td class="p">${esc(pick)}</td><td class="num m" data-label="Model">${pc(f(pm))}</td><td class="num e" data-label="Elo">${pc(f(pe))}</td>
+        <td class="num k" data-label="Market">${pc(f(pk))}</td><td class="w">${esc(r === 1 ? a : b)}</td><td class="r">${right ? '<span class="ok" title="Right" aria-label="Right">✓</span>' : '<span class="miss" title="Wrong" aria-label="Wrong">✗</span>'}</td></tr>`;
     }).join("");
     out.innerHTML = `<h2>${esc(name)}</h2><p class="note">${esc(date)} · model ${mr}/${fights.length}, Elo ${er}/${fights.length}` +
-      (kn ? `, market ${kr}/${kn}` : "") + `</p><div class="scroll"><table><tr><th>Fight</th><th>Model's pick</th>
-      <th class="num">Model</th><th class="num">Elo</th><th class="num">Market</th><th>Winner</th><th></th></tr>${rows}</table></div>`;
+      (kn ? `, market ${kr}/${kn}` : "") + `</p><div class="scroll"><table class="stack"><tr><th>Fight</th><th>Model's pick</th>
+      <th class="num">Model</th><th class="num">Elo</th><th class="num">Market</th><th>Winner</th><th>Right?</th></tr>${rows}</table></div>`;
     sel.value = i; history.replaceState(null, "", "#" + i);
   };
   sel.addEventListener("change", () => show(+sel.value));

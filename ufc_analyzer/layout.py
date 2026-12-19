@@ -175,6 +175,35 @@ summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; }
   background: var(--surface-1); color: var(--text-primary); min-width: 240px; }
 .figure img { width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--border); }
 
+/* long tables become one card per row on a phone; roles keep the table semantics */
+table.rank { table-layout: fixed; }
+table.rank th:nth-child(1) { width: 36px; }
+table.rank th:nth-child(3) { width: 208px; }
+.meter { min-width: 0; }
+.meter .track { flex: 1 1 auto; min-width: 0; }
+.meter span { flex: none; width: 3.2ch; text-align: right; }
+@media (max-width: 600px) {
+  table.rank { table-layout: auto; }
+  .meter .track { display: none; }
+  .meter span { width: auto; }
+  table.stack, table.stack tbody { display: block; }
+  table.stack tr:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  table.stack tr { display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 8px; row-gap: 2px;
+    padding: 10px 0; border-bottom: 1px solid var(--grid); }
+  table.stack td { display: block; border: 0; padding: 0; font-size: 13px; min-width: 0; }
+  table.stack td.f { grid-column: 1 / 3; grid-row: 1; font-size: 15px; font-weight: 600; line-height: 1.3; }
+  table.stack td.r { grid-column: 3; grid-row: 1; justify-self: end; align-self: start; }
+  table.stack td.p { grid-column: 1 / 4; grid-row: 2; font-weight: 600; }
+  table.stack td.p::before { content: "Pick "; font-weight: 400; color: var(--text-secondary); }
+  table.stack td.m, table.stack td.e, table.stack td.k { grid-row: 3; text-align: left; margin-top: 4px; }
+  table.stack td.m::before, table.stack td.e::before, table.stack td.k::before { content: attr(data-label); display: block;
+    font-size: 11px; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.04em; }
+  table.stack td.d, table.stack td.w { grid-column: 1 / 4; grid-row: 4; color: var(--text-secondary); font-size: 12px; margin-top: 4px; }
+  table.stack td.w::before { content: "Winner "; }
+  table.stack .ok, table.stack .miss { font-size: 16px; line-height: 1; }
+  table.stack .note { border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; font-size: 11px; white-space: nowrap; }
+}
+
 footer { border-top: 1px solid var(--border); margin-top: 48px; }
 .footer-inner { max-width: 1040px; margin: 0 auto; padding: 20px; font-size: 13px; color: var(--text-secondary); }
 .footer-inner a { color: var(--text-secondary); }
@@ -192,8 +221,6 @@ footer { border-top: 1px solid var(--border); margin-top: 48px; }
   .mu-controls input { min-width: 0; width: 100%; }
   .card { padding: 14px; }
   th, td { padding: 8px 4px; font-size: 13px; }
-  .meter { min-width: 0; }
-  .meter .track { display: none; }
   .chart { overflow-x: auto; }
   .chart svg { min-width: 560px; }
 }
