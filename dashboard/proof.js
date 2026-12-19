@@ -38,7 +38,7 @@ function calib(b) {
   const x = (p) => M + p * S, y = (p) => M + (1 - p) * S;
   svg.append(el("rect", { x: M, y: M, width: S, height: S, fill: "none", stroke: "#999e9e" }));
   svg.append(el("line", { x1: x(0), y1: y(0), x2: x(1), y2: y(1), stroke: "#656a6c", "stroke-dasharray": "4 4" }));
-  const max = Math.max(...b.bins.map((r) => r[0]));
+  const max = Math.max(1, ...b.bins.map((r) => r[0]));
   b.bins.forEach(([n, pred, seen]) => svg.append(el("rect", { x: x(pred) - 4, y: y(seen) - 4, width: 8 + 8 * (n / max), height: 8 + 8 * (n / max), fill: "#ff6684", transform: `translate(${-4 * (n / max)} ${-4 * (n / max)})` })));
   [["predicted chance", M + S / 2, S + M * 2 - 4], ["happened", 10, M + S / 2]].forEach(([t, tx, ty], i) => {
     const e = el("text", { x: tx, y: ty, "text-anchor": "middle" });
@@ -55,13 +55,13 @@ function render(P) {
   app.replaceChildren();
   const m = P.market;
   const hero = $("section");
-  hero.append($("h2", "", "The market beat our model"));
+  hero.append($("h2", "", m ? (m.brier_gap > 0 ? "The market beat our model" : "Our model matched or beat the market") : "Market comparison"));
   if (m) {
     const grid = $("div", "market");
     [
       [`${fmt(m.market_brier)} vs ${fmt(m.model_brier)}`, `Brier, Kalshi midpoint vs our model (lower is better), ${m.n} comparisons`],
-      [`−$${Math.abs(m.net).toFixed(2)}`, `Paper result on $${m.debit.toFixed(2)} staked, ${m.delay} s delay. Interval ${fmt(m.net_ci[0])} to ${fmt(m.net_ci[1])}`],
-      [`+${fmt(m.brier_gap)}`, `Brier gap against us, interval ${fmt(m.brier_gap_ci[0])} to ${fmt(m.brier_gap_ci[1])}. No edge demonstrated.`],
+      [`${m.net < 0 ? "−" : ""}$${Math.abs(m.net).toFixed(2)}`, `Paper result on $${m.debit.toFixed(2)} staked, ${m.delay} s delay. Interval ${fmt(m.net_ci[0])} to ${fmt(m.net_ci[1])}`],
+      [`${m.brier_gap > 0 ? "+" : ""}${fmt(m.brier_gap)}`, `Brier gap ${m.brier_gap > 0 ? "against us" : "in our favour"}, interval ${fmt(m.brier_gap_ci[0])} to ${fmt(m.brier_gap_ci[1])}.${m.brier_gap_ci[0] > 0 || m.net < 0 ? " No edge demonstrated." : ""}`],
     ].forEach(([big, small]) => { const d = $("div"); d.append($("strong", "big", big), $("span", "small", small)); grid.append(d); });
     hero.append(grid);
   } else hero.append($("p", "empty", "Market comparison: not run yet"));
