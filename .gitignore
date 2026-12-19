@@ -16,3 +16,4 @@ data/
 *.avi
 *.onnx
 *.webm
+.coverage
