@@ -304,6 +304,11 @@ def main(argv=None):
         "--selection", default="shortest indexed fight not used to tune contact; no split is frozen"
     )
     args = ap.parse_args(argv)
+    if not INDEX.exists():
+        raise SystemExit(
+            f"{INDEX} is missing: it indexes your own footage, which the repo does not ship "
+            '(see INPLAY.md "Fight vision" to create it)'
+        )
     item = next(i for i in load_index(INDEX) if i["fight_id"] == args.fight)
     free = available_mb()
     if free < MIN_AVAILABLE_MB:

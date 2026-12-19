@@ -79,6 +79,11 @@ def main(argv=None):
     ap.add_argument("--draws", type=int, default=1000)
     args = ap.parse_args(argv)
 
+    if not Path(args.videos).exists():
+        raise SystemExit(
+            f"{args.videos} is missing: it indexes your own footage, which the repo does not ship "
+            '(see INPLAY.md "Fight vision" to create it)'
+        )
     index = json.loads(Path(args.videos).read_text())
     athletes = {e["fight_id"]: e["athlete_ids"] for e in index}
     backup(args.labels)
