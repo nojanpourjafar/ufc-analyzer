@@ -201,7 +201,8 @@ class Fight:
         self.end = None
         self.ledger = None
         self.results = {}  # side -> "yes"/"no"/"scalar" from the winner markets
-        self.payouts = {}  # side -> dollars paid per contract when the result is scalar
+        self.tickers = {}  # replay side -> contract ticker
+        self.payouts = {}  # contract ticker -> dollars paid per contract
         self.methods = {}  # (side, "ko"/"sub") -> Book
 
     def method_view(self, now):
@@ -232,27 +233,17 @@ class Fight:
 
     def settle(self):
         """Once the replay reaches the official result, close open paper positions at what Kalshi paid."""
-        if self.ledger is None or self.start is None or not self.ledger.positions():
+        if self.ledger is None or self.start is None or not self.payouts:
             return
-        yes = [s for s, r in self.results.items() if r == "yes"]
-        if len(yes) == 1:
-            win = yes[0]
-            why = f"Official result: {self.names[win == 'b']} won, so that side pays 100¢ and the other 0¢"
-        elif len(self.results) == 2 and set(self.results.values()) == {"no"}:
-            win, self.payouts = None, {"a": 0.0, "b": 0.0}  # Kalshi resolved both No: pays nothing
-            why = "Official result: no winner, both markets resolved No, so both sides pay 0¢"
-        elif len(self.payouts) == 2:
-            win = None
-            paid = " / ".join(
-                f"{self.names[k == 'b']} {round(v * 100)}¢" for k, v in sorted(self.payouts.items())
-            )
-            why = f"Official result: no winner (draw, no contest or cancelled); Kalshi paid {paid}"
-        else:
-            return  # unresolved or unknown: leave positions open rather than invent a price
         s = self.state(self.end)
         left = int(max(0, s["n"] * 300 - s["seconds"]))
         clock = f"R{s['n']} {left // 60}:{left % 60:02d}"
-        self.ledger.settle(win, clock, self.end, why, payouts=self.payouts if win is None else None)
+        self.ledger.settle(clock, self.end, payouts=self.payouts)
+
+    def market_tickers(self):
+        if self.start is not None:
+            return self.tickers
+        return {side: q.get("ticker") for side, q in self.quotes.items()}
 
     def rewind(self):
         """Start a new ledger session when the replay jumps back, so timelines never mix."""
@@ -380,7 +371,9 @@ class Fight:
         if self.ledger is None:
             return None
         state = self.state(self.at(now) if now is not None else time.time())
-        return self.ledger.summary({k: v["bid"] for k, v in state["market"].items()})
+        return self.ledger.summary(
+            {k: v["bid"] for k, v in state["market"].items()}, tickers=self.market_tickers()
+        )
 
     def trade(self, action, side, qty, source, o):
         """Paper fill at the server's own quote. The browser only names the side, size and list."""
@@ -416,10 +409,13 @@ class Fight:
         else:
             price = q["bid"]
             reason = {"list": None, "model_p": s["p"][side], "price": price, "text": "Manual " + source}
+        ticker = self.market_tickers().get(side)
+        if not ticker:
+            raise ValueError("No contract ticker for this quote")
         ledger = self.ledger
         if ledger.trades and now < ledger.trades[-1]["ts"]:
             ledger = ledger.fork()
-        row = ledger.trade(action, side, qty, float(price), reason, clock, now)
+        row = ledger.trade(action, side, qty, float(price), reason, clock, now, ticker=ticker)
         self.ledger = ledger
         return row
 
@@ -462,7 +458,7 @@ def replay_fight(key):
         raise ValueError("Missing start or end play")
     matches = [
         (f, total, pa, pb)
-        for f, total, _, pa, pb in history.history()
+        for f, total, _, pa, pb in history.replay_history()
         if abs((f.date.date() - date.fromisoformat(day)).days) <= 1
         and {name_key(f.fighter_a), name_key(f.fighter_b)} == {name_key(a), name_key(b)}
     ]
@@ -483,11 +479,20 @@ def replay_fight(key):
     for ticker, side in pairs.items():
         fight.books[side] = Book(read_books(c, ticker))
     fight.results = {pairs[m["ticker"]]: m.get("result") for m in markets if m["ticker"] in pairs}
-    fight.payouts = {  # what Kalshi actually paid per contract, incl. 50/50 ties and fair-price cancellations
-        pairs[m["ticker"]]: float(m["settlement_value_dollars"])
-        for m in markets
-        if m["ticker"] in pairs and m.get("result") == "scalar" and m.get("settlement_value_dollars")
-    }
+    fight.tickers = {side: ticker for ticker, side in pairs.items()}
+    for market in markets:
+        ticker, result = market["ticker"], market.get("result")
+        if ticker not in pairs:
+            continue
+        if result in ("yes", "no"):
+            fight.payouts[ticker] = float(result == "yes")
+        elif result == "scalar":
+            try:
+                price = float(market.get("settlement_value_dollars"))
+            except (ValueError, TypeError):
+                continue
+            if 0 <= price <= 1:
+                fight.payouts[ticker] = price
     if pairs:
         fight.methods = method_books(c, next(iter(pairs)).split("-")[1], fight.names)
     c.close()
@@ -652,6 +657,7 @@ def quotes(body, fight, ts):
     return {
         pairs[m["ticker"]]: {
             "ts": ts,
+            "ticker": m["ticker"],
             "status": m["status"],
             "close": data.stamp(m["close_time"]),
             "ask": float(m["yes_ask_dollars"]),
@@ -918,7 +924,7 @@ class Handler(BaseHTTPRequestHandler):
                 fight.settle()
             state = fight.state(now)
             state["paper"] = fight.ledger and fight.ledger.summary(
-                {k: v["bid"] for k, v in state["market"].items()}
+                {k: v["bid"] for k, v in state["market"].items()}, tickers=fight.market_tickers()
             )
         self.send(state)
 
@@ -1121,6 +1127,7 @@ def main():
             fight.ledger = paper.Ledger(
                 args.paper_dir,
                 args.session or key.replace("/competitions/", "-") + "-" + date.today().isoformat(),
+                matchup=[key, *fight.names],
             )
     except (ValueError, KeyError, OSError) as e:
         p.error(str(e))
