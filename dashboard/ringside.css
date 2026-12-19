@@ -17,6 +17,7 @@ header{padding:12px var(--pad);border-bottom:1px solid var(--line)}
 .flag b{border:1px solid;padding:0 8px}
 .clock{display:flex;align-items:center;gap:12px}
 .clock strong{font-size:39px;line-height:1.05;letter-spacing:-.03em}
+.clock span{text-wrap:balance}
 .ages{font-size:14px;line-height:1.25;max-width:46ch;text-align:right}
 .reason{display:flex;justify-content:space-between;gap:16px;padding:8px var(--pad);border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--base);z-index:2}
 .stage{position:relative;overflow:hidden;height:var(--h);background:var(--base)}
@@ -37,7 +38,7 @@ header{padding:12px var(--pad);border-bottom:1px solid var(--line)}
 .summary{position:absolute;inset:29% var(--pad) auto;justify-content:space-between;pointer-events:none}
 .summary section{padding:12px 16px;background:var(--base);min-width:200px;pointer-events:auto}
 .summary section:last-child{text-align:right}
-.summary strong{font-size:49px;line-height:1.05;letter-spacing:-.03em;display:block}
+.summary strong{font-size:61px;line-height:1.05;letter-spacing:-.03em;display:block}
 .split{display:flex;height:8px;background:var(--fg)}
 .split i{width:50%;background:var(--accent);border-right:4px solid var(--base)}
 .move{height:8px;position:relative;margin-top:8px;background:var(--line)}
@@ -62,7 +63,8 @@ header{padding:12px var(--pad);border-bottom:1px solid var(--line)}
 .nowline{stroke:var(--line);stroke-width:1}
 .cursor{fill:none;stroke:var(--fg);stroke-width:2;vector-effect:non-scaling-stroke}
 #plotcur:empty{display:none}
-.ticks{position:relative;height:64px;line-height:1.25;font-size:14px}
+.ticks:empty{height:16px}
+.ticks{position:relative;min-height:16px;height:64px;line-height:1.25;font-size:14px}
 .ticks span{position:absolute;transform:translateX(-50%);white-space:nowrap;border-left:1px solid var(--line);padding-left:4px}
 button{white-space:nowrap;font:inherit;color:inherit;background:var(--base);border:1px solid var(--line);padding:4px 8px;cursor:pointer;border-radius:0}
 button:hover,button[aria-pressed=true],.primary{background:var(--fg);color:var(--base)}
@@ -110,7 +112,15 @@ header,nav,.identity,.row,.legend{flex-wrap:wrap}
 .summary{position:static;padding:0}
 .summary section{min-width:0;flex:1}
 .empty .actions{flex-wrap:wrap;justify-content:center}
+.ages{flex-basis:100%;text-align:left;max-width:none}
+.reason{position:static;flex-wrap:wrap}
+.tag strong{font-size:20px}
+button{min-height:44px}
+.summary strong{font-size:49px}
+.keys{padding-bottom:96px}
 }
+#trades:empty{display:none}
+table:has(#trades:empty) thead{display:none}
 html{scroll-padding-top:56px}
 .skip{position:absolute;left:8px;top:-60px;background:var(--chalk);color:var(--ink);padding:8px 12px;z-index:5}
 .skip:focus{top:8px}
