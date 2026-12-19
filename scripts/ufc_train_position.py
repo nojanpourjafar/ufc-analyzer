@@ -8,13 +8,15 @@ withheld, with the missing pilot minimums listed, until enough labels exist.
 
 import argparse
 import json
+import shutil
+from datetime import date
 from pathlib import Path
 
 import numpy as np
 
 from scripts.ufc_windows import load_all
+from ufc_analyzer.vision import agreement, gates
 from ufc_analyzer.vision import contact_features as cf
-from ufc_analyzer.vision import gates
 from ufc_analyzer.vision.dataset import INDEX
 from ufc_analyzer.vision.position_model import (
     CONTROLS,
@@ -25,6 +27,7 @@ from ufc_analyzer.vision.position_model import (
     read_labels,
 )
 
+CONTAINMENT = Path(gates.__file__).with_name("containment.json")
 ROOT = Path(__file__).resolve().parent.parent / "data"
 SEED = 20261218
 C = 1.0
@@ -45,6 +48,29 @@ def build(labels, tracks):
     return rows, m, sorted(missing)
 
 
+def backup(path):
+    """Copy a label file to <name>.<date> beside a backups folder once per day, before anything reads it."""
+    path = Path(path)
+    if path.exists():
+        folder = path.parent / "backups"
+        folder.mkdir(exist_ok=True)
+        target = folder / f"{path.stem}-{date.today():%Y%m%d}{path.suffix}"
+        if not target.exists():  # a day's first copy is kept, never overwritten
+            shutil.copy2(path, target)
+
+
+def fold_threshold(m, position, control, rows, train):
+    """Control threshold from leave-one-fight-out inside `train` (row indices); audit rows never reach it."""
+    train = [i for i in train if rows[i]["origin"] != "audit"]
+    fights = sorted({rows[i]["fight"] for i in train})
+    inner = [
+        ([i for i in train if rows[i]["fight"] != f], [i for i in train if rows[i]["fight"] == f])
+        for f in fights
+    ]
+    inner = [(a, b) for a, b in inner if len({position[i] for i in a}) > 1]
+    return gates._inner_threshold(m, position, control, inner, C, SEED) if inner else 0.0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--labels", default=ROOT / "labels" / "contact.jsonl")
@@ -55,7 +81,9 @@ def main(argv=None):
 
     index = json.loads(Path(args.videos).read_text())
     athletes = {e["fight_id"]: e["athlete_ids"] for e in index}
-    labels = [r for r in read_labels(args.labels) if r["fight"] in athletes]
+    backup(args.labels)
+    backup(Path(args.labels).with_name("audit.json"))
+    labels = read_labels(args.labels)
     rows, m, missing = build(labels, load_all(args.videos))
     report = {
         "labels": len(labels),
@@ -65,13 +93,27 @@ def main(argv=None):
         "c": C,
     }
     short, supported = gates.pilot_minimums(rows)
+    if any(r["origin"] == "audit" and r["fight"] in missing for r in labels):
+        short.append("missing tracks for audit windows")
     report["missing_minimums"] = short
-    if m is None or short:
-        print("Gate results withheld. Missing pilot minimums:")
+    report["label_consistency"] = consistency = agreement.consistency(agreement.read_rows(args.labels))
+    print("\n".join(agreement.lines(consistency)))
+
+    def withhold():
+        Path(args.out).mkdir(parents=True, exist_ok=True)  # the accuracy page shows these counts
+        (Path(args.out) / "pilot.json").write_text(json.dumps(report, indent=1))
+        print(
+            "Gate results withheld. Missing pilot minimums:"
+            if "protocols" not in report
+            else "Gate results withheld. Incomplete holdout:"
+        )
         print("\n".join(f"  - {s}" for s in short) or "  - no usable labeled windows")
         if missing:
             print("  - no cached tracks for fights:", ", ".join(missing))
         return 1
+
+    if m is None or short:
+        return withhold()
     digest = data_hash(m, rows)
     version = f"lr-{digest[:8]}"
     folder = Path(args.out) / version
@@ -82,28 +124,45 @@ def main(argv=None):
         pred = gates.cross_predict(rows, m, athletes, protocol, C, SEED)
         score = gates.score_protocol(rows, pred, supported, args.draws, SEED)
         report["protocols"][protocol] = score | {"g1_contact": gates.g1_contact(score)}
+        if score["missing"]:
+            short.extend(f"{protocol}: {reason}" for reason in score["missing"])
+            return withhold()
+    report["containment_measured"] = json.loads(CONTAINMENT.read_text())
     exits = Path(args.labels).parent / "exits.json"
     report["g1_identity"] = (
         gates.g1_identity(json.loads(exits.read_text())) if exits.exists() else "unresolved: no exit checks"
     )
     position = [r["position"] for r in rows]
     control = [r["control"] if r["control"] in CONTROLS else None for r in rows]
-    model = PositionModel(C, SEED).fit(m, position, control)
-    by_fight = [
-        (
-            [i for i, r in enumerate(rows) if r["fight"] != f],
-            [i for i, r in enumerate(rows) if r["fight"] == f],
+    config = {"classes": POSITIONS, "features": [cf.SHARED, cf.FIGHTER]}
+    proposals = [i for i, r in enumerate(rows) if r["origin"] == "proposal" and m.has_data[i]]
+
+    def save_model(train, target):
+        model = PositionModel(C, SEED).fit(
+            m.take(train), [position[i] for i in train], [control[i] for i in train]
         )
-        for f in athletes
-    ]
-    model.threshold = gates._inner_threshold(m, position, control, by_fight, C, SEED)
-    model.save(folder, {"classes": POSITIONS, "features": [cf.SHARED, cf.FIGHTER]}, digest)
+        model.threshold = fold_threshold(m, position, control, rows, train)
+        model.save(target, config, digest)
+
+    save_model(proposals, folder)
+    sharing = gates.holdout_sets(athletes)
+    for fight in athletes:
+        train = [i for i in proposals if rows[i]["fight"] not in sharing[fight]]
+        if len({position[i] for i in train}) >= 2:
+            save_model(train, folder / "folds" / fight)
+    report["shipped_model"] = {
+        "fit_on": "non-audit proposals only",
+        "threshold_from": "leave-one-fight-out inside non-audit windows",
+        "never_score_on_audit": True,
+        "folds": "folds/<fight>: out-of-fold models for the danger feed",
+    }
     (folder / "report.json").write_text(json.dumps(report, indent=1, default=float))
     (folder / "model_card.md").write_text(
         f"# Position and control model {version}\n\nRegularized logistic regression on symmetric geometry, motion and "
-        f"pose-fragment features of a trailing {cf.WINDOW_SECONDS:g} s window. Trained on {len(rows)} founder-labeled "
-        f"windows from {len(athletes)} fights; seed {SEED}; data hash {digest}.\n\nScored leave-one-fight-out and "
-        "leave-out-all-fights-sharing-a-fighter on frozen audit windows only. Scores: report.json. "
+        f"pose-fragment features of a trailing {cf.WINDOW_SECONDS:g} s window. Trained on {len(proposals)} "
+        f"non-audit proposals; seed {SEED}; data hash {digest}.\n\nScored leave-one-fight-out and "
+        "leave-out-all-fights-sharing-a-fighter on frozen audit windows only. Scores come from "
+        "out-of-fold predictions. Scores: report.json. "
         "A pass covers these fights, not new cameras or lighting.\n"
     )
     print(f"wrote {folder}")

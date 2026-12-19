@@ -25,13 +25,94 @@ Ringside updates each fighter's chance to win, how the fight might end and the s
 
 - **Trained on** 11,164 completed rounds from 5,903 fights. After round one it picked the winner in 65.4% of 373 fights from 2026.
 - **Against live prices it loses.** Kalshi's market was more accurate on the matched fights, and the paper trades lost $5.23 on $77.23.
-- **Video is still in progress.** It can follow two fighters and collect submission labels, but it does not recognise strikes or submissions yet, so video does not affect these odds.
+- **Video is still in progress.** The video pipeline below runs end to end but its models are untrained, so video does not affect these odds.
 
 ### Reading the fight from video
 
 ![Ringside tracking Joshua Van and Tatsuro Taira in round 4, with skeletons on both fighters, win chances and movement speed](docs/figures/fight-vision.gif)
 
-The tracker following Van vs Taira in round 4. The skeletons, tracking confidence and movement come from the video; the win chances come from the round model, using only rounds 1 to 3. This is one of its better moments: it handles standing exchanges, but still loses fighters in the clinch and on the ground.
+The tracker following Van vs Taira in round 4. The skeletons and movement come from the video; the win chances come from the round model, using only rounds 1 to 3. This is one of its better moments: standing exchanges track well, while the clinch and the ground do not.
+
+**What it does.** Given a fight video it follows both fighters, finds where they are in contact, estimates who has position, flags submission danger, and feeds a paper-trading ledger. It runs on a laptop, offline, on footage that never leaves the machine.
+
+**Pipeline** (`ufc_analyzer/vision/`, with fixed data types between stages):
+
+1. **Decode** frames at one sample per second.
+2. **Pose and tracking:** a generic pretrained person and pose detector (RTMO-s, Apache-2.0) finds bodies and joints; a tracker keeps each fighter's identity across frames and camera cuts. Nothing pretrained knows about fighting; ImageNet features are banned from every fighting model.
+3. **Contact region:** when fighters touch, skeletons stop being reliable, so a clinch or ground exchange is tracked as one shared region.
+4. **Position and control model:** regularised logistic regression on symmetric geometry, motion and pose features, labelled apart, clinch, ground, back or scramble, plus who is in control. Swapping fighters A and B swaps the output exactly (tested).
+5. **Danger:** separate heads for "this position allows a submission" and "an attempt is happening", over a 30 second horizon.
+6. **Fight state:** win chances and momentum (change in win chance over 60 active seconds). Video is not used here yet; this is still the round model.
+7. **Paper trading:** decisions against market prices, settled at the result in a persisted paper ledger. No real money.
+
+The round, clock and fighter names are read from the broadcast score bug for display only; no feature or model uses them.
+
+**Evaluation design.** Every rule was fixed before any model was trained (`docs/MODEL_CARD.md`, `docs/DATASET.md`):
+
+- Leave-one-fight-out, and also hold out every fight that shares a fighter with the test fight, so a model cannot learn a fighter's look.
+- A frozen audit set: random, non-overlapping 30% of windows, drawn outside the labeling queue. Audit labels never train any model.
+- Thresholds are tuned inside training folds only; reported scores use out-of-fold predictions.
+- Gates are fixed in advance (for example position macro-F1 of at least 0.75 and each class beating the best baseline by 0.05 F1 with a fight-level 95% interval).
+- A verdict is withheld unless every held-out window is scored in every fold, and per-fight scores are always shown.
+- A leakage test blocks odds, names and later events from any feature list, and a saved model with an unlisted feature will not load.
+
+**Measured so far.** Run on one fight not used for tuning, at one sample per second and 640x360 (`scripts/ufc_e2e.py`, `data/e2e/401436431.json`; 149 frames):
+
+| Measure | Result |
+|---|---|
+| Exceptions | 0 |
+| Latency per sampled frame | 0.136 s median, 0.152 s p95, 0.238 s max |
+| Throughput | 7.5 frames/s (7.6 s of video per second) |
+| Peak memory | 356 MB |
+| Pose model share of latency | 0.119 s of 0.136 s median |
+| Same output with the network blocked | yes; odds removed also checked |
+
+These are speed and robustness checks on untrained stages; the trading quotes in that run were synthetic, so its decisions are not evidence. Two other measurements:
+
+- **Contact region:** it contained the contact in 77 of 93 contact timestamps (82.8%) and appeared on at most 5 of 107 apart timestamps (a hand count from an earlier tracker version, kept as an upper bound). This is reported as measured; the 90% target was missed twice and retired as a requirement, not passed. Models therefore take the full frame, not a crop.
+- **Score-bug reader** (template matching, no OCR package): on 40 random frames checked by eye, bug present or absent was right 40 of 40. On the 30 frames with a bug, round 30 of 30, clock within a second 30 of 30, names 27 of 30. The templates were cut from other frames of the same eight broadcasts, so this shows it works on this footage, not on an unseen layout.
+- **Tracking in contact:** with RTMO-s and RTMO-m, no checked ground frame had both fighters (0 of 12), and clinch 1 of 28. This is why contact is handled as a region.
+
+**What Ringside shows.** The replay screen, run locally on archived or live fights, has:
+
+- **Input health:** whether the score bug and the file's audio track are present, so a blank reading has a stated reason.
+- **Score bug:** round, clock and fighter names read from the broadcast graphic (display only).
+- **KO and submission prices** per fighter from stored Kalshi method markets. When a market had no price yet, the screen says "no quote yet" instead of guessing; `python scripts/ufc_inplay.py methods` collects them for archived fights.
+- **Momentum plot** that works from the keyboard as well as the mouse.
+- **Paper trading** with a persisted ledger. Positions settle per contract at what Kalshi actually paid, including 50/50 resolutions for ties and no contests. A fight cancelled for more than two weeks (Kalshi pays a "fair price" that cannot be known offline) stays unsettled rather than getting an invented price. The ledger is locked across processes and settlement can be repeated safely.
+
+**Labeling.** Hand labels are what the models are waiting for. The labeler (`python -m scripts.ufc_ringside --contact --open`) orders 3-second windows by likely contact across all fights, preloads the next clip, shows progress toward the minimums, and has **L** for "same as last". About 10% of windows come back blind so the founder's own consistency is measured (agreement and kappa, shown on the accuracy page once there are enough pairs). Check where labeling stands, and what to label next, with `python -m scripts.ufc_label_status`; the counts change as labels are added, so they are not copied here.
+
+**Safeguards.**
+
+- Scoring: a verdict is withheld unless every held-out window is scored; audit labels never train; reported scores are out-of-fold only; a window whose features are unreadable or not finite abstains rather than getting a guess.
+- Files: JSON writes go through a temp file and fsync, label and ledger writes are locked across processes, and the label log is validated on read and write.
+- Server: Ringside binds to loopback only, checks the Host and Origin headers, accepts settlement only by POST (never from a GET), and never takes file paths from the browser.
+
+**Run it.** `pip install -e ".[vision]"` first.
+
+| To | Command |
+|---|---|
+| Replay a fight | `python scripts/ufc_ringside.py --open` |
+| Label footage | `python -m scripts.ufc_ringside --contact --open` |
+| See labeling progress | `python -m scripts.ufc_label_status` |
+| Track one video | `python scripts/ufc_fightvision.py cache <fight id>` |
+| Retrain and score | `python -m scripts.ufc_train_position`, then `ufc_danger`, `ufc_fight_state`, `ufc_reproduce`, `ufc_proof` |
+| Speed check | `python -m scripts.ufc_e2e` |
+
+The full ordered sequence, with footage setup, is in [INPLAY.md](INPLAY.md#fight-vision).
+
+<!-- A second figure, docs/figures/ringside.png (Ringside with KO and submission prices), can go here once that file exists. -->
+
+### Status and limits
+
+- No video gate has passed. The position, control and danger models are untrained, so video does not affect the odds or any ranking.
+- More labels are needed before training means anything. The minimums are 200 contact windows over 5 fights, 100 clear control labels over 4 fights, and 30 submission attempts over 4 fights; `ufc_label_status` shows the live count.
+- Eight fights are in the pilot, so every result is a pilot result, not a performance claim.
+- Contact tracking, the weakest stage, and identity through clinches are open problems (figures above).
+- The market result is unchanged: the model lost to Kalshi on matched fights.
+
+Model card and dataset record: [docs/MODEL_CARD.md](docs/MODEL_CARD.md), [docs/DATASET.md](docs/DATASET.md).
 
 ## Why
 
@@ -102,7 +183,7 @@ Needs Python 3.10 or newer.
 git clone https://github.com/nojanpourjafar/ufc-analyzer.git && cd ufc-analyzer
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-python -m pytest -q                  # 23 offline tests
+python -m pytest -q                  # offline tests; video tests skip without the vision extra
 
 python scripts/ufc_fetch.py          # download every UFC result, fight stats, fighter profiles and odds into data/
 python scripts/ufc_backtest.py       # the full walk-forward backtest (a few seconds)
@@ -110,6 +191,7 @@ python scripts/ufc_backtest.py       # the full walk-forward backtest (a few sec
 
 To predict the next card and rebuild the site locally: `python scripts/ufc_live.py` (then open `docs/index.html`).
 To redraw the charts in `docs/figures/`: `pip install -e ".[charts]"`, then `python scripts/ufc_charts.py`.
+For the video tools (pose tracking, Ringside, labeling): `pip install -e ".[vision]"`. Run `UFC_FULL=1 python -m pytest -q` to make a missing video decoder fail the tests instead of skipping them.
 
 ## Predict a fight
 
@@ -167,6 +249,4 @@ Downloaded data goes into `data/` and is not committed.
 
 ## In-play research
 
-Open the separate offline dashboard with `python3 scripts/ufc_dashboard.py --open`.
-See [Ringside research and reproducibility](INPLAY.md) for the round models, receipt-time replay,
-authorized video review, benchmark results and evidence still needed to evaluate a trading edge.
+Open the offline dashboard with `python3 scripts/ufc_dashboard.py --open`. [INPLAY.md](INPLAY.md) covers the round models, receipt-time replay, video review, benchmarks and the evidence still needed to evaluate a trading edge.

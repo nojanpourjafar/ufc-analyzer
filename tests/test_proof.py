@@ -23,7 +23,6 @@ SCORE = {
         "position_macro_f1": False,
         "control_accuracy": False,
         "joint": False,
-        "containment": None,
     },
 }
 
@@ -36,6 +35,17 @@ def test_missing_reports_are_not_run(tmp_path):
     built = proof.build(tmp_path)
     assert built["market"] is None
     assert {g["status"] for g in built["gates"]} == {"not yet"}
+
+
+def test_g5_rechecks_saved_pass(tmp_path):
+    path = tmp_path / "reproduction.json"
+    reports = {"fight_state": {"status": "match"}}
+    record = {"verdict": "pass", "reports": reports}
+    path.write_text(json.dumps(record))
+    assert status(tmp_path, "G5") == "inconclusive"
+    reports.update(danger={"status": "match"}, position={"status": "match"})
+    path.write_text(json.dumps(record))
+    assert status(tmp_path, "G5") == "passed"
 
 
 def test_failed_gate_renders_failed_with_report_numbers(tmp_path):
@@ -73,3 +83,32 @@ def test_numbers_follow_the_json(tmp_path):
 def test_static_copy_goes_to_target_only(tmp_path):
     out = proof.write_static(tmp_path / "proof", tmp_path)
     assert sorted(p.name for p in out.iterdir()) == ["proof.css", "proof.data.js", "proof.html", "proof.js"]
+
+
+def test_g1_shows_measured_containment_and_pilot_counts(tmp_path):
+    folder = tmp_path / "models" / "position"
+    folder.mkdir(parents=True)
+    (folder / "pilot.json").write_text(
+        json.dumps({"missing_minimums": ["audit contacts: 23 over 4 fights, need 200 over 5"]})
+    )
+    g1 = proof.build(tmp_path)["gates"][0]
+    cells = json.dumps(g1["blocks"])
+    assert g1["status"] == "not yet" and "not gated" in cells and "0.828" in cells and "23 over 4" in cells
+
+
+def test_missing_holdout_cannot_pass():
+    score = SCORE | {
+        "g1_contact": dict.fromkeys(SCORE["g1_contact"], True),
+        "g2": {"ground": SCORE["g2"]["ground"] | {"verdict": "pass"}},
+    }
+    report = {"protocols": {"fight": score}, "g1_identity": {"verdict": "pass"}}
+    assert proof.g1(report)["status"] == "inconclusive"
+    assert proof.g2(report)["status"] == "inconclusive"
+
+
+def test_withheld_pilot_supersedes_older_scores(tmp_path):
+    folder = tmp_path / "models" / "position" / "lr-1"
+    folder.mkdir(parents=True)
+    (folder / "report.json").write_text(json.dumps({"protocols": {"fight": SCORE, "fighter": SCORE}}))
+    (folder.parent / "pilot.json").write_text(json.dumps({"missing_minimums": ["incomplete predictions"]}))
+    assert status(tmp_path, "G1") == status(tmp_path, "G2") == "not yet"

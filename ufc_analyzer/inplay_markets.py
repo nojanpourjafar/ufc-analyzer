@@ -4,11 +4,14 @@ import csv
 import json
 import re
 from collections import defaultdict
-from datetime import date, datetime, timezone
+from contextlib import closing
+from datetime import date, datetime, timedelta, timezone
+from urllib.error import HTTPError
 
 from .inplay import ROOT
 from .inplay_data import SERIES, collect, db, depth_history, match, stamp, timeline
 from .inplay_replay import DELAYS, run, summary
+from .inplay_training import save
 from .market import name_key
 
 FIELDS = [
@@ -104,7 +107,8 @@ def winners():
             continue
         approved[key].extend(rows)
     count = 0
-    with (ROOT / "winners.csv").open("w", newline="") as file:
+    tmp = ROOT / "winners.tmp"
+    with tmp.open("w", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=FIELDS + ["espn_id"])
         writer.writeheader()
         for rows in approved.values():
@@ -114,7 +118,8 @@ def winners():
                 continue
             writer.writerows(rows)
             count += 1
-    (ROOT / "exclusions.json").write_text(json.dumps(excluded, indent=2))
+    tmp.replace(ROOT / "winners.csv")
+    save(ROOT / "exclusions.json", excluded)
     print(count, "mapped fights of", len(forecasts), "forecast fights")
 
 
@@ -172,6 +177,15 @@ def probability(row, target):
     return mass * (p[side + "_ko"] + p[side + "_sub"]) / (1 - p["a_decision"] - p["b_decision"])
 
 
+def fight_clock(items, key):
+    plays = list(timeline(items))
+    starts = {n: t for t, k, n in plays if k == "round start"}
+    end = next((t for t, k, _ in plays if k == "fight over"), None)
+    if not end or 1 not in starts or end <= starts[1]:
+        raise ValueError("missing fight clock " + key)
+    return starts, end
+
+
 def binding(c, r):
     ticker = r["ticker"]
     series = ticker.split("-")[0]
@@ -191,11 +205,7 @@ def binding(c, r):
     key, items = match(c, r["date"], r["a"], r["b"])
     if r.get("espn_id") and key != r["espn_id"]:
         raise ValueError("ESPN identifier mismatch")
-    plays = list(timeline(items))
-    starts = {n: t for t, k, n in plays if k == "round start"}
-    end = next((t for t, k, _ in plays if k == "fight over"), None)
-    if not end or 1 not in starts or end <= starts[1]:
-        raise ValueError("missing fight clock " + key)
+    starts, end = fight_clock(items, key)
     day = contract_day(r["event_ticker"]) or datetime.fromtimestamp(starts[1], timezone.utc).date()
     if abs((date.fromisoformat(r["date"]) - day).days) > 1:
         raise ValueError("wrong contract date " + ticker)
@@ -205,6 +215,65 @@ def binding(c, r):
 def read_books(c, ticker):
     rows = c.execute("select ts,bid,ask,volume from bars where ticker=? order by ts", (ticker,))
     return [{"ts": ts, "bid": b, "ask": a, "size": vol, "status": "active"} for ts, b, a, vol in rows]
+
+
+def methods(since=None, limit=None):
+    fights = markets = added = skipped = 0
+    seen = set()
+    ticker = None
+    try:
+        with closing(db()) as c:
+            events = defaultdict(lambda: defaultdict(list))
+            for (raw,) in c.execute("select metadata from markets where ticker like 'KXUFCFIGHT-%'"):
+                m = json.loads(raw)
+                event = m["event_ticker"]
+                events[contract_day(event)][event].append(m)
+            rows = c.execute(
+                "select id,day,a,b,plays from fights where day>=? and plays!='[]' order by day desc,id",
+                (since.isoformat() if since else "",),
+            )
+            for key, day, a, b, raw in rows:
+                if fights == limit:
+                    break
+                day = date.fromisoformat(day)
+                pairs = []
+                for offset in (0, -1, 1):
+                    scheduled = day + timedelta(days=offset)
+                    for group in events.get(scheduled, {}).values():
+                        if pair := winner_pair(group, a, b, scheduled.isoformat()):
+                            pairs.append(pair)
+                if len(pairs) != 1:
+                    continue
+                try:
+                    starts, end = fight_clock(json.loads(raw), key)
+                except ValueError:
+                    continue
+                suffix = next(iter(pairs[0])).split("-")[1]
+                tickers = c.execute(
+                    "select ticker from markets where ticker like ? order by ticker",
+                    (f"KXUFCMOV-{suffix}-%",),
+                ).fetchall()
+                if not tickers:
+                    continue
+                fights += 1
+                for (ticker,) in tickers:
+                    if ticker in seen:
+                        continue
+                    seen.add(ticker)
+                    markets += 1
+                    count = "select count(*) from bars where ticker=?"
+                    if c.execute(count, (ticker,)).fetchone()[0]:
+                        skipped += 1
+                        continue
+                    collect(c, ticker, starts[1], end)
+                    added += c.execute(count, (ticker,)).fetchone()[0]
+    except HTTPError as error:
+        print(f"Stopped at {ticker} with HTTP {error.code}")
+        status = 1
+    else:
+        status = 0
+    print(f"{fights} fights, {markets} markets, {added} bars added, {skipped} skipped")
+    return status
 
 
 def replay(download=False, prints=False, order=0, strict=False, depth=False):
@@ -263,11 +332,11 @@ def replay(download=False, prints=False, order=0, strict=False, depth=False):
                 audit[-1]["predictions"] += 1
     suffix = ("_depth" if depth else "") + ("_strict" if strict else "")
     coverage = ROOT / f"coverage{suffix}.json"
-    coverage.write_text(json.dumps(audit, indent=2))
+    save(coverage, audit)
     output = ROOT / f"scenarios{suffix}.json"
     if not groups or not any(books.values()):
         reason = f"missing signals or quote data, inspect {coverage}"
-        output.write_text(json.dumps({"warning": reason, "no_trade": summary([])}, indent=2))
+        save(output, {"warning": reason, "no_trade": summary([])})
         raise ValueError(reason)
     result = {
         "warning": (
@@ -282,5 +351,5 @@ def replay(download=False, prints=False, order=0, strict=False, depth=False):
         result[group] = {
             d: run(signals, books, d, order=min(order, d), ttl=5 if depth else 59) for d in DELAYS
         }
-    output.write_text(json.dumps(result, allow_nan=False, indent=2))
+    save(output, result)
     return result

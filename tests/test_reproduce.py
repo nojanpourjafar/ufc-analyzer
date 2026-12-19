@@ -4,6 +4,8 @@ import json
 import subprocess
 import sys
 
+import pytest
+
 from scripts import ufc_reproduce as rep
 
 
@@ -41,19 +43,43 @@ SPEC = {
 WRITER = "import json; json.dump({'n': 2, 'x': 0.5}, open('data/out.json', 'w'))"
 
 
-def go(tmp_path, saved, with_input=True):
+def go(tmp_path, saved, with_input=True, ran_by="Second Person"):
     r = repo(tmp_path, WRITER)
     (r / "data" / "rep.json").write_text(json.dumps(saved))
     if with_input:
         (r / "data" / "in.txt").write_text("x")
-    out = rep.reproduce(r, py=sys.executable, specs=SPEC)
+    out = rep.reproduce(r, py=sys.executable, specs=SPEC, ran_by=ran_by)
     assert not list((r / ".git" / "worktrees").glob("*"))  # worktree removed
     return out["reports"]["w"], out
 
 
 def test_match(tmp_path):
     r, out = go(tmp_path, {"n": 2, "x": 0.5})
-    assert r["status"] == "match" and out["verdict"] == "pass" and r["ran_by"] == "independent: did not build"
+    assert r["status"] == "match" and out["verdict"] == "pass" and r["ran_by"] == "Second Person"
+
+
+def test_partial_match_cannot_pass():
+    assert rep.verdict({"fight_state": {"status": "match"}}) == "inconclusive"
+
+
+def test_only_keeps_global_record(tmp_path, monkeypatch):
+    monkeypatch.setattr(rep, "REPO", tmp_path)
+    data = tmp_path / "data"
+    data.mkdir()
+    global_record = data / "reproduction.json"
+    global_record.write_text("original")
+    partial = {"verdict": "inconclusive", "note": "fight_state only"}
+    monkeypatch.setattr(rep, "reproduce", lambda **kwargs: partial)
+    assert rep.main(["--only", "fight_state"]) == 0
+    with pytest.raises(SystemExit, match="2"):
+        rep.main(["--only", "fight_state", "--out", str(global_record)])
+    assert global_record.read_text() == "original"
+    assert json.loads((data / "reproduction.fight_state.json").read_text()) == partial
+
+
+def test_pass_needs_a_runner_other_than_the_author(tmp_path):
+    assert go(tmp_path / "a", {"n": 2, "x": 0.5}, ran_by=None)[1]["verdict"] == "inconclusive"
+    assert go(tmp_path / "b", {"n": 2, "x": 0.5}, ran_by="t")[1]["verdict"] == "inconclusive"  # the author
 
 
 def test_mismatch(tmp_path):

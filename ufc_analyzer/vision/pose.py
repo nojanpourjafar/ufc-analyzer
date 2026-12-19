@@ -173,7 +173,7 @@ class PoseTracker:
                     return False
                 return score >= 0.65 and shorts[i] < 105 and shorts[1 - i] - shorts[i] > 32
 
-            return tuple(j if reliable(i, j) else None for i, j in enumerate(matches))
+            matches = tuple(j if reliable(i, j) else None for i, j in enumerate(matches))
         return matches
 
     def update(self, frame: Frame) -> Tracks:

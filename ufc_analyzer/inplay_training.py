@@ -94,6 +94,6 @@ def experiment():
         print(n, m["n"], m["accuracy"], m["loss"])
     save(WEIGHTS, w)
     save(Path("inplay_report.json"), report)
-    out.drop(columns=["x", "c", "finish"]).to_json(
-        ROOT / "rounds.json", orient="records", double_precision=14
-    )
+    tmp = ROOT / "rounds.tmp"
+    out.drop(columns=["x", "c", "finish"]).to_json(tmp, orient="records", double_precision=14)
+    tmp.replace(ROOT / "rounds.json")

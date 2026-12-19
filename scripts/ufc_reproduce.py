@@ -1,6 +1,7 @@
 """Re-run every report writer from a clean checkout of HEAD and compare with the saved reports.
 
-    python -m scripts.ufc_reproduce [--only fight_state] [--out data/reproduction.json]
+    python -m scripts.ufc_reproduce [--out data/reproduction.json]
+    python -m scripts.ufc_reproduce --only fight_state  # writes data/reproduction.fight_state.json
 
 A temporary git worktree of HEAD gets a data/ folder of symlinks to the real inputs (folders a writer
 overwrites are copied). Real data/ is never written except the record itself. Floats must agree to 1e-9
@@ -19,7 +20,6 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 TOL = 1e-9
-RAN_BY = "independent: did not build"
 
 # inputs: paths under data/ that must exist; copied: written by the writer, so copied not linked
 REPORTS = {
@@ -112,8 +112,8 @@ def link_data(real, tree, copied):
             link_data(p, tree / p.name, [c[len(p.name) + 1 :] for c in keep])
 
 
-def run_one(name, spec, real_data, work, sha, py):
-    base = {"commit": sha, "seed": spec["seed"], "ran_by": RAN_BY}
+def run_one(name, spec, real_data, work, sha, py, ran_by):
+    base = {"commit": sha, "seed": spec["seed"], "ran_by": ran_by}
     command = "python " + " ".join(a.replace("{tmp}", "<tmp>") for a in spec["cmd"])
     missing = [i for i in spec["inputs"] if find(real_data, i) is None]
     if missing:
@@ -138,14 +138,23 @@ def run_one(name, spec, real_data, work, sha, py):
     return base | {"command": command, "status": status, "tolerance": TOL, "saved": str(saved_path), **result}
 
 
-def verdict(reports):
-    states = [r["status"] for r in reports.values()]
+def verdict(reports, specs=REPORTS):
+    if not isinstance(reports, dict) or not reports:
+        return "inconclusive"
+    states = [r.get("status") if isinstance(r, dict) else None for r in reports.values()]
     if any(s in ("mismatch", "rerun failed") for s in states):
         return "fail"
-    return "pass" if states and all(s == "match" for s in states) else "inconclusive"
+    return "pass" if reports.keys() == specs.keys() and all(s == "match" for s in states) else "inconclusive"
 
 
-def reproduce(repo=REPO, data=None, only=None, py=sys.executable, specs=REPORTS):
+def author(repo):
+    out = subprocess.run(
+        ["git", "log", "-1", "--format=%an"], cwd=repo, capture_output=True, text=True, check=False
+    )
+    return out.stdout.strip()
+
+
+def reproduce(repo=REPO, data=None, only=None, py=sys.executable, specs=REPORTS, ran_by=None):
     repo = Path(repo)
     real_data = Path(data) if data else repo / "data"
     sha = subprocess.run(
@@ -157,22 +166,29 @@ def reproduce(repo=REPO, data=None, only=None, py=sys.executable, specs=REPORTS)
         ["git", "worktree", "add", "--detach", str(tree), "HEAD"], cwd=repo, check=True, capture_output=True
     )
     try:
-        reports = {n: run_one(n, s, real_data, work, sha, py) for n, s in specs.items() if only in (None, n)}
+        reports = {
+            n: run_one(n, s, real_data, work, sha, py, ran_by or "unattested")
+            for n, s in specs.items()
+            if only in (None, n)
+        }
     finally:
         subprocess.run(
             ["git", "worktree", "remove", "--force", str(tree)], cwd=repo, capture_output=True, check=False
         )
         shutil.rmtree(work, ignore_errors=True)
-    v = verdict(reports)
+    v = verdict(reports, specs)
+    # a pass needs a named runner who is not the commit author
+    if v == "pass" and (not ran_by or ran_by.strip().lower() == author(repo).lower()):
+        v = "inconclusive"
     note = "; ".join(
         f"{n}: {r['status']}" + (f" ({r['mismatches']}/{r['fields']} fields differ)" if "fields" in r else "")
         for n, r in reports.items()
     )
     return {
         "verdict": v,
-        "note": f"Re-run from a clean checkout of {sha[:8]} by someone who did not build the models. {note}",
+        "note": f"Re-run from a clean checkout of {sha[:8]} by {ran_by or 'nobody named'}. {note}",
         "commit": sha,
-        "ran_by": RAN_BY,
+        "ran_by": ran_by,
         "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "reports": reports,
     }
@@ -180,11 +196,18 @@ def reproduce(repo=REPO, data=None, only=None, py=sys.executable, specs=REPORTS)
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--ran-by", help="name of the person who ran this; must differ from the commit author")
     ap.add_argument("--only", choices=list(REPORTS))
-    ap.add_argument("--out", type=Path, default=REPO / "data" / "reproduction.json")
+    ap.add_argument("--out", type=Path)
     args = ap.parse_args(argv)
-    record = reproduce(only=args.only)
-    args.out.write_text(json.dumps(record, indent=1, default=str) + "\n")
+    global_path = REPO / "data" / "reproduction.json"
+    out = args.out or global_path
+    if args.only:
+        out = args.out or global_path.with_name(f"reproduction.{args.only}.json")
+        if out.resolve() == global_path.resolve():
+            ap.error("--only cannot overwrite the global reproduction record")
+    record = reproduce(only=args.only, ran_by=args.ran_by)
+    out.write_text(json.dumps(record, indent=1, default=str) + "\n")
     print(record["verdict"], "-", record["note"])
     return 0 if record["verdict"] != "fail" else 1
 

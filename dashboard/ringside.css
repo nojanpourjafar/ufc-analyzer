@@ -1,6 +1,6 @@
 /* Ringside · Marquee. Tokens from design/STYLE.md: ink, chalk, one accent, radius 0, 4/8/12/16/24/32 rhythm. */
 *{box-sizing:border-box}
-body{--ink:#101317;--chalk:#fff;--mid:#656a6c;--stone:#bec1be;--base:var(--ink);--fg:var(--chalk);--accent:#ff6684;--line:#999e9e;--display:Arial,sans-serif;--pad:32px;--h:clamp(400px,52vh,560px);margin:0;background:var(--base);color:var(--fg);font:16px/1.5 Arial,sans-serif;font-variant-numeric:tabular-nums}
+body{--ink:#101317;--chalk:#fff;--mid:#656a6c;--stone:#bec1be;--base:var(--ink);--fg:var(--chalk);--accent:#ff6684;--line:#999e9e;--display:Arial,"Helvetica Neue",Helvetica,sans-serif;--pad:32px;--h:clamp(400px,52vh,560px);margin:0;background:var(--base);color:var(--fg);font:16px/1.5 Arial,"Helvetica Neue",Helvetica,sans-serif;font-variant-numeric:tabular-nums}
 h1,h2,h3,p,figure{margin:0}
 p{max-width:66ch}
 h1,h2,h3,.tag strong{font-family:var(--display);line-height:1.05;letter-spacing:-.03em}
@@ -12,7 +12,7 @@ header,nav,.row,.identity{justify-content:space-between}
 header{padding:12px var(--pad);border-bottom:1px solid var(--line)}
 .logo{display:flex;gap:8px;align-items:center}
 .logo:before{content:"";width:8px;height:25px;background:var(--accent);border-inline:4px solid var(--base);outline:3px solid var(--accent);margin:4px;transform:skew(-16deg)}
-.attention,.delta{color:var(--accent)}
+.flag b,.attention,.delta{color:var(--accent)}
 .flag{display:flex;gap:8px;align-items:center}
 .flag b{border:1px solid;padding:0 8px}
 .clock{display:flex;align-items:center;gap:12px}
@@ -60,11 +60,14 @@ header{padding:12px var(--pad);border-bottom:1px solid var(--line)}
 .price{stroke:var(--fg);stroke-width:2;stroke-dasharray:8 5}
 .buyline{stroke:var(--fg);stroke-width:2;stroke-dasharray:2 4}
 .nowline{stroke:var(--line);stroke-width:1}
+.cursor{fill:none;stroke:var(--fg);stroke-width:2;vector-effect:non-scaling-stroke}
+#plotcur:empty{display:none}
 .ticks{position:relative;height:64px;line-height:1.25;font-size:14px}
 .ticks span{position:absolute;transform:translateX(-50%);white-space:nowrap;border-left:1px solid var(--line);padding-left:4px}
 button{white-space:nowrap;font:inherit;color:inherit;background:var(--base);border:1px solid var(--line);padding:4px 8px;cursor:pointer;border-radius:0}
 button:hover,button[aria-pressed=true],.primary{background:var(--fg);color:var(--base)}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+input[type=file]::file-selector-button{font:inherit;color:var(--base);background:var(--fg);border:0;padding:4px 8px;margin-right:8px;cursor:pointer;border-radius:0}
 button:disabled{opacity:.5;cursor:default}
 .keyset,.actions{gap:8px;flex-wrap:wrap}
 kbd{font:700 16px Arial,sans-serif;border:1px solid;padding:0 4px;margin-right:4px}
@@ -72,6 +75,7 @@ nav{padding:12px var(--pad);border-block:1px solid var(--line)}
 .details{padding:24px var(--pad);display:grid;grid-template-columns:3fr 2fr;gap:32px}
 .details section+section{margin-top:24px}
 table{border-collapse:collapse;width:100%;text-align:right}
+th{text-align:inherit}
 th,td{border-bottom:1px solid var(--line);padding:8px 4px}
 th:first-child,td:first-child{text-align:left}
 h3,.details h2{margin-bottom:8px}
@@ -99,8 +103,18 @@ nav button{padding:4px}
 @media(max-width:960px){
 header,nav,.identity,.row,.legend{flex-wrap:wrap}
 .details{display:block}
-.summary{position:static;padding:0}
-.stage{height:auto;padding-top:360px}
+.stage{height:auto;padding-top:360px;display:grid;grid-template-columns:1fr 1fr;gap:8px 0}
 .stage video,.empty{height:360px;bottom:auto}
-.tag{top:320px}
+.tag,.position{position:static;transform:none;min-width:0;max-width:none}
+.position,.summary{grid-column:1/-1}
+.summary{position:static;padding:0}
+.summary section{min-width:0;flex:1}
+.empty .actions{flex-wrap:wrap;justify-content:center}
 }
+html{scroll-padding-top:56px}
+.skip{position:absolute;left:8px;top:-60px;background:var(--chalk);color:var(--ink);padding:8px 12px;z-index:5}
+.skip:focus{top:8px}
+summary:focus-visible,a:focus-visible,nav:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.keys{padding:8px var(--pad) 72px;font-size:14px}
+.keys ul{margin:8px 0 0;padding-left:24px}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}

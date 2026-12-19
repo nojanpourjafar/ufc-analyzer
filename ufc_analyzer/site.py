@@ -379,9 +379,10 @@ looks at who beat whom, so it rewards strength of schedule but knows nothing abo
 
 MATCHUP_JS = """<script>
 (() => {
+  const esc = s => String(s).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
   const M = JSON.parse(document.getElementById("model-data").textContent);
   const names = Object.keys(M.fighters).sort();
-  document.getElementById("fighter-list").innerHTML = names.map(n => `<option value="${n.replace(/"/g, "&quot;")}">`).join("");
+  document.getElementById("fighter-list").innerHTML = names.map(n => `<option value="${esc(n)}">`).join("");
   const today = Date.now(), DAY = 864e5;
   const side = name => {
     const f = M.fighters[name]; if (!f) return null;
@@ -407,10 +408,10 @@ MATCHUP_JS = """<script>
     });
     const p = 1 / (1 + Math.exp(-z)), pe = 1 / (1 + Math.pow(10, (sb.elo - sa.elo) / 400));
     const fav = p >= 0.5 ? a : b, pf = Math.max(p, 1 - p);
-    out.innerHTML = `<div class="mu-headline">${fav} ${(pf * 100).toFixed(0)}%</div>
-      <p class="note">${a} ${(p * 100).toFixed(1)}% &middot; ${b} ${(100 - p * 100).toFixed(1)}% &middot; Elo alone: ${(pe * 100).toFixed(0)}% for ${a}</p>
+    out.innerHTML = `<div class="mu-headline">${esc(fav)} ${(pf * 100).toFixed(0)}%</div>
+      <p class="note">${esc(a)} ${(p * 100).toFixed(1)}% &middot; ${esc(b)} ${(100 - p * 100).toFixed(1)}% &middot; Elo alone: ${(pe * 100).toFixed(0)}% for ${esc(a)}</p>
       <div class="track mu-track"><div class="fill" style="width:${(p * 100).toFixed(1)}%"></div></div>
-      <div class="scroll"><table style="margin-top:14px"><tr><th></th><th class="num">${a}</th><th class="num">${b}</th></tr>
+      <div class="scroll"><table style="margin-top:14px"><tr><th></th><th class="num">${esc(a)}</th><th class="num">${esc(b)}</th></tr>
       <tr><td>Elo</td><td class="num">${sa.elo.toFixed(0)}</td><td class="num">${sb.elo.toFixed(0)}</td></tr>
       ${rows.map(([l, k, d]) => `<tr><td>${l}</td><td class="num">${fmt(sa[k], d)}</td><td class="num">${fmt(sb[k], d)}</td></tr>`).join("")}
       </table></div>`;
@@ -473,9 +474,10 @@ the past three years. Weight classes are ignored, so cross-division matchups are
 
 TIMEMACHINE_JS = """<script>
 (() => {
+  const esc = s => String(s).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
   const E = JSON.parse(document.getElementById("events").textContent);
   const sel = document.getElementById("event"), out = document.getElementById("night");
-  sel.innerHTML = E.map((e, i) => `<option value="${i}">${e[0]} · ${e[1]}</option>`).join("");
+  sel.innerHTML = E.map((e, i) => `<option value="${i}">${esc(e[0])} · ${esc(e[1])}</option>`).join("");
   const pc = v => v === null ? "–" : Math.round(v * 100) + "%";
   const show = i => {
     const [date, name, fights] = E[i];
@@ -484,10 +486,10 @@ TIMEMACHINE_JS = """<script>
       const fav = pm >= 0.5, pick = fav ? a : b, f = v => v === null ? null : (fav ? v : 1 - v);
       const right = (pm >= 0.5) === (r === 1); mr += right; er += (pe >= 0.5) === (r === 1);
       if (pk !== null) { kn++; kr += (pk >= 0.5) === (r === 1); }
-      return `<tr><td>${a} vs ${b}</td><td>${pick}</td><td class="num">${pc(f(pm))}</td><td class="num">${pc(f(pe))}</td>
-        <td class="num">${pc(f(pk))}</td><td>${r === 1 ? a : b}</td><td>${right ? '<span class="ok">✓</span>' : '<span class="miss">✗</span>'}</td></tr>`;
+      return `<tr><td>${esc(a)} vs ${esc(b)}</td><td>${esc(pick)}</td><td class="num">${pc(f(pm))}</td><td class="num">${pc(f(pe))}</td>
+        <td class="num">${pc(f(pk))}</td><td>${esc(r === 1 ? a : b)}</td><td>${right ? '<span class="ok">✓</span>' : '<span class="miss">✗</span>'}</td></tr>`;
     }).join("");
-    out.innerHTML = `<h2>${name}</h2><p class="note">${date} · model ${mr}/${fights.length}, Elo ${er}/${fights.length}` +
+    out.innerHTML = `<h2>${esc(name)}</h2><p class="note">${esc(date)} · model ${mr}/${fights.length}, Elo ${er}/${fights.length}` +
       (kn ? `, market ${kr}/${kn}` : "") + `</p><div class="scroll"><table><tr><th>Fight</th><th>Model's pick</th>
       <th class="num">Model</th><th class="num">Elo</th><th class="num">Market</th><th>Winner</th><th></th></tr>${rows}</table></div>`;
     sel.value = i; history.replaceState(null, "", "#" + i);

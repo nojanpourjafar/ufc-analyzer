@@ -24,7 +24,15 @@ def test_fight_rows_align_labels_and_contact():
     item = {"fight_id": "f", "sha256": "x", "live": LIVE}
     region = ContactRegion((0, 0, 100, 50), 10.0, 2, None)
     tracks = [Tracks(11.0 + 0.5 * i, lost(), False, region) for i in range(6)]
-    label = {"fight": "f", "t0": 10.0, "key": "f:10", "position": "clinch", "control": "A"}
+    label = {
+        "fight": "f",
+        "t0": 10.0,
+        "t1": 13.0,
+        "origin": "audit",
+        "key": "f:10",
+        "position": "clinch",
+        "control": "A",
+    }
     rows = w.fight_rows(item, tracks, [label])
     assert len(rows) == 100 + 6
     first, second = rows[0], rows[1]

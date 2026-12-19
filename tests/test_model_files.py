@@ -27,7 +27,11 @@ def test_load_accepts_allow_listed_features(tmp_path):
 
 @pytest.mark.parametrize("name", ["odds_gap", "mobilenet_0", "fighter_name"])
 def test_load_rejects_unknown_feature(tmp_path, name):
-    folder = _saved(tmp_path, {"features": [SHARED, [*FIGHTER, name]]})
+    folder = _saved(tmp_path, {})
+    path = folder / "model.json"
+    blob = json.loads(path.read_text())
+    blob["features"].append(name)
+    path.write_text(json.dumps(blob))
     with pytest.raises(ValueError, match=name):
         PositionModel.load(folder)
 

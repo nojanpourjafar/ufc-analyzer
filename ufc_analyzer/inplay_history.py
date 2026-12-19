@@ -7,7 +7,7 @@ from hashlib import sha256
 import numpy as np
 import pandas as pd
 
-from .data import to_fight_stats, to_fights
+from .data import NO_CONTEST, to_fight_stats, to_fights
 from .elo import EloModel
 from .inplay import ROOT, features
 from .market import name_key
@@ -33,6 +33,10 @@ def history():
     yield from _walk()
 
 
+def replay_history():
+    yield from _walk(replay=True)
+
+
 def priors(day: str, a: str, b: str):
     cutoff = calendar_date.fromisoformat(day)
     if cutoff.year >= 2027:
@@ -42,9 +46,13 @@ def priors(day: str, a: str, b: str):
     return next(_walk(cutoff, (a, b)))
 
 
-def _walk(cutoff=None, pair=None):
+def _walk(cutoff=None, pair=None, *, replay=False):
     raw, events = (pd.read_csv(ROOT / file) for file in FILES[:2])
     fights, missing = to_fights(raw, events)
+    if replay:
+        # Use the draw representation to parse NC rows, but keep them out of rating updates.
+        nc, _ = to_fights(raw.loc[raw.OUTCOME.str.strip() == NO_CONTEST].assign(OUTCOME="D/D"), events)
+        fights = pd.concat([fights, nc.assign(result=np.nan)], ignore_index=True)
     if missing:
         print("Unmatched events", missing)
     schedule = {"3 Rnd (5-5-5)": 3, "5 Rnd (5-5-5-5-5)": 5}
@@ -67,8 +75,10 @@ def _walk(cutoff=None, pair=None):
             a, b, y = fight.fighter_a, fight.fighter_b, fight.result
             m = method(fight.method)
             total = durations.get((fight.event, fight.bout))
-            changes.append((a, b, y, m))
-            if not cutoff and m >= 0 and total and y in (0, 1) and 1 <= fight.round <= total:
+            if not pd.isna(y):
+                changes.append((a, b, y, m))
+            eligible = m >= 0 and y in (0, 1) and 1 <= fight.round <= (total or 0)
+            if not cutoff and total and (replay or eligible):
                 yield fight, total, m, prior(a), prior(b)
         for a, b, y, m in changes:
             ratings.update(a, b, y)

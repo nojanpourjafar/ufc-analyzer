@@ -178,3 +178,23 @@ def test_no_plays_falls_back_to_round_breaks():
     m = fight(A, B, [])
     m.inround = IW
     assert state(m, 1, 120.0).win == state(fight(A, B, []), 1, 120.0).win
+
+
+@pytest.mark.parametrize("certain", [0.0, 1.0])
+def test_certain_round_win_does_not_crash_in_round(certain):
+    m = in_round(fight(A, B, []))
+    m._wins[-1] = certain
+    s = state(m, 1, 120.0)
+    assert np.isfinite(s.win[0]) and sum(s.win) == pytest.approx(1)
+
+
+def test_out_flag_is_parsed_before_the_long_run(monkeypatch):
+    import runpy
+    import sys
+
+    monkeypatch.setattr(sys, "argv", ["ufc_fight_state", "--nope"])
+    ran = []
+    monkeypatch.setattr("scripts.ufc_fight_state.run", lambda *a: ran.append(1))
+    with pytest.raises(SystemExit):
+        runpy.run_module("scripts.ufc_fight_state", run_name="__main__")
+    assert not ran

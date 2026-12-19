@@ -12,8 +12,9 @@ function table(b) {
   const wrap = $("div");
   wrap.append($("h3", "", b.title));
   const t = $("table");
+  t.setAttribute("aria-label", b.title);
   const head = $("tr");
-  b.head.forEach((h) => head.append($("th", "", h)));
+  b.head.forEach((h) => { const th = $("th", "", h); th.setAttribute("scope", "col"); head.append(th); });
   t.append(head);
   if (!b.rows.length) wrap.append($("p", "empty", "not run yet"));
   b.rows.forEach((r) => {
@@ -32,7 +33,7 @@ function calib(b) {
   const svg = document.createElementNS(ns, "svg");
   svg.setAttribute("viewBox", `0 0 ${S + M * 2} ${S + M * 2}`);
   svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", "Predicted chance against how often it happened");
+  svg.setAttribute("aria-label", `Calibration chart. Predicted chance against how often it happened, Brier ${fmt(b.brier)} over ${b.n} forecasts`);
   const el = (n, a) => { const e = document.createElementNS(ns, n); Object.entries(a).forEach(([k, v]) => e.setAttribute(k, v)); return e; };
   const x = (p) => M + p * S, y = (p) => M + (1 - p) * S;
   svg.append(el("rect", { x: M, y: M, width: S, height: S, fill: "none", stroke: "#999e9e" }));
@@ -74,6 +75,17 @@ function render(P) {
     g.blocks.forEach((b) => s.append(b.type === "table" ? table(b) : b.type === "calib" ? calib(b) : $("p", "empty", b.text)));
     app.append(s);
   });
+  const C = P.consistency;
+  if (C) {
+    const s = $("section");
+    s.id = "consistency";
+    s.append($("h2", "", "Label consistency"));
+    s.append($("p", "small", "A model cannot be judged above the labels' own consistency: the founder labeled some windows twice, blind, and this is how often the two answers match."));
+    const cell = (x) => (x.kappa === null ? [x.n, `${x.agreed} agree`, "too few repeats yet", ""] : [x.n, fmt(x.agreement), fmt(x.kappa), `${fmt(x.ci[0])} to ${fmt(x.ci[1])}`]);
+    s.append(table({ title: "Repeated windows", head: ["Label", "Pairs", "Agreement", "Kappa", "95% interval"], rows: [["Position", ...cell(C.position)], ["Control (A, B, none)", ...cell(C.control)]] }));
+    if (C.control.unclear_rate !== null) s.append($("p", "small", `Unclear: ${C.control.unclear} of ${C.control.labels} repeated control labels, left out of kappa.`));
+    app.append(s);
+  }
   const lim = $("section", "limits");
   lim.append($("h2", "", "What this does not show"));
   const ul = $("ul");

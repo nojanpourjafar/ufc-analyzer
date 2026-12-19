@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 import numpy as np
 import pandas as pd
@@ -94,7 +95,7 @@ def make_picks(card: pd.DataFrame, lm: LiveModel, now: pd.Timestamp) -> pd.DataF
         a, b = lm.resolve(f.fighter_1), lm.resolve(f.fighter_2)
         p, p_elo, contrib = lm.matchup(a, b, f.start.tz_convert(None).normalize())
         edge_1, edge_2 = reasons(lm.model, contrib)
-        has_odds = pd.notna(f.ml_1) and pd.notna(f.ml_2)
+        has_odds = pd.notna(f.ml_1) and pd.notna(f.ml_2) and f.ml_1 != 0 and f.ml_2 != 0
         p_market = (
             float(no_vig_prob(american_to_decimal([f.ml_1]), american_to_decimal([f.ml_2]))[0])
             if has_odds
@@ -116,8 +117,36 @@ def make_picks(card: pd.DataFrame, lm: LiveModel, now: pd.Timestamp) -> pd.DataF
 def read_log(path: Path) -> pd.DataFrame:
     if not path.exists():
         return pd.DataFrame(columns=LOG_COLUMNS)
-    log = pd.read_csv(path, dtype={"fight_id": str})
-    return log.assign(start=pd.to_datetime(log["start"], utc=True))
+    text_columns = ["fight_id", "event", "fighter_1", "fighter_2"]
+    log = pd.read_csv(path, dtype=dict.fromkeys(text_columns, str), on_bad_lines="warn")
+    start = pd.to_datetime(log["start"], format="mixed", utc=True, errors="coerce")
+    predicted_at = pd.to_datetime(
+        log["predicted_at"], format="%Y-%m-%dT%H:%M:%S%z", utc=True, errors="coerce"
+    )
+    p_1 = pd.to_numeric(log["p_1"], errors="coerce")
+    p_elo_1 = pd.to_numeric(log["p_elo_1"], errors="coerce")
+    order = pd.to_numeric(log["bout_order"], errors="coerce")
+    valid = (
+        log[text_columns].apply(lambda col: col.str.strip().fillna("").ne("")).all(axis=1)
+        & log[["known_1", "known_2"]].notna().all(axis=1)
+        & start.notna()
+        & predicted_at.notna()
+        & p_1.between(0, 1)
+        & p_elo_1.between(0, 1)
+        & order.notna()
+    )
+    if not valid.all():
+        # Keep the original bytes in the append-only log, and snapshot rejected rows once per sidecar.
+        tmp = None
+        try:
+            with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as stream:
+                tmp = Path(stream.name)
+                log.loc[~valid].to_csv(stream, index=False)
+            tmp.replace(path.with_suffix(".quarantine.csv"))
+        finally:
+            if tmp is not None:
+                tmp.unlink(missing_ok=True)
+    return log.assign(start=start, p_1=p_1, p_elo_1=p_elo_1, bout_order=order).loc[valid]
 
 
 def append_picks(path: Path, picks: pd.DataFrame) -> tuple[pd.DataFrame, int]:
@@ -126,9 +155,13 @@ def append_picks(path: Path, picks: pd.DataFrame) -> tuple[pd.DataFrame, int]:
     # keyed on the fighters too: a late replacement keeps ESPN's fight id but is a new fight to predict
     seen = set(zip(log["fight_id"], log["fighter_1"], log["fighter_2"]))
     new = picks[[k not in seen for k in zip(picks["fight_id"], picks["fighter_1"], picks["fighter_2"])]]
-    if len(new):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        new.to_csv(path, mode="a", header=not path.exists(), index=False)
+    if new.empty:
+        return log, 0
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists() and path.stat().st_size and not path.read_bytes().endswith(b"\n"):
+        with path.open("a") as f:
+            f.write("\n")  # a torn last row must not swallow the first new one
+    new.to_csv(path, mode="a", header=not path.exists(), index=False)
     return read_log(path), len(new)
 
 

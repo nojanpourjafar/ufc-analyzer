@@ -110,6 +110,7 @@ def replay_with_market():
     f = fight()
     f.start, f.end = 0, 400
     f.books = {"a": Book([f.quotes["a"]])}
+    f.tickers = {"a": "TICKER-A", "b": "TICKER-B"}
     return f
 
 
@@ -164,16 +165,16 @@ def test_settlement_pays_winner_100_and_loser_0(tmp_path):
 
     f.ledger = paper.Ledger(tmp_path, "t")
     f.trade("buy", "a", 10, "likely", 361)
-    f.results = {"a": "yes", "b": "no"}
+    f.payouts = {"TICKER-A": 1.0, "TICKER-B": 0.0}
     f.settle()
     last = f.ledger.trades[-1]
     assert (last["action"], last["price"], last["fee"]) == ("settle", 1.0, 0.0)
-    assert "A won" in last["reason"]["text"] and f.paper(399)["settled"]
+    assert "100¢ for TICKER-A" in last["reason"]["text"] and f.paper(399)["settled"]
     assert f.paper(399)["positions"] == [] and f.paper(399)["pnl"] > 0
     g = replay_with_market()
     g.ledger = paper.Ledger(tmp_path, "u")
     g.trade("buy", "a", 10, "likely", 361)
-    g.results = {"a": "no", "b": "yes"}
+    g.payouts = {"TICKER-A": 0.0, "TICKER-B": 1.0}
     g.settle()
     assert g.ledger.trades[-1]["price"] == 0.0 and g.paper(399)["pnl"] < -2.4
     with pytest.raises(ValueError, match="over"):
@@ -188,9 +189,21 @@ def test_no_settlement_without_a_known_result(tmp_path):
     f.trade("buy", "a", 10, "likely", 361)
     f.settle()  # results unknown
     assert f.ledger.positions()
-    f.results = {"a": "no", "b": "no"}
+    f.payouts = {"TICKER-A": 0.0, "TICKER-B": 0.0}
     f.settle()
-    assert not f.ledger.positions() and "no winner" in f.ledger.trades[-1]["reason"]["text"]
+    assert not f.ledger.positions() and f.ledger.trades[-1]["price"] == 0
+
+
+def test_tie_settles_at_the_scalar_price_kalshi_paid(tmp_path):
+    from ufc_analyzer import paper
+
+    f = replay_with_market()
+    f.ledger = paper.Ledger(tmp_path, "t")
+    f.trade("buy", "a", 10, "likely", 361)
+    f.payouts = {"TICKER-A": 0.5, "TICKER-B": 0.5}
+    f.settle()
+    last = f.ledger.trades[-1]
+    assert not f.ledger.positions() and last["price"] == 0.5 and "Kalshi paid" in last["reason"]["text"]
 
 
 def test_rewind_starts_a_new_session_and_keeps_the_old_file(tmp_path):
@@ -282,5 +295,79 @@ def test_pose_uses_the_current_cache_and_says_when_missing(tmp_path, monkeypatch
     got = screen.pose_for("v.mp4")
     assert got["size"] == [640, 360] and [r["t"] for r in got["rows"]] == [2, 3]
     assert got["rows"][0]["bodies"][0] is not None and got["rows"][0]["bodies"][1] is None
-    monkeypatch.setattr(pipeline, "TRACKER_VERSION", 7)
+    monkeypatch.setattr(pipeline, "TRACKER_VERSION", pipeline.TRACKER_VERSION + 1)
     assert screen.pose_for("v.mp4") is None  # a bump hides the old file
+
+
+def test_bug_refuses_times_past_any_video(monkeypatch, tmp_path):
+    import json
+
+    from scripts import ufc_ringside
+    from ufc_analyzer.vision import dataset
+
+    index = tmp_path / "index.json"
+    index.write_text(json.dumps([{"path": "clip.mp4", "names": ["A", "B"]}]))
+    monkeypatch.setattr(dataset, "INDEX", index)
+    assert ufc_ringside.bug_for("clip.mp4", 1e308) == {"read": False, "why": "time outside the video"}
+
+
+def test_state_get_is_read_only_and_post_settles(tmp_path):
+    from types import SimpleNamespace
+
+    from ufc_analyzer import paper
+
+    f = replay_with_market()
+    f.ledger = paper.Ledger(tmp_path, "t")
+    f.trade("buy", "a", 1, "likely", 361)
+    f.payouts = {"TICKER-A": 1.0, "TICKER-B": 0.0}
+    handler = screen.Handler.__new__(screen.Handler)
+    handler.server = SimpleNamespace(host="localhost:8765", fight=f)
+    handler.path = "/state?400"
+    handler.headers = {"Host": handler.server.host}
+    responses = []
+    handler.send = handler.send_error = responses.append
+    handler.do_GET()
+    assert responses[-1]["paper"]["positions"]
+    assert len(f.ledger.trades) == 1
+    handler.do_POST()
+    assert responses[-1] == 403
+    assert len(f.ledger.trades) == 1
+    handler.headers["Origin"] = "http://" + handler.server.host
+    handler.path = "/state?399"
+    handler.do_POST()
+    assert len(f.ledger.trades) == 1
+    handler.path = "/state?400"
+    handler.do_POST()
+    handler.do_POST()
+    assert responses[-1]["paper"]["settled"]
+    assert len(f.ledger.trades) == 2
+
+
+def test_ringside_mark_survives_torn_tail(tmp_path, monkeypatch):
+    import json
+
+    monkeypatch.setattr(screen, "LABELS", tmp_path)
+    path = tmp_path / "ringside_marks.jsonl"
+    path.write_bytes(b"{")
+    row = screen.save_mark("f1", {"video": "a.mp4", "t": 12.5, "label": "finish"})
+    assert json.loads(path.read_bytes().splitlines()[-1]) == row
+
+
+@pytest.mark.parametrize(
+    "action,side,qty,source,error",
+    [
+        ("buy", "b", 1, "likely", "quote"),
+        ("buy", "a", 0, "likely", "Quantity"),
+        ("sell", "a", 1, "sell", "Not enough"),
+    ],
+)
+def test_invalid_earlier_trade_keeps_ledger(tmp_path, action, side, qty, source, error):
+    from ufc_analyzer import paper
+
+    f = replay_with_market()
+    ledger = f.ledger = paper.Ledger(tmp_path, "t")
+    f.trade("buy", "a", 1, "likely", 365)
+    with pytest.raises(ValueError, match=error):
+        f.trade(action, side, qty, source, 362)
+    assert f.ledger is ledger
+    assert len(ledger.trades) == 1

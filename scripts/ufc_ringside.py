@@ -3,7 +3,6 @@
 import argparse
 import json
 import math
-import os
 import re
 import sys
 import time
@@ -201,7 +200,9 @@ class Fight:
         self.cached = None
         self.end = None
         self.ledger = None
-        self.results = {}  # side -> "yes"/"no" from the winner markets
+        self.results = {}  # side -> "yes"/"no"/"scalar" from the winner markets
+        self.tickers = {}  # replay side -> contract ticker
+        self.payouts = {}  # contract ticker -> dollars paid per contract
         self.methods = {}  # (side, "ko"/"sub") -> Book
 
     def method_view(self, now):
@@ -231,20 +232,18 @@ class Fight:
         return view
 
     def settle(self):
-        """Once the replay reaches the official result, close open paper positions at 100c / 0c."""
-        if self.ledger is None or self.start is None or not self.ledger.positions():
-            return
-        yes = [s for s, r in self.results.items() if r == "yes"]
-        if len(yes) == 1:
-            win = yes[0]
-            why = f"Official result: {self.names[win == 'b']} won, so that side pays 100¢ and the other 0¢"
-        elif len(self.results) == 2 and set(self.results.values()) == {"no"}:
-            win, why = None, "Official result: no winner (draw or no contest), both sides pay 0¢"
-        else:
+        """Once the replay reaches the official result, close open paper positions at what Kalshi paid."""
+        if self.ledger is None or self.start is None or not self.payouts:
             return
         s = self.state(self.end)
         left = int(max(0, s["n"] * 300 - s["seconds"]))
-        self.ledger.settle(win, f"R{s['n']} {left // 60}:{left % 60:02d}", self.end, why)
+        clock = f"R{s['n']} {left // 60}:{left % 60:02d}"
+        self.ledger.settle(clock, self.end, payouts=self.payouts)
+
+    def market_tickers(self):
+        if self.start is not None:
+            return self.tickers
+        return {side: q.get("ticker") for side, q in self.quotes.items()}
 
     def rewind(self):
         """Start a new ledger session when the replay jumps back, so timelines never mix."""
@@ -372,7 +371,9 @@ class Fight:
         if self.ledger is None:
             return None
         state = self.state(self.at(now) if now is not None else time.time())
-        return self.ledger.summary({k: v["bid"] for k, v in state["market"].items()})
+        return self.ledger.summary(
+            {k: v["bid"] for k, v in state["market"].items()}, tickers=self.market_tickers()
+        )
 
     def trade(self, action, side, qty, source, o):
         """Paper fill at the server's own quote. The browser only names the side, size and list."""
@@ -381,8 +382,6 @@ class Fight:
         now = self.at(o)
         if self.start is not None and now >= self.end:
             raise ValueError("The fight is over")
-        if self.ledger.trades and now < self.ledger.trades[-1]["ts"]:
-            self.rewind()
         s = self.state(now)
         q = s["market"].get(side)
         if not q:
@@ -410,7 +409,15 @@ class Fight:
         else:
             price = q["bid"]
             reason = {"list": None, "model_p": s["p"][side], "price": price, "text": "Manual " + source}
-        return self.ledger.trade(action, side, qty, float(price), reason, clock, now)
+        ticker = self.market_tickers().get(side)
+        if not ticker:
+            raise ValueError("No contract ticker for this quote")
+        ledger = self.ledger
+        if ledger.trades and now < ledger.trades[-1]["ts"]:
+            ledger = ledger.fork()
+        row = ledger.trade(action, side, qty, float(price), reason, clock, now, ticker=ticker)
+        self.ledger = ledger
+        return row
 
     def timeline(self, step=15):
         """Replay-only series for the whole-fight plot, from the same causal state used on screen."""
@@ -451,7 +458,7 @@ def replay_fight(key):
         raise ValueError("Missing start or end play")
     matches = [
         (f, total, pa, pb)
-        for f, total, _, pa, pb in history.history()
+        for f, total, _, pa, pb in history.replay_history()
         if abs((f.date.date() - date.fromisoformat(day)).days) <= 1
         and {name_key(f.fighter_a), name_key(f.fighter_b)} == {name_key(a), name_key(b)}
     ]
@@ -472,6 +479,20 @@ def replay_fight(key):
     for ticker, side in pairs.items():
         fight.books[side] = Book(read_books(c, ticker))
     fight.results = {pairs[m["ticker"]]: m.get("result") for m in markets if m["ticker"] in pairs}
+    fight.tickers = {side: ticker for ticker, side in pairs.items()}
+    for market in markets:
+        ticker, result = market["ticker"], market.get("result")
+        if ticker not in pairs:
+            continue
+        if result in ("yes", "no"):
+            fight.payouts[ticker] = float(result == "yes")
+        elif result == "scalar":
+            try:
+                price = float(market.get("settlement_value_dollars"))
+            except (ValueError, TypeError):
+                continue
+            if 0 <= price <= 1:
+                fight.payouts[ticker] = price
     if pairs:
         fight.methods = method_books(c, next(iter(pairs)).split("-")[1], fight.names)
     c.close()
@@ -495,13 +516,33 @@ def save_mark(fight, args):
         "source": "person",
         "received": time.time(),
     }
-    path = LABELS / "ringside_marks.jsonl"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a") as f:
-        f.write(json.dumps(row, allow_nan=False) + "\n")
-        f.flush()
-        os.fsync(f.fileno())
+    from scripts.ufc_feedback import append_event, locked_file
+
+    with locked_file(LABELS / "ringside_marks.jsonl") as stream:
+        append_event(stream, row)
     return row
+
+
+def bug_for(video, t):
+    """Graphic and audio status for an indexed video file at t seconds (one frame decoded, no sound analysed)."""
+    from ufc_analyzer.vision import broadcast
+    from ufc_analyzer.vision.dataset import INDEX
+
+    item = (
+        next((r for r in json.loads(INDEX.read_text()) if Path(r["path"]).name == video), None)
+        if INDEX.exists()
+        else None
+    )
+    if not item or not math.isfinite(t) or t < 0:
+        return {"read": False, "why": "no stored file for this video"}
+    if t > 6 * 3600:  # no fight video is longer; refuse before seeking the decoder
+        return {"read": False, "why": "time outside the video"}
+    path = INDEX.parent / item["path"]
+    bug = broadcast.read_file_bug(path, t, tuple(item.get("names") or ()))
+    out = {"read": bug is not None, "audio": broadcast.audio_present(path), "names": item.get("names")}
+    if bug is not None:
+        out.update(seen=bug.seen, round=bug.round, clock=bug.clock_left, matched=list(bug.names))
+    return out
 
 
 def pose_for(video):
@@ -616,6 +657,7 @@ def quotes(body, fight, ts):
     return {
         pairs[m["ticker"]]: {
             "ts": ts,
+            "ticker": m["ticker"],
             "status": m["status"],
             "close": data.stamp(m["close_time"]),
             "ask": float(m["yes_ask_dollars"]),
@@ -733,6 +775,20 @@ def indexed_fight(key, repeat):
     )
 
 
+def contact_scores(entries):
+    """Window id -> cached contact share (pose caches only, no decoding); {} if no fight has a cache."""
+    from scripts import ufc_feedback as feedback
+    from scripts.ufc_windows import load_tracks
+    from ufc_analyzer.vision.contact_features import window_features
+
+    scores = {}
+    for e in entries:
+        tracks = load_tracks(e)
+        if tracks:
+            scores |= {w["id"]: float(window_features(tracks, w["t1"])[0][0]) for w in feedback.grid([e])}
+    return scores
+
+
 def contact_session():
     from scripts import ufc_feedback as feedback
     from ufc_analyzer.vision.dataset import INDEX, load_index
@@ -745,7 +801,7 @@ def contact_session():
         contact=True,
         key="contact",
         names=[],
-        plan=feedback.contact_plan(entries),
+        plan=feedback.contact_plan(entries, contact_scores(entries)),
         fights={
             e["fight_id"]: {"path": INDEX.parent / e["path"], "names": e.get("names", e["athlete_ids"])}
             for e in entries
@@ -833,19 +889,13 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/state" and getattr(fight, "review", False):
             self.send({"review": True, "fight": fight.key, "names": fight.names})
         elif url.path == "/state":
-            now = time.time()
-            if fight.start is not None:
-                if not url.query.isdigit() or len(url.query) > 5:
-                    return self.send_error(400)
-                now = min(fight.end, fight.start + int(url.query))
-            with fight.lock:
-                if fight.start is not None and now >= fight.end:
-                    fight.settle()
-                state = fight.state(now)
-                state["paper"] = fight.ledger and fight.ledger.summary(
-                    {k: v["bid"] for k, v in state["market"].items()}
-                )
-            self.send(state)
+            self.send_state(fight, url.query)
+        elif url.path == "/bug":
+            query = dict(p.split("=", 1) for p in url.query.split("&") if "=" in p)
+            try:
+                self.send(bug_for(unquote(query.get("name", "")), float(query.get("t", "nan"))))
+            except ValueError:
+                self.send_error(400)
         elif url.path == "/pose":
             self.send(
                 pose_for(unquote(url.query))
@@ -863,6 +913,21 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.send_error(404)
 
+    def send_state(self, fight, query, *, settle=False):
+        now = time.time()
+        if fight.start is not None:
+            if not re.fullmatch(r"[0-9]{1,5}", query):
+                return self.send_error(400)
+            now = fight.at(int(query))
+        with fight.lock:
+            if settle and fight.start is not None and now >= fight.end:
+                fight.settle()
+            state = fight.state(now)
+            state["paper"] = fight.ledger and fight.ledger.summary(
+                {k: v["bid"] for k, v in state["market"].items()}, tickers=fight.market_tickers()
+            )
+        self.send(state)
+
     def do_POST(self):
         # Browser-only loopback requests. Never forward footage or accept file paths.
         if (
@@ -870,15 +935,18 @@ class Handler(BaseHTTPRequestHandler):
             or self.headers.get("Host") != self.server.host
         ):
             return self.send_error(403)
+        url = urlsplit(self.path)
+        selected = self.server.fight
         try:
+            if url.path == "/state" and getattr(selected, "start", None) is not None:
+                return self.send_state(selected, url.query, settle=True)
             from scripts import ufc_feedback as feedback
 
             size = int(self.headers["Content-Length"])
             if not 0 < size <= 512000:
                 raise ValueError("Invalid request size")
             raw = self.rfile.read(size)
-            fight = self.server.fight.key
-            selected = self.server.fight
+            fight = selected.key
             indexed = hasattr(selected, "player")
             if self.path.startswith("/paper/"):
                 args = json.loads(raw)
@@ -938,8 +1006,8 @@ class Handler(BaseHTTPRequestHandler):
                         args["key"],
                         args["position"],
                         args["control"],
-                        submission=args.get("submission"),
-                        false_alarm=args.get("false_alarm"),
+                        submission=args.get("submission", False),
+                        false_alarm=args.get("false_alarm", False),
                         attacker=args.get("attacker"),
                         sub_type=args.get("sub_type"),
                         request_id=args.get("request_id"),
@@ -1059,6 +1127,7 @@ def main():
             fight.ledger = paper.Ledger(
                 args.paper_dir,
                 args.session or key.replace("/competitions/", "-") + "-" + date.today().isoformat(),
+                matchup=[key, *fight.names],
             )
     except (ValueError, KeyError, OSError) as e:
         p.error(str(e))

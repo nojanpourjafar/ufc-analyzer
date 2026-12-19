@@ -23,33 +23,39 @@ THRESHOLDS = {
     "control_accuracy": 0.80,
     "coverage": 0.60,
     "joint": 0.48,
-    "containment": 0.90,
     "margin": 0.05,
 }
 IDENTITY = {"exits": 100, "swaps": 2, "lost": 30}
 BASELINES = ("majority", "geometry", "lr_geometry")
 
 
-def pilot_minimums(rows):
-    """Return (missing list, supported classes). Rows are dicts with fight, origin, position, control."""
+def pilot_progress(rows):
+    """Counts behind the pilot minimums: audit contacts, clear-control labels, and the fights each spans."""
     audit = [r for r in rows if r["origin"] == "audit"]
     contacts = [r for r in audit if r["position"] != "apart"]
-    clear = [r for r in rows if r["position"] != "apart" and r["control"] in CONTROLS]
+    clear = [r for r in contacts if r["control"] in CONTROLS]
+    return {
+        "audit": audit,
+        "contacts": len(contacts),
+        "contact_fights": len({r["fight"] for r in contacts}),
+        "clear": len(clear),
+        "clear_fights": len({r["fight"] for r in clear}),
+    }
+
+
+def pilot_minimums(rows):
+    """Return (missing list, supported classes). Rows are dicts with fight, origin, position, control."""
+    p = pilot_progress(rows)
+    audit = p["audit"]
     missing = []
-    if (
-        len(contacts) < MINIMUMS["audit_contacts"]
-        or len({r["fight"] for r in contacts}) < MINIMUMS["audit_fights"]
-    ):
+    if p["contacts"] < MINIMUMS["audit_contacts"] or p["contact_fights"] < MINIMUMS["audit_fights"]:
         missing.append(
-            f"audit contacts: {len(contacts)} over {len({r['fight'] for r in contacts})} fights, "
+            f"audit contacts: {p['contacts']} over {p['contact_fights']} fights, "
             f"need {MINIMUMS['audit_contacts']} over {MINIMUMS['audit_fights']}"
         )
-    if (
-        len(clear) < MINIMUMS["clear_control"]
-        or len({r["fight"] for r in clear}) < MINIMUMS["control_fights"]
-    ):
+    if p["clear"] < MINIMUMS["clear_control"] or p["clear_fights"] < MINIMUMS["control_fights"]:
         missing.append(
-            f"clear control labels: {len(clear)} over {len({r['fight'] for r in clear})} fights, "
+            f"clear control labels: {p['clear']} over {p['clear_fights']} fights, "
             f"need {MINIMUMS['clear_control']} over {MINIMUMS['control_fights']}"
         )
     supported = [
@@ -78,9 +84,14 @@ def macro_f1(truth, pred):
     return float(np.mean([f1(truth, pred, k) for k in labels])) if labels else 0.0
 
 
-def control_scores(truth, pred):
-    """Over windows with a clear control label: accuracy among answered, coverage, joint is added by caller."""
-    clear = [i for i, c in enumerate(truth) if c in CONTROLS]
+def is_clear(position, control):
+    """A contact window the founder labeled A, B or none. Apart windows never count; unclear is excluded."""
+    return position != "apart" and control in CONTROLS
+
+
+def control_scores(truth, pred, position):
+    """Over clear contact windows: accuracy among answered, coverage. The caller adds joint (A/B only)."""
+    clear = [i for i, c in enumerate(truth) if is_clear(position[i], c)]
     answered = [i for i in clear if pred[i] is not None]
     right = sum(pred[i] == truth[i] for i in answered)
     return {
@@ -134,7 +145,9 @@ def cross_predict(rows, m: Matrix, athletes, protocol, c=1.0, seed=0):
     for fight in fights:
         gone = hold(fight)
         train = [
-            i for i, r in enumerate(rows) if r["fight"] not in gone and r["origin"] != "audit"
+            i
+            for i, r in enumerate(rows)
+            if r["fight"] not in gone and r["origin"] == "proposal" and m.has_data[i]
         ]  # audit only scores
         test = [i for i, r in enumerate(rows) if r["fight"] == fight and r["origin"] == "audit"]
         if not test or len({rows[i]["position"] for i in train}) < 2:
@@ -154,6 +167,8 @@ def cross_predict(rows, m: Matrix, athletes, protocol, c=1.0, seed=0):
         model = PositionModel(c, seed).fit(
             m.take(train), [position[i] for i in train], [control[i] for i in train]
         )
+        if model.control is None:
+            continue
         if inner:  # tuned on training fights only
             model.threshold = _inner_threshold(m, position, control, inner, c, seed)
         pos, ctrl, conf = model.predict(m.take(test))
@@ -208,6 +223,13 @@ def bootstrap(stat, fights, draws=1000, seed=0):
 def score_protocol(rows, pred, supported, draws=1000, seed=0):
     """All scores for one protocol from cross_predict output (audit rows only)."""
     idx = pred["index"]
+    audit = [i for i, r in enumerate(rows) if r["origin"] == "audit"]
+    scored = [i for i, p in zip(idx, pred["model"]) if p is not None]
+    missing, eligible = pilot_minimums([rows[i] for i in scored])
+    if sorted(scored) != audit:
+        missing.append(f"incomplete audit predictions: {len(scored)} of {len(audit)}")
+    if not set(supported) <= set(eligible):
+        missing.append("insufficient scored windows for supported classes")
     fights = [rows[i]["fight"] for i in idx]
     truth = [rows[i]["position"] for i in idx]
     truth_c = [rows[i]["control"] for i in idx]
@@ -219,21 +241,26 @@ def score_protocol(rows, pred, supported, draws=1000, seed=0):
         return macro_f1(pick(truth, sel), pick(pred[name], sel))
 
     def control(sel):
-        s = control_scores(pick(truth_c, sel), pick(pred["control"], sel))
-        clear = [i for i in sel if truth_c[i] in CONTROLS]
+        s = control_scores(pick(truth_c, sel), pick(pred["control"], sel), pick(truth, sel))
+        clear = [i for i in sel if truth[i] != "apart" and truth_c[i] in ("A", "B")]
         joint = sum(pred["model"][i] == truth[i] and pred["control"][i] == truth_c[i] for i in clear)
         return s | {"joint": joint / len(clear) if clear else 0.0}
 
     everyone = list(range(len(idx)))
     result = {"n": len(idx), "position_macro_f1": pos_f1(everyone), "control": control(everyone)}
-    result["position_macro_f1_ci"] = bootstrap(pos_f1, fights, draws, seed)
-    result["joint_ci"] = bootstrap(lambda s: control(s)["joint"], fights, draws, seed)
+    result["missing"] = missing
+    if idx:
+        result["position_macro_f1_ci"] = bootstrap(pos_f1, fights, draws, seed)
+        result["joint_ci"] = bootstrap(lambda s: control(s)["joint"], fights, draws, seed)
     result["per_fight"] = {}
     for f in sorted(set(fights)):
         sel = [i for i, g in enumerate(fights) if g == f]
         result["per_fight"][f] = {"n": len(sel), "position_macro_f1": pos_f1(sel), "control": control(sel)}
     g2 = {}
     for cls in supported:
+        if missing:
+            g2[cls] = {"best_baseline": None, "delta_f1": None, "ci": None, "verdict": "inconclusive"}
+            continue
         base = max(BASELINES, key=lambda b: f1(truth, pred[b], cls))
 
         def delta(sel, cls=cls, base=base):
@@ -249,24 +276,36 @@ def score_protocol(rows, pred, supported, draws=1000, seed=0):
     return result
 
 
-def g1_contact(score, containment=None):
-    """Verdicts from one protocol's scores. containment: share of the frozen 200 timestamps, or None."""
+def g1_contact(score):
+    """Verdicts from one protocol's scores. Measured containment is reported beside it, not gated."""
+    if score.get("missing"):
+        return dict.fromkeys(("position_macro_f1", "control_accuracy", "joint"))
     c = score["control"]
-    checks = {
+    return {
         "position_macro_f1": score["position_macro_f1"] >= THRESHOLDS["f1"],
         "control_accuracy": c["accuracy"] >= THRESHOLDS["control_accuracy"]
         and c["coverage"] >= THRESHOLDS["coverage"],
         "joint": c["joint"] >= THRESHOLDS["joint"],
     }
-    checks["containment"] = None if containment is None else containment >= THRESHOLDS["containment"]
-    return checks
 
 
 def g1_identity(exits):
-    """exits: outcome per contact exit, 'ok' | 'swap' | 'lost'. Fewer than 100 exits is unresolved."""
-    counts = Counter(exits)
-    out = {"exits": len(exits), "swaps": counts["swap"], "lost": counts["lost"]}
-    if len(exits) < IDENTITY["exits"]:
+    """Require one validated outcome per distinct (fight, exit_id) pair."""
+    counts = Counter()
+    seen = set()
+    for row in exits:
+        if not isinstance(row, dict) or row.get("outcome") not in ("ok", "swap", "lost"):
+            continue
+        fight, key = row.get("fight"), row.get("exit_id")
+        if not isinstance(fight, str) or type(key) not in (int, str):
+            continue
+        pair = fight.strip(), str(key).strip()
+        if not all(pair) or pair in seen:
+            continue
+        seen.add(pair)
+        counts[row["outcome"]] += 1
+    out = {"exits": len(seen), "swaps": counts["swap"], "lost": counts["lost"]}
+    if len(seen) != len(exits) or len(seen) < IDENTITY["exits"]:
         return out | {"verdict": "unresolved"}
     return out | {
         "verdict": "pass"

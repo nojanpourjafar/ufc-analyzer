@@ -1,5 +1,6 @@
 """Code checks on synthetic fixtures. They test the code and are never evidence about fights."""
 
+import json
 import re
 
 import numpy as np
@@ -33,6 +34,13 @@ def synthetic(n_fights=16, seed=0):
                         "clock": float(clock),
                         "active": dg.active(rnd, float(clock)),
                         "position_probs": probs(top),
+                        "origin": "proposal",
+                        "has_data": True,
+                        "position": top,
+                        "control": "A",
+                        "shared": [float(ground), float(top == "apart")],
+                        "a": [1],
+                        "b": [0],
                         "control_probs": (0.7, 0.2, 0.1),
                     }
                 )
@@ -110,3 +118,93 @@ def test_pbp_and_result_events():
 def test_script_dry_run(tmp_path, capsys):
     assert ufc_danger.main(["--windows", str(tmp_path / "none.jsonl"), "--out", str(tmp_path)]) == 0
     assert "no windows" in capsys.readouterr().out
+
+
+def test_heads_are_saved_only_past_their_gate():
+    rows, events, _athletes = synthetic()
+    for r in rows:
+        r["y"] = dg.attempt_target(r["active"], dg.attempt_times(events, r["fight"]))
+    founder = [{"fight": "0", "kind": "possible", "t0": 0, "t1": 1000}]  # one fight, far below the minimum
+    heads = ufc_danger.fit_gated_heads(rows, founder, {"fight": {"verdict": "not shown"}})
+    assert heads == {"attempt": None, "possible": None, "finish": None}
+    assert ufc_danger.fit_gated_heads(rows, founder, {"fight": {"verdict": "pass"}})["attempt"] is None
+    passed = {p: {"verdict": "pass"} for p in ("fight", "fighter")}
+    assert ufc_danger.fit_gated_heads(rows, founder, passed)["attempt"] is not None
+    assert (
+        ufc_danger.fit_gated_heads([r | {"origin": "audit"} for r in rows], founder, passed)["attempt"]
+        is None
+    )
+
+
+def uneven(counts=(27, 1, 1, 1)):
+    rows, events, athletes = [], [], {}
+    for f, n in enumerate(counts):
+        fight = str(f)
+        athletes[fight] = [fight, f"b{fight}"]
+        for rnd in range(1, n + 1):
+            for clock in (3, 9, 15, 21, 27, 60):
+                rows.append(
+                    {
+                        "fight": fight,
+                        "round": rnd,
+                        "clock": clock,
+                        "active": dg.active(rnd, clock),
+                        "t": dg.active(rnd, clock),
+                        "position_probs": probs("ground"),
+                        "control_probs": (0.7, 0.2, 0.1),
+                        "shared": [clock],
+                        "a": [1],
+                        "b": [0],
+                        "has_data": True,
+                        "origin": "proposal",
+                        "position": "ground" if clock == 60 else "clinch",
+                        "control": "A",
+                    }
+                )
+            events.append({"fight": fight, "axis": "active", "kind": "attempt", "t": dg.active(rnd, 70)})
+    return dg.add_dwell(rows), events, athletes
+
+
+def test_untrainable_outer_fold_withholds_g3():
+    rows, events, athletes = uneven()
+    out = dg.g3(rows, events, athletes, draws=10)
+    assert out["verdict"] == "insufficient", out.get("model")
+    assert out["missing"] == ["0: untrainable attempt fold"]
+
+
+def test_outer_holdout_cannot_supply_position_labels_for_training_fights():
+    rows, events, athletes = uneven((8, 8, 7, 7))
+    athletes["1"][1] = "b0"
+    for r in rows:
+        if r["fight"] == "3":
+            r["position"] = "ground"
+    # For outer fight 0 and training fight 2, excluding both sets of fighters leaves only fight 3.
+    out = dg.g3(rows, events, athletes, draws=10)
+    assert out["verdict"] == "insufficient"
+    assert "position" in " ".join(out["missing"])
+
+
+def test_audit_marks_are_never_training_events(tmp_path):
+    path = tmp_path / "marks.jsonl"
+    mark = {"source": "person", "fight": "1", "position": "ground", "submission": True, "t0": 488, "t1": 491}
+    path.write_text(
+        "\n".join(json.dumps(mark | {"origin": o, "key": o, "id": o}) for o in ("proposal", "audit"))
+    )
+    assert len(dg.founder_events(path)) == 1
+
+
+def test_possible_joins_exact_window():
+    founder = [{"fight": "1", "kind": "possible", "t0": 488, "t1": 491}]
+    row = {"fight": "1", "t": 491, "t0": 488, "t1": 491}
+    assert dg.possible_label(row, founder) is True
+    for change in ({"fight": "2"}, {"t0": 485, "t1": 488, "t": 488}, {"t0": 487}, {"t1": 492, "t": 492}):
+        assert dg.possible_label(row | change, founder) is None
+
+
+def test_g3_rejects_cached_only_windows_and_uncovered_attempts():
+    rows, events, athletes = uneven((8, 8, 7, 7))
+    out = dg.g3(rows, events + [events[0] | {"t": 1}], athletes, draws=10)
+    assert out["verdict"] == "insufficient" and "prediction window" in out["missing"][0]
+    for r in rows:
+        del r["has_data"], r["shared"], r["a"], r["b"]
+    assert dg.g3(rows, events, athletes, draws=10)["verdict"] == "insufficient"

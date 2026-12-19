@@ -21,7 +21,7 @@ def main() -> None:
     print("Downloading from ufcstats.com (via Greco1899/scrape_ufc_stats) and OpenML ...")
     try:
         got = fetch_all(args.data_dir)
-    except (urllib.error.URLError, TimeoutError) as e:
+    except (urllib.error.URLError, TimeoutError, ValueError, KeyError) as e:
         sys.exit(f"Download failed ({e}). Check your connection and retry; no data was written.")
 
     t = got["tables"]

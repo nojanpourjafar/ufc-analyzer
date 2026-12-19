@@ -222,6 +222,16 @@ def test_cut_keeps_one_clear_identity_before_both_return(step):
     assert not recovered.cut and positions(recovered) == [240, 40]
 
 
+@pytest.mark.parametrize("unverified", [(150, 70, 70), (155, 90, 10)], ids=["colour-drift", "official"])
+def test_cut_keeps_slot_lost_when_shorts_do_not_verify(step, unverified):
+    _, update = step
+    update(0, [(40, BLUE), (240, RED)])
+    cut = update(1, [(40, unverified), (240, RED)], 180)
+    assert cut.cut and positions(cut) == [None, 240]
+    assert positions(update(2, [(40, REF), (240, RED)], 180)) == [None, 240]
+    assert positions(update(3, [(40, BLUE), (240, RED)], 180)) == [40, 240]
+
+
 def test_round_cache_filters_breaks_and_stops_on_low_disk(clip, session, monkeypatch):
     import shutil
 

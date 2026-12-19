@@ -222,8 +222,9 @@ def replay(w, rows):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="data/fight_state_report.json")
+    out = ap.parse_args().out  # parse before the long run so a bad flag fails at once
     report = run()
-    Path(ap.parse_args().out).write_text(json.dumps(report, indent=2) + "\n")
+    Path(out).write_text(json.dumps(report, indent=2) + "\n")
     for k in ("state", "round_model", "elo_only"):
         m = report[k]
         print(f"{k:12} n={m['n']} acc={m['accuracy']:.4f} brier={m['brier']:.4f} loss={m['loss']:.4f}")

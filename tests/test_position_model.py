@@ -3,6 +3,7 @@
 import json
 
 import numpy as np
+import pytest
 
 from scripts import ufc_train_position as train
 from ufc_analyzer.vision import contact_features as cf
@@ -142,7 +143,7 @@ def test_script_refuses_without_pilot_minimums(monkeypatch, tmp_path, capsys):
     assert run(monkeypatch, tmp_path, labels, tracks, {"f0": ["a", "b"], "f1": ["c", "d"]}) == 1
     out = capsys.readouterr().out
     assert "Missing pilot minimums" in out and "audit contacts" in out
-    assert not (tmp_path / "out").exists()
+    assert not list((tmp_path / "out").glob("lr-*"))  # no model, only the pilot counts
 
 
 def test_script_end_to_end(monkeypatch, tmp_path):
@@ -163,3 +164,52 @@ def test_script_end_to_end(monkeypatch, tmp_path):
     assert set(fight["per_fight"]) == set(athletes) and fight["position_macro_f1"] > 0.9
     assert report["protocols"]["fighter"]["n"] > 0 and (folder / "model_card.md").exists()
     assert PositionModel.load(folder).position is not None
+
+
+def test_threshold_and_folds_never_see_audit_rows(tmp_path):
+    seen = []
+    real = train.gates._inner_threshold
+    train.gates._inner_threshold = lambda m, pos, ctl, inner, c, seed: seen.append(inner) or 0.5
+    try:
+        rows = [{"fight": f"f{i % 3}", "origin": "audit" if i % 2 else "proposal"} for i in range(12)]
+        position = ["clinch", "clinch", "ground", "ground"] * 3
+        assert train.fold_threshold(None, position, [None] * 12, rows, list(range(12))) == 0.5
+    finally:
+        train.gates._inner_threshold = real
+    used = {i for a, b in seen[0] for i in a + b}
+    assert used and all(rows[i]["origin"] != "audit" for i in used)
+
+
+def test_label_backup_is_once_a_day_and_never_overwritten(tmp_path):
+    f = tmp_path / "contact.jsonl"
+    f.write_text("one\n")
+    train.backup(f)
+    f.write_text("one\ntwo\n")
+    train.backup(f)
+    (kept,) = (tmp_path / "backups").iterdir()
+    assert kept.read_text() == "one\n" and f.read_text() == "one\ntwo\n"
+
+
+def test_load_checks_columns_not_the_declared_feature_list(tmp_path):
+    labels, tracks = fixture()
+    m = matrix(labels, tracks)
+    model = PositionModel(seed=1).fit(m, [r["position"] for r in labels], [r["control"] for r in labels])
+    model.save(tmp_path, {"features": [cf.SHARED[:1]]}, "abc")  # a caller's claim must not be stored
+    blob = json.loads((tmp_path / "model.json").read_text())
+    assert blob["features"] == [*cf.SHARED, *cf.FIGHTER]
+    assert blob["columns"] == [len(cf.SHARED), len(cf.FIGHTER)]
+    PositionModel.load(tmp_path)
+    blob["columns"] = [len(cf.SHARED) - 1, len(cf.FIGHTER)]
+    (tmp_path / "model.json").write_text(json.dumps(blob))
+    with pytest.raises(ValueError, match="columns"):
+        PositionModel.load(tmp_path)
+
+
+def test_exported_model_uses_only_proposals(monkeypatch, tmp_path):
+    labels, tracks = fixture(fights=6, per_fight=150)
+    athletes = {f: [f, f + "b"] for f in tracks}
+    assert run(monkeypatch, tmp_path, labels, tracks, athletes) == 0
+    (folder,) = (tmp_path / "out").glob("lr-*")
+    model = PositionModel.load(folder)
+    proposals = [r for r in labels if r["origin"] == "proposal"]
+    assert np.allclose(model.px_mean[: len(cf.SHARED)], matrix(proposals, tracks).shared.mean(0))
