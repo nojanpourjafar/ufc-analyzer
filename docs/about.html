@@ -18,7 +18,7 @@
   --page: #f6f7f9; --surface-1: #ffffff; --surface-2: #f2f4f7; --text-primary: #191919; --text-secondary: #666666;
   --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
   --series-1: #257de0; --series-3: #00b894; --track: #cce3fd; --accent-soft: #e8f1fc;
-  --good: #006c10; --bad: #dc3c3d;
+  --good: #006c10; --bad: #c42f30; --link: #1b66bf;
 }
 /* Dark: the system setting, unless the visitor chose light with the toggle; or the toggle's dark. */
 @media (prefers-color-scheme: dark) {
@@ -27,7 +27,7 @@
     --page: #0b0b0b; --surface-1: #161718; --surface-2: #1f2123; --text-primary: #efefef; --text-secondary: #9c9c9c;
     --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
     --series-1: #338ced; --series-3: #00a888; --track: #0f4a96; --accent-soft: #14253b;
-    --good: #53c556; --bad: #eb6263;
+    --good: #53c556; --bad: #eb6263; --link: #338ced;
   }
 }
 :root[data-theme="dark"] .viz-root {
@@ -35,7 +35,7 @@
   --page: #0b0b0b; --surface-1: #161718; --surface-2: #1f2123; --text-primary: #efefef; --text-secondary: #9c9c9c;
   --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
   --series-1: #338ced; --series-3: #00a888; --track: #0f4a96; --accent-soft: #14253b;
-  --good: #53c556; --bad: #eb6263;
+  --good: #53c556; --bad: #eb6263; --link: #338ced;
 }
 .theme-toggle { margin-left: auto; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-secondary);
   border-radius: 8px; padding: 5px 9px; font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
@@ -45,7 +45,8 @@ body { margin: 0; }
 .viz-root { background: var(--page); color: var(--text-primary); min-height: 100vh;
   font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
 main { max-width: 1040px; margin: 0 auto; padding: 28px 20px 48px; }
-a { color: var(--series-1); }
+a { color: var(--link); }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; border-radius: 4px; }
 p { margin: 0 0 8px; }
 h1 { font-size: 34px; line-height: 1.15; margin: 0 0 10px; font-weight: 700; letter-spacing: -0.01em; }
 h2 { font-size: 19px; margin: 0; font-weight: 650; }
@@ -63,12 +64,13 @@ h3.sub-h { font-size: 15px; font-weight: 600; margin: 20px 0 8px; }
 .nav { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
 .nav::-webkit-scrollbar { display: none; }
 .nav a { color: var(--text-secondary); text-decoration: none; font-size: 14px; padding: 6px 10px; border-radius: 8px; white-space: nowrap; }
+.nav a:focus-visible { outline-offset: -2px; }
 .nav a:hover { background: var(--surface-2); color: var(--text-primary); }
 .nav a.active { color: var(--text-primary); background: var(--accent-soft); font-weight: 600; }
 
 /* sections and cards */
 .hero { padding: 18px 0 8px; }
-.kicker { text-transform: uppercase; letter-spacing: 0.08em; font-size: 12px; font-weight: 650; color: var(--series-1); margin-bottom: 8px; }
+.kicker { text-transform: uppercase; letter-spacing: 0.08em; font-size: 12px; font-weight: 650; color: var(--link); margin-bottom: 8px; }
 .section { margin-top: 34px; }
 .section-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
 .section-head a { font-size: 14px; text-decoration: none; }
@@ -77,7 +79,7 @@ h3.sub-h { font-size: 15px; font-weight: 600; margin: 20px 0 8px; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-top: 18px; }
 .tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; }
 .tile .label { color: var(--text-secondary); font-size: 13px; }
-.tile .value { font-size: 28px; font-weight: 650; margin: 2px 0; }
+.tile .value { font-size: 28px; font-weight: 650; margin: 2px 0; font-variant-numeric: tabular-nums; }
 .tile .delta { font-size: 13px; color: var(--text-secondary); }
 .tile .headline { font-size: 18px; font-weight: 650; margin: 2px 0; }
 
@@ -90,7 +92,7 @@ h3.sub-h { font-size: 15px; font-weight: 600; margin: 20px 0 8px; }
 .matchup .at { color: var(--text-secondary); font-weight: 400; margin: 0 4px; }
 .pick { display: flex; align-items: baseline; gap: 8px; }
 .pick .team-name { font-size: 15px; font-weight: 600; }
-.pick .big { font-size: 26px; font-weight: 700; }
+.pick .big { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .pick .label { font-size: 13px; color: var(--text-secondary); }
 .odds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 2px 0 0; padding: 0; }
 .odds div { background: var(--surface-2); border-radius: 8px; padding: 6px 8px; }
@@ -110,10 +112,11 @@ a.team { color: inherit; text-decoration: none; border-bottom: 1px dotted var(--
 .meter { display: flex; align-items: center; gap: 8px; min-width: 150px; }
 .track { flex: 1; height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; }
 .fill { height: 100%; border-radius: 4px; background: var(--series-1); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .ok { color: var(--good); font-weight: 600; }
 .miss { color: var(--bad); font-weight: 600; }
 .pill { font-size: 11px; border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; color: var(--text-secondary); white-space: nowrap; background: var(--surface-1); }
-.pill.accent { border-color: transparent; background: var(--accent-soft); color: var(--series-1); font-weight: 600; }
+.pill.accent { border-color: transparent; background: var(--accent-soft); color: var(--link); font-weight: 600; }
 
 /* charts */
 .legend { display: flex; gap: 16px; font-size: 13px; color: var(--text-secondary); margin-bottom: 8px; }
@@ -138,10 +141,10 @@ summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; }
 
 /* matchup tool */
 .mu-controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 8px 0 12px; }
-.mu-controls select { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border);
+.mu-controls select { min-width: 0; max-width: 100%; flex: 1 1 220px; font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border);
   background: var(--surface-1); color: var(--text-primary); }
 .mu-track { height: 12px; border-radius: 6px; }
-.mu-headline { font-size: 24px; font-weight: 700; margin: 10px 0 2px; }
+.mu-headline { font-size: 24px; font-weight: 700; margin: 10px 0 2px; font-variant-numeric: tabular-nums; }
 .mu-rosters { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 14px; }
 .mu-head { font-weight: 600; margin-bottom: 4px; }
 .mu-player { display: flex; gap: 8px; align-items: baseline; font-size: 14px; padding: 2px 0; cursor: pointer; }
@@ -161,6 +164,48 @@ summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; }
 .mu-controls input { font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border);
   background: var(--surface-1); color: var(--text-primary); min-width: 240px; }
 .figure img { width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--border); }
+.figure .fig-dark { display: none; }
+:root[data-theme="dark"] .figure .fig-light { display: none; }
+:root[data-theme="dark"] .figure .fig-dark { display: block; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .figure .fig-light { display: none; }
+  :root:not([data-theme="light"]) .figure .fig-dark { display: block; }
+}
+.figure:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+
+/* long tables become one card per row on a phone; roles keep the table semantics */
+table.rank { table-layout: fixed; }
+table.rank th:nth-child(1) { width: 36px; }
+table.rank th:nth-child(3) { width: 208px; }
+.meter { min-width: 0; }
+.meter .track { flex: 1 1 auto; min-width: 0; }
+.meter span { flex: none; width: 3.2ch; text-align: right; }
+@media (max-width: 600px) {
+  table.rank { table-layout: auto; }
+  table.rank th:nth-child(3) { width: auto; }
+  table.rank td:nth-child(2) { min-width: 96px; }
+  table.rank td:last-child { white-space: nowrap; }
+  table.years td:first-child { white-space: nowrap; }
+  table.years td:nth-child(2) { font-size: 12px; color: var(--text-secondary); }
+  .meter .track { display: none; }
+  .meter span { width: auto; }
+  table.stack, table.stack tbody { display: block; }
+  table.stack tr:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  table.stack tr { display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 8px; row-gap: 2px;
+    padding: 10px 0; border-bottom: 1px solid var(--grid); }
+  table.stack td { display: block; border: 0; padding: 0; font-size: 13px; min-width: 0; }
+  table.stack td.f { grid-column: 1 / 3; grid-row: 1; font-size: 15px; font-weight: 600; line-height: 1.3; }
+  table.stack td.r { grid-column: 3; grid-row: 1; justify-self: end; align-self: start; }
+  table.stack td.p { grid-column: 1 / 4; grid-row: 2; font-weight: 600; }
+  table.stack td.p::before { content: "Pick "; font-weight: 400; color: var(--text-secondary); }
+  table.stack td.m, table.stack td.e, table.stack td.k { grid-row: 3; text-align: left; margin-top: 4px; }
+  table.stack td.m::before, table.stack td.e::before, table.stack td.k::before { content: attr(data-label); display: block;
+    font-size: 11px; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.04em; }
+  table.stack td.d, table.stack td.w { grid-column: 1 / 4; grid-row: 4; color: var(--text-secondary); font-size: 12px; margin-top: 4px; }
+  table.stack td.w::before { content: "Winner "; }
+  table.stack .ok, table.stack .miss { font-size: 16px; line-height: 1; }
+  table.stack .note { border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; font-size: 11px; white-space: nowrap; }
+}
 
 footer { border-top: 1px solid var(--border); margin-top: 48px; }
 .footer-inner { max-width: 1040px; margin: 0 auto; padding: 20px; font-size: 13px; color: var(--text-secondary); }
@@ -175,12 +220,14 @@ footer { border-top: 1px solid var(--border); margin-top: 48px; }
   h1 { font-size: 27px; }
   .topbar-inner { gap: 10px; padding: 0 12px; }
   .brand-text { display: none; }
+  .nav { -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent); mask-image: linear-gradient(90deg, #000 88%, transparent); padding-right: 18px; }
+  .mu-controls input { min-width: 0; width: 100%; }
   .card { padding: 14px; }
   th, td { padding: 8px 4px; font-size: 13px; }
-  .meter { min-width: 0; }
-  .meter .track { display: none; }
   .chart { overflow-x: auto; }
   .chart svg { min-width: 560px; }
+  .figure { overflow-x: auto; }
+  .figure img { min-width: 520px; }
 }
 </style>
 </head>
@@ -195,37 +242,39 @@ footer { border-top: 1px solid var(--border); margin-top: 48px; }
 <section class="hero"><div class="kicker">Case study</div><h1>Predicting UFC fights, honestly</h1></section>
 <div class="prose">
 <p>The question: from public data only, how well can you call a UFC fight before it happens, and is that good enough to
-beat the bookmakers? The answer: <b>60.6%</b> over 7,632 fights since 2010, against
+beat the bookmakers? The answer: <b>61.8%</b> over 7,632 fights since 2010, against
 56.1% for plain Elo ratings, and no, the bookmakers are still clearly better.</p>
 <div class="callout">Every number on this site comes from a walk-forward test: each year is predicted by a model fitted only on
 earlier years, so nothing from the future leaks in.</div>
-<picture class="figure"><source media="(prefers-color-scheme: dark)" srcset="figures/scoreboard-dark.png"><img src="figures/scoreboard-light.png" alt="Accuracy and log loss of coin flip, Elo, model and market" loading="lazy"></picture>
+<div class="figure" role="region" aria-label="Accuracy and log loss of coin flip, Elo, model and market"><img class="fig-light" src="figures/scoreboard-light.png" alt="Accuracy and log loss of coin flip, Elo, model and market" loading="lazy"><img class="fig-dark" src="figures/scoreboard-dark.png" alt="" aria-hidden="true" loading="lazy"></div>
 <h2>What goes in</h2>
 <p>Results, per-round fight stats and fighter profiles for every UFC fight since 1993 come from ufcstats.com. For each
 fight the model describes both fighters using only their <i>earlier</i> fights: an Elo rating, age, reach and height, strikes
 landed and absorbed per minute, accuracy and defence, takedowns, control time, finish rates, experience, recent form and
-time since the last fight. It then learns how much each difference matters with a regularised logistic regression.</p>
+time since the last fight. It then learns how much each difference matters with a regularised logistic regression. Height, reach
+and birth date come from each fighter's current profile, not as of the fight, so a later profile edit can reach back into the
+backtest (live picks are not affected).</p>
 <h2>Three traps it avoids</h2>
 <ul><li><b>Winner-first ordering.</b> ufcstats.com lists the winner first in about 64% of fights. Keep that order and a model
 "learns" to pick the first name. Fighters are put in alphabetical order before anything else.</li>
 <li><b>Same-night leaks.</b> Every fight on a card is predicted before any result from that card updates a rating.</li>
 <li><b>Tuning on the test.</b> Even the Elo K factor is chosen from earlier years only.</li></ul>
 <h2>What matters</h2>
-<picture class="figure"><source media="(prefers-color-scheme: dark)" srcset="figures/features-dark.png"><img src="figures/features-light.png" alt="Model weights per feature" loading="lazy"></picture>
+<div class="figure" role="region" aria-label="Model weights per feature"><img class="fig-light" src="figures/features-light.png" alt="Model weights per feature" loading="lazy"><img class="fig-dark" src="figures/features-dark.png" alt="" aria-hidden="true" loading="lazy"></div>
 <p>Elo carries the most weight, then age: with everything else equal, the younger fighter has a real edge. Absorbing
 strikes hurts, while takedowns and striking output help. Recent form and experience come out slightly negative once Elo
 is known, because they mostly repeat what Elo already says.</p>
 <h2>Is it calibrated?</h2>
-<picture class="figure"><source media="(prefers-color-scheme: dark)" srcset="figures/calibration-dark.png"><img src="figures/calibration-light.png" alt="Calibration curves" loading="lazy"></picture>
+<div class="figure" role="region" aria-label="Calibration curves"><img class="fig-light" src="figures/calibration-light.png" alt="Calibration curves" loading="lazy"><img class="fig-dark" src="figures/calibration-dark.png" alt="" aria-hidden="true" loading="lazy"></div>
 <p>Fighters it gives 60 to 70% won about 64% of the time; the market is equally well calibrated but more confident, and more
 often right.</p>
 <h2>Where the market wins</h2>
 <p>On the 3,905 fights with odds (2010 to 2020), the market scores 65.5% with a log loss of
-0.613, against 59.6% and 0.670 for the model. Betting the model
-wherever it disagreed with the market by 5 points or more would have lost 172 units over
-3,023 bets (-5.7% per bet). The larger the disagreement, the more often the market was right: it knows
+0.613, against 61.0% and 0.663 for the model. Betting the model
+wherever it disagreed with the market by 5 points or more would have lost 84 units over
+3,016 bets (-2.8% per bet). The larger the disagreement, the more often the market was right: it knows
 about injuries, camp changes, weight cuts and fights outside the UFC, none of which is in public stats.</p>
-<picture class="figure"><source media="(prefers-color-scheme: dark)" srcset="figures/bankroll-dark.png"><img src="figures/bankroll-light.png" alt="Cumulative paper betting profit" loading="lazy"></picture>
+<div class="figure" role="region" aria-label="Cumulative paper betting profit"><img class="fig-light" src="figures/bankroll-light.png" alt="Cumulative paper betting profit" loading="lazy"><img class="fig-dark" src="figures/bankroll-dark.png" alt="" aria-hidden="true" loading="lazy"></div>
 <h2>Going live</h2>
 <p>A scheduled job predicts every upcoming card with the same model, records the DraftKings line next to each pick, commits
 both before the first fight, and grades them the day after. The <a href="record.html">record</a> builds up one card at a
@@ -234,7 +283,7 @@ time.</p>
 </div>
 </main>
 <footer><div class="footer-inner">
-Updated 2026-12-19 12:29 UTC &middot; Paper trading only, not betting advice. Every pick is committed to
+Updated 2026-12-19 23:55 UTC &middot; Paper trading only, not betting advice. Every pick is committed to
 <a href="https://github.com/nojanpourjafar/ufc-analyzer">the repository</a> before its fight. Data: ufcstats.com via Greco1899/scrape_ufc_stats;
 historical odds from OpenML (CC BY 4.0); the next card and DraftKings lines via ESPN.
 JSON: <a href="api/next.json">next card</a>. Also by the same author: <a href="https://nojanpourjafar.github.io/nba-analyzer/">NBA win probabilities</a>.
@@ -242,6 +291,12 @@ JSON: <a href="api/next.json">next card</a>. Also by the same author: <a href="h
 </div>
 <script>
 (() => {
+  const fit = () => document.querySelectorAll(".figure").forEach((f) => {
+    if (f.scrollWidth > f.clientWidth) f.tabIndex = 0; else f.removeAttribute("tabindex");
+  });
+  fit();
+  addEventListener("resize", fit);
+  addEventListener("load", fit);
   const button = document.getElementById("theme-toggle");
   if (!button) return;
   const root = document.documentElement;
