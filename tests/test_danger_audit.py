@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from tests.test_danger import perceive, probs, synthetic
+from ufc_analyzer.data import fight_minutes
 from ufc_analyzer.vision import danger as dg
 from ufc_analyzer.vision.types import Perception, Tracks
 
@@ -89,7 +90,10 @@ def test_non_finite_rows_are_rejected(monkeypatch):
 
 def test_result_event_uses_round_and_length():
     assert dg.result_event("9", 2, 8.2)["t"] == pytest.approx(492.0)
-    assert dg.result_event("9", 2, 8.2, 240.0)["t"] == pytest.approx(240 + 192)
+    minutes = fight_minutes(2, "3:12", "3 Rnd (4-4-4)")
+    assert dg.result_event("9", 2, minutes, 240.0)["t"] == pytest.approx(240 + 192)
+    with pytest.raises(ValueError, match="outside round"):
+        dg.result_event("9", 2, 8.2, 240.0)
     with pytest.raises(ValueError, match="outside round"):
         dg.result_event("9", 1, 8.2)  # round 1 cannot end at minute 8
     with pytest.raises(ValueError, match="outside round"):
@@ -107,6 +111,66 @@ def test_outputs_are_written_atomically(tmp_path, monkeypatch):
     assert (tmp_path / "danger.json").read_text() == before
     assert json.loads(before)["horizon"] == dg.HORIZON
     monkeypatch.undo()
-    (tmp_path / "danger.json.tmp").unlink()  # a crash may leave the temp file, never a bad target
+    assert list(tmp_path.iterdir()) == [tmp_path / "danger.json"]
     assert ufc_danger.main(["--windows", str(tmp_path / "none.jsonl"), "--out", str(tmp_path)]) == 0
     assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_alerts_and_attempts_match_one_to_one():
+    rows = [{"active": t, "round": 1} for t in range(0, 27, 3)]
+    repeated = dg.score_fight(rows, [1, 0] * 4 + [1], 0.5, [30])
+    assert repeated["alerts"] == 5
+    assert repeated["true_alerts"] == repeated["warned"] == 1
+    assert dg.pool([repeated])["f1"] == pytest.approx(1 / 3)
+    constant = dg.score_fight(rows, np.ones(len(rows)), 0.5, [27, 30])
+    assert constant["true_alerts"] == constant["warned"] == 1
+    paired = dg.score_fight(rows[:3], [1, 0, 1], 0.5, [0, 30, 36])
+    assert paired["warning"] == [30, 30]
+
+
+def test_invalid_inputs_do_not_change_live_dwell():
+    head = dg.Logit().fit(np.random.default_rng(0).random((20, len(dg.FEATURES))), [0, 1] * 10)
+    clocks = iter([(1, np.nan), (1, 1), (2, 2), (1, 3)])
+    stage = dg.DangerStage({"attempt": head, "possible": None, "finish": None}, lambda t: next(clocks))
+    tracks = Tracks(1.0, None, False)
+    valid = perceive((0.7, 0.2, 0.1))
+    assert stage.update(tracks, valid).submission_attempt is None
+    assert stage.update(tracks, valid).submission_attempt is not None
+    assert stage.update(tracks, perceive((0.7, 0.2, np.nan))).submission_attempt is None
+    assert stage.update(tracks, valid).submission_attempt is not None
+    assert stage.dwell.since == 1
+
+
+def test_empty_rerun_replaces_trained_model_and_failure_keeps_run(tmp_path, monkeypatch):
+    from scripts import ufc_danger
+
+    head = dg.Logit().fit(np.random.default_rng(0).random((20, len(dg.FEATURES))), [0, 1] * 10)
+    dg.DangerStage({"attempt": head, "possible": None, "finish": None}).save(tmp_path)
+    (tmp_path / "labels.jsonl").write_text('{"old": true}\n')
+    (tmp_path / "report.json").write_text('{"trained_heads": ["attempt"]}')
+    files = [tmp_path / name for name in ("labels.jsonl", "danger.json", "report.json")]
+    before = [path.read_bytes() for path in files]
+    windows = tmp_path / "windows.jsonl"
+    windows.write_text("{")
+    args = ["--out", str(tmp_path), "--windows", str(windows)]
+    with pytest.raises(json.JSONDecodeError):
+        ufc_danger.main(args)
+    assert [path.read_bytes() for path in files] == before
+    windows.write_text("")
+    assert ufc_danger.main(args) == 0
+    assert not dg.DangerStage.load(tmp_path).trained
+    assert json.loads(files[2].read_text())["trained_heads"] == []
+    assert windows.read_text() == ""
+
+    before = [path.read_bytes() for path in files]
+    replace = dg.os.replace
+
+    def fail_switch(src, dst):
+        if dst.parent == tmp_path:
+            raise OSError("interrupted publication")
+        replace(src, dst)
+
+    monkeypatch.setattr(dg.os, "replace", fail_switch)
+    with pytest.raises(OSError, match="interrupted"):
+        ufc_danger.main([*args, "--horizon", "10"])
+    assert [path.read_bytes() for path in files] == before

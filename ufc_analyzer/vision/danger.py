@@ -12,6 +12,7 @@ import json
 import math
 import os
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 import numpy as np
 from scipy.optimize import minimize
@@ -32,9 +33,13 @@ SOURCES = ("person", "result", "pbp")
 def write_atomic(path, text):
     """Write beside the target then replace, so a crash never leaves a truncated file."""
     path = Path(path)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text)
-    os.replace(tmp, path)
+    with NamedTemporaryFile("w", dir=path.parent, delete=False) as tmp:
+        try:
+            tmp.write(text)
+            tmp.close()
+            os.replace(tmp.name, path)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
 
 
 def active(round_number, clock, length=ROUND_SECONDS):
@@ -124,14 +129,14 @@ def pbp_events(fight, plays):
 
 
 def result_event(fight, round_number, minutes, length=ROUND_SECONDS):
-    """minutes is the results file's cumulative time (5-minute rounds); re-expressed on this fight's own round length."""
-    clock = minutes * 60.0 - (round_number - 1) * ROUND_SECONDS
-    if round_number < 1 or not 0.0 <= clock <= length:
+    """The results file already includes the actual minutes of completed rounds."""
+    t = minutes * 60.0
+    if round_number < 1 or not active(round_number, 0, length) <= t <= round_number * length:
         raise ValueError(f"fight {fight}: finish at {minutes} min is outside round {round_number}")
     return {
         "fight": fight,
         "kind": "finish",
-        "t": active(round_number, clock, length),
+        "t": t,
         "attacker": None,
         "source": "result",
         "axis": "active",
@@ -239,7 +244,9 @@ class DangerStage:
         none = Danger(perception.t, self.horizon, None, None, None)
         probs, ctrl = perception.position_probs, perception.control_probs
         rc = self.clock_of(perception.t) if self.clock_of else None
-        if not self.trained or probs is None or ctrl is None or rc is None:
+        if not self.trained or not probs or ctrl is None or rc is None:
+            return none
+        if not np.isfinite([*rc, *probs.values(), *ctrl]).all():
             return none
         if rc[0] != self.round:  # training resets Dwell per round on active seconds
             self.dwell, self.round = Dwell(), rc[0]
@@ -322,15 +329,17 @@ def alert_starts(rows, scores, tau, horizon=HORIZON):
 
 def score_fight(rows, scores, tau, times, horizon=HORIZON):
     starts = alert_starts(rows, scores, tau, horizon)
-    true = sum(any(s < t <= s + horizon for t in times) for s in starts)
-    warns = [
-        min(t - s for s in starts if s < t <= s + horizon)
-        for t in times
-        if any(s < t <= s + horizon for s in starts)
-    ]
+    # Match the oldest eligible alert first, since it expires first.
+    warns, i = [], 0
+    for t in times:
+        while i < len(starts) and starts[i] + horizon < t:
+            i += 1
+        if i < len(starts) and starts[i] < t:
+            warns.append(t - starts[i])
+            i += 1
     return {
         "alerts": len(starts),
-        "true_alerts": true,
+        "true_alerts": len(warns),
         "attempts": len(times),
         "warned": len(warns),
         "warning": warns,
