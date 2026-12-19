@@ -1,0 +1,85 @@
+import json
+
+from scripts import ufc_label_status as ls
+
+
+def build(tmp_path, labeled, repeats=()):
+    """labeled: (fight, t, position, control, received). Audit: 3 fights x 10 windows."""
+    windows = [{"id": f"{f}:{t}", "fight": f, "t0": t, "t1": t + 3} for f in "abc" for t in range(10)]
+    audit = tmp_path / "audit.json"
+    audit.write_text(json.dumps({"windows": windows, "repeats": [f"a:{t}" for t in range(3)]}))
+    rows = []
+    for i, (f, t, pos, ctl, at) in enumerate([*labeled, *repeats]):
+        blind = (f, t, pos, ctl, at) in repeats
+        key = f"{f}:{t}"
+        rows.append(
+            {
+                "id": f"e{i}",
+                "key": ("r:" if blind else "") + key,
+                "window": key,
+                "fight": f,
+                "origin": "audit",
+                "blind": blind,
+                "position": pos,
+                "control": ctl,
+                "source": "person",
+                "received": at,
+            }
+        )
+    rows.append({"id": "u", "undo": "e0"})
+    path = tmp_path / "contact.jsonl"
+    path.write_text("\n".join(json.dumps(r) for r in rows))
+    return path, audit
+
+
+def test_pace_splits_sessions_and_ignores_undo(tmp_path):
+    path, _ = build(
+        tmp_path,
+        [
+            ("a", 0, "clinch", "A", 0),
+            ("a", 1, "apart", "none", 10),
+            ("a", 2, "apart", "none", 30),
+            ("a", 3, "apart", "none", 5000),
+            ("a", 4, "apart", "none", 5006),
+        ],
+    )
+    p = ls.pace(path)
+    assert p == {"saves": 5, "sessions": 2, "median_seconds": 10}
+
+
+def test_status_counts_remaining_and_needed_fights(tmp_path):
+    path, audit = build(
+        tmp_path,
+        [
+            ("a", 0, "clinch", "A", 0),
+            ("a", 1, "clinch", "B", 8),
+            ("a", 2, "apart", "none", 16),
+            ("b", 0, "ground", "none", 24),
+        ],
+    )
+    s = ls.status(path, audit)
+    # a:0 was undone, so a has 2 labeled; b has 1
+    assert s["contacts"] == 2 and s["contact_fights"] == 2 and s["clear"] == 2
+    t = {r["fight"]: r for r in s["fights"]}
+    assert (t["a"]["labeled"], t["a"]["remaining"], t["a"]["contacts"]) == (2, 8, 1)
+    assert t["c"]["labeled"] == 0
+    assert s["need_fights"]["contact"] == {"fights": ["c"], "short": 3}  # only c is left of the 3
+    assert s["pace"]["median_seconds"] == 8 and s["hours_left"] > 0
+
+
+def test_blind_repeats_counted_and_render_fits(tmp_path):
+    path, audit = build(
+        tmp_path,
+        [("a", 0, "clinch", "A", 0)],
+        repeats=[("a", 0, "clinch", "A", 8)],
+    )
+    s = ls.status(path, audit)
+    assert s["repeats_done"] == 1 and s["repeats_total"] == 3
+    assert len(ls.render(s).splitlines()) <= 15
+
+
+def test_empty_label_file(tmp_path):
+    _, audit = build(tmp_path, [])
+    s = ls.status(tmp_path / "none.jsonl", audit)
+    assert s["hours_left"] is None and "cannot estimate" in ls.render(s)
+    json.dumps(s)

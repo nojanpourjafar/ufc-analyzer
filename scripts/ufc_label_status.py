@@ -1,0 +1,162 @@
+"""Where contact labeling stands and what to label next (read-only).
+
+python -m scripts.ufc_label_status [--json] [--labels PATH] [--audit PATH]
+"""
+
+import argparse
+import itertools
+import json
+import statistics
+from pathlib import Path
+
+from ufc_analyzer.vision import agreement, gates
+from ufc_analyzer.vision.position_model import CONTROLS, read_labels
+
+ROOT = Path(__file__).resolve().parent.parent / "data" / "labels"
+GAP = 600  # seconds of silence that end a labeling session
+
+
+def pace(path):
+    """Median seconds between consecutive saves inside a session, plus session and save counts."""
+    stamps = []
+    for line in Path(path).read_text().splitlines() if Path(path).exists() else []:
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if row.get("source") == "person" and "undo" not in row and "received" in row:
+            stamps.append(float(row["received"]))
+    stamps.sort()
+    gaps = [b - a for a, b in itertools.pairwise(stamps)]
+    within = [g for g in gaps if g <= GAP]
+    return {
+        "saves": len(stamps),
+        "sessions": 1 + sum(g > GAP for g in gaps) if stamps else 0,
+        "median_seconds": statistics.median(within) if within else None,
+    }
+
+
+def fight_table(audit, rows):
+    done = {r["key"]: r for r in rows if r["origin"] == "audit"}
+    table = {}
+    for w in audit["windows"]:
+        t = table.setdefault(w["fight"], {"fight": w["fight"], "labeled": 0, "remaining": 0, "contacts": 0})
+        if w["id"] in done:
+            t["labeled"] += 1
+            t["contacts"] += done[w["id"]]["position"] != "apart"
+        else:
+            t["remaining"] += 1
+    return sorted(table.values(), key=lambda t: t["fight"])
+
+
+def need_fights(table, rows, count, wanted):
+    """Fights that still have audit windows and do not yet count toward `wanted`, most windows first."""
+    p = gates.pilot_progress(rows)
+    have = {r["fight"] for r in p["audit"] if wanted(r)}
+    short = max(0, count - len(have))
+    left = sorted(
+        (t for t in table if t["fight"] not in have and t["remaining"]), key=lambda t: -t["remaining"]
+    )
+    return [t["fight"] for t in left[:short]], short
+
+
+def status(labels, audit_path):
+    audit = json.loads(Path(audit_path).read_text())
+    rows = read_labels(labels)
+    p = gates.pilot_progress(rows)
+    m = gates.MINIMUMS
+    table = fight_table(audit, rows)
+    labeled = sum(t["labeled"] for t in table)
+    needed = {
+        "contact": need_fights(table, rows, m["audit_fights"], lambda r: r["position"] != "apart"),
+        "control": need_fights(table, rows, m["control_fights"], lambda r: r["control"] in CONTROLS),
+    }
+    every = agreement.read_rows(labels)
+    blind = sum(bool(r.get("blind")) or str(r["key"]).startswith("r:") for r in every)
+    cons = agreement.consistency(every)
+    pc = pace(labels)
+    out = {
+        "contacts": p["contacts"],
+        "contact_fights": p["contact_fights"],
+        "clear": p["clear"],
+        "clear_fights": p["clear_fights"],
+        "minimums": m,
+        "fights": table,
+        "audit_labeled": labeled,
+        "audit_total": len(audit["windows"]),
+        "need_fights": {k: {"fights": v[0], "short": v[1]} for k, v in needed.items()},
+        "repeats_done": blind,
+        "repeats_total": len(audit["repeats"]),
+        "consistency": cons,
+        "pace": pc,
+        "hours_left": None,
+        "assumption": "contact and clear shares stay as observed in labeled audit windows; "
+        "windows left to label are also capped by the audit windows remaining",
+    }
+    if p["contacts"] >= m["audit_contacts"] and p["clear"] >= m["clear_control"]:
+        out["hours_left"] = 0.0
+    elif pc["median_seconds"] and labeled and p["contacts"] and p["clear"]:
+        windows = max(
+            (m["audit_contacts"] - p["contacts"]) / (p["contacts"] / labeled),
+            (m["clear_control"] - p["clear"]) / (p["clear"] / labeled),
+            0,
+        ) + max(0, out["repeats_total"] - blind)
+        out["windows_left"] = round(windows)
+        out["hours_left"] = windows * pc["median_seconds"] / 3600
+    return out
+
+
+def render(s):
+    m = s["minimums"]
+    k = s["consistency"]
+    ctl, pos = k["control"], k["position"]
+    nc, nl = s["need_fights"]["contact"], s["need_fights"]["control"]
+    lines = [
+        (
+            f"Audit contacts {s['contacts']}/{m['audit_contacts']} over {s['contact_fights']}/{m['audit_fights']} fights; "
+            f"clear control {s['clear']}/{m['clear_control']} over {s['clear_fights']}/{m['control_fights']} fights "
+            f"({s['audit_labeled']}/{s['audit_total']} audit windows labeled)."
+        ),
+        "Fight       labeled  remaining  contacts",
+        *(f"{t['fight']:<11}{t['labeled']:>7}{t['remaining']:>11}{t['contacts']:>10}" for t in s["fights"]),
+        (
+            f"Label next, to reach the fight minimums soonest: contacts {', '.join(nc['fights']) or 'none needed'}"
+            f"; control {', '.join(nl['fights']) or 'none needed'}."
+        ),
+        f"Blind repeats {s['repeats_done']}/{s['repeats_total']}; "
+        + (
+            f"agreement position {pos['agreement']:.0%}, control {ctl['agreement']:.0%}"
+            if pos["agreement"] is not None and ctl["agreement"] is not None
+            else f"consistency not measurable yet (need {agreement.MIN_PAIRS} pairs, have {k['pairs']})"
+        )
+        + ".",
+    ]
+    pc = s["pace"]
+    if not pc["median_seconds"]:
+        lines.append("Pace: not enough saves yet to measure.")
+    else:
+        lines.append(
+            f"Pace: median {pc['median_seconds']:.0f}s per save over {pc['saves']} saves in {pc['sessions']} sessions."
+        )
+    if s["hours_left"] is None:
+        lines.append("Hours left: cannot estimate yet.")
+    else:
+        lines.append(
+            f"About {s['hours_left']:.1f} h of labeling left to both minimums at that pace, "
+            "assuming the contact share stays as observed."
+        )
+    return "\n".join(lines)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--labels", default=ROOT / "contact.jsonl")
+    ap.add_argument("--audit", default=ROOT / "audit.json")
+    ap.add_argument("--json", action="store_true")
+    args = ap.parse_args(argv)
+    s = status(args.labels, args.audit)
+    print(json.dumps(s, indent=1) if args.json else render(s))
+
+
+if __name__ == "__main__":
+    main()
