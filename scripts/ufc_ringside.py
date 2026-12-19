@@ -504,6 +504,26 @@ def save_mark(fight, args):
     return row
 
 
+def bug_for(video, t):
+    """Graphic and audio status for an indexed video file at t seconds (one frame decoded, no sound analysed)."""
+    from ufc_analyzer.vision import broadcast
+    from ufc_analyzer.vision.dataset import INDEX
+
+    item = (
+        next((r for r in json.loads(INDEX.read_text()) if Path(r["path"]).name == video), None)
+        if INDEX.exists()
+        else None
+    )
+    if not item or not math.isfinite(t) or t < 0:
+        return {"read": False, "why": "no stored file for this video"}
+    path = INDEX.parent / item["path"]
+    bug = broadcast.read_file_bug(path, t, tuple(item.get("names") or ()))
+    out = {"read": bug is not None, "audio": broadcast.audio_present(path), "names": item.get("names")}
+    if bug is not None:
+        out.update(seen=bug.seen, round=bug.round, clock=bug.clock_left, matched=list(bug.names))
+    return out
+
+
 def pose_for(video):
     """Stored skeletons for an indexed video file name, or None when no cache exists for the current tracker.
 
@@ -846,6 +866,12 @@ class Handler(BaseHTTPRequestHandler):
                     {k: v["bid"] for k, v in state["market"].items()}
                 )
             self.send(state)
+        elif url.path == "/bug":
+            query = dict(p.split("=", 1) for p in url.query.split("&") if "=" in p)
+            try:
+                self.send(bug_for(unquote(query.get("name", "")), float(query.get("t", "nan"))))
+            except ValueError:
+                self.send_error(400)
         elif url.path == "/pose":
             self.send(
                 pose_for(unquote(url.query))

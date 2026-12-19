@@ -244,7 +244,7 @@ update();setInterval(update,1000);
 // Video: local file or camera, only ever read by this page
 const video=$("video"), canvas=document.createElement("canvas");
 const session=crypto.randomUUID();
-let pose=null, name="", serial=0, pending=false, lastFrame=null, lastMediaTime=-1, fps=0, frames=0;
+let pose=null, name="", serial=0, pending=false, lastFrame=null, lastMediaTime=-1, fps=0, frames=0, lastSeen=null, busyBug=false;
 function stop(){
   serial++;pose=null;drawPose();show("posenote",""); name=""; lastFrame=null;lastMediaTime=-1;fps=0;
   video.srcObject?.getTracks().forEach(t=>t.stop());
@@ -339,6 +339,24 @@ setInterval(async()=>{
   }catch{if(id===serial)show("signal","Video analysis unavailable");}
   finally{pending=false;}
 },1000);
+
+// Input health: the score bug and the file's audio track, read from the stored file on the local server
+setInterval(async()=>{
+  if(!name||video.hidden||video.paused||video.readyState<2||busyBug)return;
+  busyBug=true;const id=serial,file=name,t=video.currentTime;
+  try{
+    const r=await (await fetch("/bug?name="+encodeURIComponent(file)+"&t="+t.toFixed(1),{signal:AbortSignal.timeout(6000)})).json();
+    if(id!==serial||file!==name)return;
+    show("audio","Audio · "+(r.audio==null?"unknown":r.audio?"yes":"no"));
+    if(!r.read){show("graphic","Graphic · not read ("+(r.why||"frame unreadable")+")");return;}
+    if(r.seen){
+      lastSeen=performance.now();
+      const clk=r.clock==null?"":" "+mmss(r.clock),rd=r.round==null?"":" R"+r.round,nm=r.matched&&r.matched[0]?" · "+r.matched.join(" vs "):"";
+      show("graphic","Graphic ok"+rd+clk+nm);
+    }else show("graphic","Graphic · not seen"+(lastSeen==null?"":" for "+Math.round((performance.now()-lastSeen)/1000)+" s"));
+  }catch{if(id===serial)show("graphic","Graphic · not read (server unavailable)");}
+  finally{busyBug=false;}
+},2000);
 
 // Marks: saved through the local label route when a video is loaded, otherwise kept for this session
 async function save(key,text,market,label){
