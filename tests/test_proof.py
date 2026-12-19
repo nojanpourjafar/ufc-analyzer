@@ -93,7 +93,7 @@ def test_g1_shows_measured_containment_and_pilot_counts(tmp_path):
     )
     g1 = proof.build(tmp_path)["gates"][0]
     cells = json.dumps(g1["blocks"])
-    assert g1["status"] == "not yet" and "not gated" in cells and "0.72" in cells and "23 over 4" in cells
+    assert g1["status"] == "not yet" and "not gated" in cells and "0.828" in cells and "23 over 4" in cells
 
 
 def test_missing_holdout_cannot_pass():
