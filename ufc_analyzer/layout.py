@@ -123,6 +123,7 @@ a.team { color: inherit; text-decoration: none; border-bottom: 1px dotted var(--
 .meter { display: flex; align-items: center; gap: 8px; min-width: 150px; }
 .track { flex: 1; height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; }
 .fill { height: 100%; border-radius: 4px; background: var(--series-1); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .ok { color: var(--good); font-weight: 600; }
 .miss { color: var(--bad); font-weight: 600; }
 .pill { font-size: 11px; border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; color: var(--text-secondary); white-space: nowrap; background: var(--surface-1); }
@@ -174,6 +175,14 @@ summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; }
 .mu-controls input { font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border);
   background: var(--surface-1); color: var(--text-primary); min-width: 240px; }
 .figure img { width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--border); }
+.figure .fig-dark { display: none; }
+:root[data-theme="dark"] .figure .fig-light { display: none; }
+:root[data-theme="dark"] .figure .fig-dark { display: block; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .figure .fig-light { display: none; }
+  :root:not([data-theme="light"]) .figure .fig-dark { display: block; }
+}
+.figure:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 
 /* long tables become one card per row on a phone; roles keep the table semantics */
 table.rank { table-layout: fixed; }
@@ -228,7 +237,7 @@ footer { border-top: 1px solid var(--border); margin-top: 48px; }
   th, td { padding: 8px 4px; font-size: 13px; }
   .chart { overflow-x: auto; }
   .chart svg { min-width: 560px; }
-  .figure { display: block; overflow-x: auto; }
+  .figure { overflow-x: auto; }
   .figure img { min-width: 520px; }
 }
 """
@@ -236,6 +245,12 @@ footer { border-top: 1px solid var(--border); margin-top: 48px; }
 
 THEME_JS = """<script>
 (() => {
+  const fit = () => document.querySelectorAll(".figure").forEach((f) => {
+    if (f.scrollWidth > f.clientWidth) f.tabIndex = 0; else f.removeAttribute("tabindex");
+  });
+  fit();
+  addEventListener("resize", fit);
+  addEventListener("load", fit);
   const button = document.getElementById("theme-toggle");
   if (!button) return;
   const root = document.documentElement;
