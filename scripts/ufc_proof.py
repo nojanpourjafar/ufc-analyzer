@@ -14,8 +14,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.ufc_feedback import contact_active
 from scripts.ufc_reproduce import verdict
-from ufc_analyzer.vision import gates
+from ufc_analyzer.vision import agreement, gates
 from ufc_analyzer.vision.danger import HORIZON
 from ufc_analyzer.vision.danger import MINIMUMS as DANGER
 from ufc_analyzer.vision.gates import IDENTITY, MINIMUMS, THRESHOLDS
@@ -390,6 +391,7 @@ def build(data=DATA):
     return {
         "market": market(data),
         "gates": [g1(position, data), g2(position), g3(danger), g4(fs), g5(data)],
+        "consistency": agreement.consistency(list(contact_active().values())),
         "limits": list(DOES_NOT_SHOW),
     }
 

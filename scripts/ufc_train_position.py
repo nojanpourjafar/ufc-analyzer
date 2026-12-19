@@ -15,8 +15,8 @@ from pathlib import Path
 import numpy as np
 
 from scripts.ufc_windows import load_all
+from ufc_analyzer.vision import agreement, gates
 from ufc_analyzer.vision import contact_features as cf
-from ufc_analyzer.vision import gates
 from ufc_analyzer.vision.dataset import INDEX
 from ufc_analyzer.vision.position_model import (
     CONTROLS,
@@ -96,6 +96,8 @@ def main(argv=None):
     if any(r["origin"] == "audit" and r["fight"] in missing for r in labels):
         short.append("missing tracks for audit windows")
     report["missing_minimums"] = short
+    report["label_consistency"] = consistency = agreement.consistency(agreement.read_rows(args.labels))
+    print("\n".join(agreement.lines(consistency)))
 
     def withhold():
         Path(args.out).mkdir(parents=True, exist_ok=True)  # the accuracy page shows these counts

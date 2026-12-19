@@ -75,6 +75,17 @@ function render(P) {
     g.blocks.forEach((b) => s.append(b.type === "table" ? table(b) : b.type === "calib" ? calib(b) : $("p", "empty", b.text)));
     app.append(s);
   });
+  const C = P.consistency;
+  if (C) {
+    const s = $("section");
+    s.id = "consistency";
+    s.append($("h2", "", "Label consistency"));
+    s.append($("p", "small", "A model cannot be judged above the labels' own consistency: the founder labeled some windows twice, blind, and this is how often the two answers match."));
+    const cell = (x) => (x.kappa === null ? [x.n, `${x.agreed} agree`, "too few repeats yet", ""] : [x.n, fmt(x.agreement), fmt(x.kappa), `${fmt(x.ci[0])} to ${fmt(x.ci[1])}`]);
+    s.append(table({ title: "Repeated windows", head: ["Label", "Pairs", "Agreement", "Kappa", "95% interval"], rows: [["Position", ...cell(C.position)], ["Control (A, B, none)", ...cell(C.control)]] }));
+    if (C.control.unclear_rate !== null) s.append($("p", "small", `Unclear: ${C.control.unclear} of ${C.control.labels} repeated control labels, left out of kappa.`));
+    app.append(s);
+  }
   const lim = $("section", "limits");
   lim.append($("h2", "", "What this does not show"));
   const ul = $("ul");
