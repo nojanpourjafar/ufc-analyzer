@@ -82,7 +82,19 @@ def _legacy_marks():
         return []
 
 
-def mark(fight, video, t, key, *, sha256=None, fighter=None, repeat=None, source="person", request_id=None):
+def mark(
+    fight,
+    video,
+    t,
+    key,
+    *,
+    sha256=None,
+    fighter=None,
+    repeat=None,
+    source="person",
+    request_id=None,
+    target=None,
+):
     """Indexed marks include a slot. Legacy side keys attach to the last mark."""
     if (
         not isinstance(fight, str)
@@ -95,7 +107,8 @@ def mark(fight, video, t, key, *, sha256=None, fighter=None, repeat=None, source
         or type(t) not in (int, float)
         or not 0 <= t < 86400
         or not isinstance(key, str)
-        or key not in ((*KEYS, "a", "b", "u") if sha256 is None else (*INDEX_KEYS, "u"))
+        or key not in ((*KEYS, "a", "b", "n", "u") if sha256 is None else (*INDEX_KEYS, "u"))
+        or not (target is None or isinstance(target, str) and target)
     ):
         raise ValueError("invalid feedback")
     path = ROOT / (LEGACY_LOCK if sha256 is None else "index_feedback.jsonl")
@@ -103,24 +116,30 @@ def mark(fight, video, t, key, *, sha256=None, fighter=None, repeat=None, source
         if sha256 is not None:
             return _record(stream, fight, video, t, key, sha256, fighter, repeat, source, request_id)
         labels = _legacy_marks()
-        if key in "abu":
+        if key in "abnu":
             i = next(
                 (
                     i
                     for i in reversed(range(len(labels)))
                     if (labels[i]["fight"], labels[i]["video"]) == (fight, video)
+                    and (target is None or labels[i].get("id") == target)
                 ),
                 None,
             )
             if i is None:
-                raise ValueError("mark a moment first")
+                raise ValueError(
+                    "mark a moment first" if target is None else "That mark is gone or not yours"
+                )
             item = labels[i]
+            before = item.get("fighter")
             if key == "u":
                 item = {**labels.pop(i), "label": "undo"}
-            else:
-                item["fighter"] = key.upper()
+            else:  # "n" puts a label back to no fighter
+                item["fighter"] = None if key == "n" else key.upper()
+                item = {**item, "prev": before}
         else:
             item = {
+                "id": uuid4().hex,
                 "fight": fight,
                 "video": video,
                 "t": t,

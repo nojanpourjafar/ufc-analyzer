@@ -538,9 +538,30 @@ def save_mark(fight, args):
         "source": "person",
         "received": time.time(),
     }
+    target = args.get("undo")
+    if target is not None:
+        if not isinstance(target, str) or not target or label != "undo":
+            raise ValueError("Invalid mark")
+        row["undo"] = target
     from scripts.ufc_feedback import append_event, locked_file
 
     with locked_file(LABELS / "ringside_marks.jsonl") as stream:
+        if (
+            target is not None
+        ):  # an undo names its mark: refuse one that is unknown, someone else's or already undone
+            stream.seek(0)
+            live = {}
+            for line in stream:
+                try:
+                    old = json.loads(line)
+                    if old["label"] == "undo":
+                        live.pop(old.get("undo"), None)
+                    else:
+                        live[old["id"]] = (old["fight"], old["video"])
+                except (ValueError, KeyError, TypeError):
+                    continue
+            if live.get(target) != (fight, video):
+                raise ValueError("That mark is gone or not yours")
         append_event(stream, row)
     return row
 
@@ -1098,7 +1119,7 @@ class Handler(BaseHTTPRequestHandler):
             video = args["video"]
             if not video or Path(video).name != video or video in (".", ".."):
                 raise ValueError("Use a video basename")
-            extra = {}
+            extra = {} if indexed or self.path != "/mark" else {"target": args.get("id")}
             if indexed:
                 if video != selected.path.name:
                     raise ValueError("Wrong video")

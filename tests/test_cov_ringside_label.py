@@ -585,3 +585,14 @@ def test_live_fight_from_mocked_espn(monkeypatch):
         bodies[screen.data.ESPN + "600/competitions/401"]["competitors"] = competitors
         with pytest.raises(ValueError, match="two ESPN"):
             screen.live_fight("600/competitions/401")
+
+
+def test_mark_route_undoes_by_id_across_two_tabs(serve, scratch):
+    s = serve(SimpleNamespace(review=True, key="k", names=["A", "B"]))
+    ten = call(s, "/mark", {"video": "v.mp4", "t": 10, "key": "p"})[1]
+    twenty = call(s, "/mark", {"video": "v.mp4", "t": 20, "key": "p"})[1]
+    assert call(s, "/mark", {"video": "v.mp4", "t": 10, "key": "u", "id": ten["id"]})[0] == 200
+    for stale in (ten["id"], "nope"):
+        status, out = call(s, "/mark", {"video": "v.mp4", "t": 10, "key": "u", "id": stale})
+        assert status >= 400 and "error" in out
+    assert [r["id"] for r in feedback.marks("k", "v.mp4")] == [twenty["id"]]
