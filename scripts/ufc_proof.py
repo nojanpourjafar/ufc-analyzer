@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from scripts.http_guard import refused
+from scripts.http_guard import refuse, refused
 from scripts.ufc_feedback import contact_active
 from scripts.ufc_reproduce import verdict
 from ufc_analyzer.vision import agreement, gates
@@ -416,7 +416,7 @@ def handler(data):
 
         def do_GET(self):
             if refused(self.headers, self.server.server_port, False):
-                return self.send_error(403)
+                return refuse(self)
             path = self.path.split("?")[0]
             if path == "/proof.data.js":
                 body, kind = script(data).encode(), "text/javascript"

@@ -24,7 +24,7 @@ from uuid import uuid4
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from scripts.http_guard import refused
+from scripts.http_guard import refuse, refused
 from ufc_analyzer import inplay, paper
 from ufc_analyzer import inplay_data as data
 from ufc_analyzer import inplay_history as history
@@ -840,7 +840,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def guarded(self, work, post):
         if refused(self.headers, self.server.host.rsplit(":", 1)[1], post):
-            return self.send_error(403)
+            return refuse(self)
         try:
             work()
         except FAILURES as e:
