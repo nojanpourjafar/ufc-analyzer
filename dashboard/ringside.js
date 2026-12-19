@@ -1,6 +1,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
-const show = (id, text) => { $(id).textContent = text; };
+function setText(el, text) { if (el.textContent !== text) el.textContent = text; } // a live region only hears real changes
+const show = (id, text) => setText($(id), text);
 const pct = x => x == null ? "—" : (100*x).toFixed(1)+"%";
 const cents = x => x == null ? "—" : Math.round(100*x)+"¢";
 const signed = (x, unit) => x == null ? "—" : (x > 0 ? "+" : x < 0 ? "−" : "")+Math.abs(x).toFixed(unit === "¢" ? 0 : 1)+unit;
@@ -14,7 +15,7 @@ let hashed=false, d=null, line=[], moves=[], events=[], duration=0, livePoints=[
 let fighter="a", typeIndex=0, marks=[];
 const noteEl=document.querySelector("output");
 let noteTimer;
-function say(text){noteEl.textContent=text;clearTimeout(noteTimer);noteTimer=setTimeout(()=>noteEl.textContent="",3000);}
+function say(text){setText(noteEl,text);clearTimeout(noteTimer);noteTimer=setTimeout(()=>setText(noteEl,""),3000);}
 
 function tag(){ // name markers follow shorts: dark = circle + accent, white = square
   const dark=swapped?1:0, names=d?d.names:["Fighter A","Fighter B"];
@@ -92,7 +93,7 @@ function renderMarket(m){
     cell(tr,"td",q?signed(q.change60==null?null:q.change60*100,"¢"):"—");
     for(const kind of ["ko","sub"]){const w=d.method?.[i?"b":"a"]?.[kind];cell(tr,"td",w?.bid!=null?Math.round(w.bid*100)+" / "+Math.round(w.ask*100)+"¢":w?.reason||"not read in live mode");}
     body.append(tr);
-    document.querySelector('[data-market="'+i+'"]').textContent=q?"Kalshi "+cents(q.mid):"No Kalshi price";
+    setText(document.querySelector('[data-market="'+i+'"]'),q?"Kalshi "+cents(q.mid):"No Kalshi price");
   }
   show("kalshinote",(Object.keys(m).length?"Market data is for comparison only. It never feeds the model.":
     "No Kalshi quotes at this moment (missing, stale or suspended). Everything else keeps running.")+(d.method?.note?" · "+d.method.note:""));
@@ -168,7 +169,7 @@ function render(next){
     document.body.classList.add("review");
     show("mode","Review");show("round","Video review · "+d.fight);show("clock","—");
     show("notice","No forecasts or picks in review mode");show("ages","");tag();
-    for(const i of [0,1])document.querySelector('[data-market="'+i+'"]').textContent="";
+    for(const i of [0,1])setText(document.querySelector('[data-market="'+i+'"]'),"");
     return;
   }
   const dur=d.duration;

@@ -128,3 +128,5 @@ summary:focus-visible,a:focus-visible,nav:focus-visible,[tabindex]:focus-visible
 .keys{padding:8px var(--pad) 72px;font-size:14px}
 .keys ul{margin:8px 0 0;padding-left:24px}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+#notice,.position{scroll-margin-top:64px}
