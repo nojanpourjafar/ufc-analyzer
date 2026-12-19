@@ -19,7 +19,8 @@ def body(x, width=36):
     return Body("tracked", (x, 20, width, 120), joints, 0.95)
 
 
-LEFT, RIGHT = body(40), body(240)
+LEFT, RIGHT = body(40), body(118)  # 0.65 body heights apart: clearly apart, still one exchange
+FAR = body(240)  # 1.67 heights from LEFT
 
 
 def image(*colors):
@@ -49,6 +50,17 @@ def test_overlap_enters_and_requires_five_apart_frames():
         assert_contact(result, 2)
     result = tracker.update(Tracks(7, (LEFT, RIGHT), False), size=SIZE)
     assert result.contact is None
+
+
+def test_fighters_far_apart_end_the_region_at_once_but_only_when_both_are_tracked():
+    overlap = (body(96, 80), body(117, 80))
+    tracker = ContactTracker()
+    assert_contact(tracker.update(Tracks(0, overlap, False), size=SIZE), 2)
+    assert tracker.update(Tracks(1, (LEFT, FAR), False), size=SIZE).contact is None
+    # A far candidate (an official, a spectator) beside one tracked fighter is not a separation.
+    tracker = ContactTracker()
+    assert_contact(tracker.update(Tracks(0, overlap, False), size=SIZE), 2)
+    assert_contact(tracker.update(Tracks(1, (LEFT, LOST), False), size=SIZE, candidates=[FAR]), 2)
 
 
 def test_weak_detections_enter_at_once_only_in_a_fresh_shot():

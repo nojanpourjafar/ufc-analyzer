@@ -9,6 +9,8 @@ from .types import Body, ContactRegion, Tracks
 _LOST = (Body("lost", None, None, 0.0),) * 2
 _MARGIN = 0.15
 _EMPTY_SECONDS = 10.0  # carried region expires after this long without any detection
+_APART_SAMPLES = 5  # consecutive clearly-apart samples that end a contact region
+_FAR = 0.8  # bodies this many heights apart cannot be one exchange: end the region without waiting
 _PAD = (0.2, 0.1)  # measured: clipped heads/hips were 17-18% of region width short
 
 
@@ -114,7 +116,7 @@ class ContactTracker:
         boxes = np.array([b.box for b in pair])
         members = len(pair)
         touching = overlap_box is not None and overlap_box[2] > 0
-        apart = False
+        apart = far = False
         if touching:
             self.box = tuple(map(float, overlap_box))
             members = 2
@@ -124,6 +126,7 @@ class ContactTracker:
             touching = iou >= 0.55
             gap = np.linalg.norm(np.diff(boxes[:, :2] + boxes[:, 2:] / 2, axis=0))
             apart = iou < 0.2 and gap > 0.5 * boxes[:, 3].max()
+            far = known and iou < 0.2 and gap > _FAR * boxes[:, 3].max()
         elif members == 1:
             x, y, w, h = boxes[0]
             pad = 0.5 * max(w, h)
@@ -158,8 +161,8 @@ class ContactTracker:
             self.since = tracks.t if touching else self.first
             self.collapsed = 0
 
-        self.apart = self.apart + 1 if apart else 0
-        if self.apart == 5:
+        self.apart = (_APART_SAMPLES if far else self.apart + 1) if apart else 0
+        if self.apart >= _APART_SAMPLES:
             self.identity = self._match([shorts_signature(image, body) for body in pair], boxes)
             self.since = None
             self.apart = 0
