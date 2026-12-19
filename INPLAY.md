@@ -237,13 +237,22 @@ Video reading is experimental and untrained. Nothing here passes a gate yet; see
 
 Keys: position **A** apart, **C** clinch, **G** ground, **B** back, **S** scramble. Control **1** fighter A, **2** fighter B, **3** none, **4** unclear. A and B are the fighters as first seen, left and right. **X** marks a submission as possible, **F** a false alarm; after X, **Q**/**W** pick the attacker and **5** choke, **6** arm lock, **7** leg lock, **8** other. **Enter** saves, **Space** plays, **R** replays, **U** undoes the last save. Labels go to `data/labels/contact.jsonl`.
 
-**Retrain.** After the tracking fix and a labeling session:
+**Retrain.** From the project root, after a labeling session. Each step reads the previous one's output:
 
 ```sh
-.venv/bin/python -m scripts.ufc_train_position
-.venv/bin/python -m scripts.ufc_danger
+for f in $(.venv/bin/python -c "from ufc_analyzer.vision.dataset import INDEX, load_index; print(' '.join(i['fight_id'] for i in load_index(INDEX)))"); do
+  .venv/bin/python scripts/ufc_fightvision.py cache "$f"    # pose + contact tracks, once per tracker version
+done
+.venv/bin/python -m scripts.ufc_windows                      # 3-second windows with round, clock and labels
+.venv/bin/python -m scripts.ufc_train_position               # position and control model + G1/G2 report
+.venv/bin/python -m scripts.ufc_windows --model data/models/position/<version>
+.venv/bin/python -m scripts.ufc_danger                       # submission danger + G3 report
+.venv/bin/python -m scripts.ufc_fight_state                  # win chances + G4 report
+.venv/bin/python -m scripts.ufc_reproduce                    # G5: rerun every report from a clean checkout
+.venv/bin/python -m scripts.ufc_proof                        # local accuracy page from the saved reports
 ```
 
+Training withholds gate results until the pilot minimums are labeled and says what is missing.
 Each writes a versioned folder with its report. Add `UFC_FULL=1` to the test command to make a missing video decoder a failure.
 
 **Docs.** `docs/MODEL_CARD.md` (inputs, gates, status), `docs/DATASET.md` (footage, labels, splits, seeds), `docs/LICENSES.md` (pose models, packages, footage).

@@ -33,6 +33,8 @@ Ringside updates each fighter's chance to win, how the fight might end and the s
 
 The tracker following Van vs Taira in round 4. The skeletons, tracking confidence and movement come from the video; the win chances come from the round model, using only rounds 1 to 3. This is one of its better moments: it handles standing exchanges, but still loses fighters in the clinch and on the ground.
 
+Clinches and ground exchanges are now tracked as one shared contact region, and a model trained on hand labels reads the position and who is in control. Labeling, retraining and the accuracy page are described in [INPLAY.md](INPLAY.md#fight-vision). No video gate has passed yet.
+
 ## Why
 
 Most fight "prediction" projects quietly cheat. They train on the future, keep the source's winner-first ordering, or report accuracy with nothing to compare it to. This one is built around a stricter rule: **a prediction may only use what was known the night before the fight.**
