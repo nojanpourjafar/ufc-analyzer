@@ -1,4 +1,4 @@
-"""Loopback-only Ringside screen. Run with --live [EVENT/FIGHT] or --replay EVENT/FIGHT."""
+"""Loopback-only Ringside screen: --live, --replay, local --review, or --label/--contact window labeling."""
 
 import argparse
 import json

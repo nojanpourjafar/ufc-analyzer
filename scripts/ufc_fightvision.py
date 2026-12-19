@@ -1,4 +1,4 @@
-"""Run the local fight vision skeleton or manage local footage."""
+"""Run the fight vision pipeline on local footage and manage the local footage index and split."""
 
 import argparse
 import json
