@@ -193,6 +193,18 @@ def test_no_settlement_without_a_known_result(tmp_path):
     assert not f.ledger.positions() and "no winner" in f.ledger.trades[-1]["reason"]["text"]
 
 
+def test_tie_settles_at_the_scalar_price_kalshi_paid(tmp_path):
+    from ufc_analyzer import paper
+
+    f = replay_with_market()
+    f.ledger = paper.Ledger(tmp_path, "t")
+    f.trade("buy", "a", 10, "likely", 361)
+    f.results, f.payouts = {"a": "scalar", "b": "scalar"}, {"a": 0.5, "b": 0.5}
+    f.settle()
+    last = f.ledger.trades[-1]
+    assert not f.ledger.positions() and last["price"] == 0.5 and "Kalshi paid" in last["reason"]["text"]
+
+
 def test_rewind_starts_a_new_session_and_keeps_the_old_file(tmp_path):
     from ufc_analyzer import paper
 

@@ -200,7 +200,8 @@ class Fight:
         self.cached = None
         self.end = None
         self.ledger = None
-        self.results = {}  # side -> "yes"/"no" from the winner markets
+        self.results = {}  # side -> "yes"/"no"/"scalar" from the winner markets
+        self.payouts = {}  # side -> dollars paid per contract when the result is scalar
         self.methods = {}  # (side, "ko"/"sub") -> Book
 
     def method_view(self, now):
@@ -230,7 +231,7 @@ class Fight:
         return view
 
     def settle(self):
-        """Once the replay reaches the official result, close open paper positions at 100c / 0c."""
+        """Once the replay reaches the official result, close open paper positions at what Kalshi paid."""
         if self.ledger is None or self.start is None or not self.ledger.positions():
             return
         yes = [s for s, r in self.results.items() if r == "yes"]
@@ -238,12 +239,20 @@ class Fight:
             win = yes[0]
             why = f"Official result: {self.names[win == 'b']} won, so that side pays 100¢ and the other 0¢"
         elif len(self.results) == 2 and set(self.results.values()) == {"no"}:
-            win, why = None, "Official result: no winner (draw or no contest), both sides pay 0¢"
+            win, self.payouts = None, {"a": 0.0, "b": 0.0}  # Kalshi resolved both No: pays nothing
+            why = "Official result: no winner, both markets resolved No, so both sides pay 0¢"
+        elif len(self.payouts) == 2:
+            win = None
+            paid = " / ".join(
+                f"{self.names[k == 'b']} {round(v * 100)}¢" for k, v in sorted(self.payouts.items())
+            )
+            why = f"Official result: no winner (draw, no contest or cancelled); Kalshi paid {paid}"
         else:
-            return
+            return  # unresolved or unknown: leave positions open rather than invent a price
         s = self.state(self.end)
         left = int(max(0, s["n"] * 300 - s["seconds"]))
-        self.ledger.settle(win, f"R{s['n']} {left // 60}:{left % 60:02d}", self.end, why)
+        clock = f"R{s['n']} {left // 60}:{left % 60:02d}"
+        self.ledger.settle(win, clock, self.end, why, payouts=self.payouts if win is None else None)
 
     def rewind(self):
         """Start a new ledger session when the replay jumps back, so timelines never mix."""
@@ -474,6 +483,11 @@ def replay_fight(key):
     for ticker, side in pairs.items():
         fight.books[side] = Book(read_books(c, ticker))
     fight.results = {pairs[m["ticker"]]: m.get("result") for m in markets if m["ticker"] in pairs}
+    fight.payouts = {  # what Kalshi actually paid per contract, incl. 50/50 ties and fair-price cancellations
+        pairs[m["ticker"]]: float(m["settlement_value_dollars"])
+        for m in markets
+        if m["ticker"] in pairs and m.get("result") == "scalar" and m.get("settlement_value_dollars")
+    }
     if pairs:
         fight.methods = method_books(c, next(iter(pairs)).split("-")[1], fight.names)
     c.close()
