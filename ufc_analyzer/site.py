@@ -382,7 +382,7 @@ MATCHUP_JS = """<script>
   const esc = s => String(s).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
   const M = JSON.parse(document.getElementById("model-data").textContent);
   const names = Object.keys(M.fighters).sort();
-  document.getElementById("fighter-list").innerHTML = names.map(n => `<option value="${n.replace(/"/g, "&quot;")}">`).join("");
+  document.getElementById("fighter-list").innerHTML = names.map(n => `<option value="${esc(n)}">`).join("");
   const today = Date.now(), DAY = 864e5;
   const side = name => {
     const f = M.fighters[name]; if (!f) return null;
