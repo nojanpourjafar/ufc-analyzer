@@ -160,6 +160,11 @@ def main(argv=None):
     ap.add_argument("--audit", default=ROOT / "audit.json")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
+    if not Path(args.audit).exists():
+        raise SystemExit(
+            f"{args.audit} is missing: it is created when you first label footage "
+            '(python -m scripts.ufc_ringside --contact --open, needs your own footage in data/videos/index.json; see INPLAY.md "Fight vision")'
+        )
     s = status(args.labels, args.audit)
     print(json.dumps(s, indent=1) if args.json else render(s))
 
