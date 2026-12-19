@@ -102,7 +102,9 @@ def routes(tmp_path, monkeypatch):
         raw = f"{method} {path} HTTP/1.0\r\n" + "".join(f"{k}: {v}\r\n" for k, v in headers.items())
         response = BytesIO()
         connection = SimpleNamespace(
-            makefile=lambda *_: BytesIO(raw.encode() + b"\r\n" + body), sendall=response.write
+            makefile=lambda *_: BytesIO(raw.encode() + b"\r\n" + body),
+            sendall=response.write,
+            settimeout=lambda _: None,
         )
         ringside.Handler(connection, ("127.0.0.1", 2020), server)
         head, content = response.getvalue().split(b"\r\n\r\n", 1)
