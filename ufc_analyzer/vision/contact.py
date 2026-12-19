@@ -124,11 +124,19 @@ class ContactTracker:
             self.box = tuple(map(float, overlap_box))
             members = 2
         elif members == 2:
-            self.box = _union(boxes)
             iou = overlap(*boxes)
             touching = iou >= 0.55
             gap = np.linalg.norm(np.diff(boxes[:, :2] + boxes[:, 2:] / 2, axis=0))
-            apart = iou < 0.2 and gap > 0.5 * boxes[:, 3].max()
+            weak_far = (
+                iou < 0.2
+                and gap > _FAR * boxes[:, 3].max()
+                and min(b.confidence for b in pair) < _FAR_SCORE
+                and self.box is not None
+            )
+            # A weak body far away (referee, spectator) neither widens the region nor counts as a separation.
+            if not weak_far:
+                self.box = _union(boxes)
+            apart = iou < 0.2 and gap > 0.5 * boxes[:, 3].max() and not weak_far
             far = (
                 known
                 and iou < 0.2

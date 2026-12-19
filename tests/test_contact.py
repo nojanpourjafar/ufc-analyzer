@@ -66,6 +66,10 @@ def test_fighters_far_apart_end_the_region_at_once_but_only_when_both_are_tracke
     tracker = ContactTracker()
     assert_contact(tracker.update(Tracks(0, overlap, False), size=SIZE), 2)
     assert_contact(tracker.update(Tracks(1, (LEFT, weak), False), size=SIZE), 2)
+    # Repeated, it neither widens the region nor ends it after five samples.
+    region = assert_contact(tracker.update(Tracks(2, (LEFT, weak), False), size=SIZE), 2).box
+    for t in range(3, 9):
+        assert assert_contact(tracker.update(Tracks(t, (LEFT, weak), False), size=SIZE), 2).box == region
 
 
 def test_weak_detections_enter_at_once_only_in_a_fresh_shot():
