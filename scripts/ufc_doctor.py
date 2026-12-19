@@ -96,7 +96,7 @@ def check_models(data):
 def check_archive(data):
     path = data / "archive.sqlite"
     if not path.is_file():
-        yield FAIL, "archive", "data/archive.sqlite missing", "python -m scripts.ufc_catalog (see README)"
+        yield FAIL, "archive", "data/archive.sqlite missing", "python scripts/ufc_inplay.py catalog"
         return
     try:
         with sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True) as db:
