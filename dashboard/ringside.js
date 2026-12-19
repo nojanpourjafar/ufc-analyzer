@@ -278,7 +278,9 @@ addEventListener("hashchange",applyHash);
 $("plot").onclick=e=>{
   if(!d?.replay||!duration)return;
   const box=e.currentTarget.getBoundingClientRect(),f=(e.clientX-box.left)/box.width;
-  jump(recent?Math.max(0,offset-120)+120*f:duration*f);
+  const to=recent?Math.max(0,offset-120)+120*f:duration*f;
+  jump(to);
+  e.currentTarget.focus();if(cur==null)moveCursor(Math.min(to,duration)); // a mouse click is not :focus-visible, so the cursor is set here
 };
 // Keyboard cursor: only while the plot has focus, so page shortcuts are untouched.
 let cur=null;
@@ -436,16 +438,42 @@ setInterval(async()=>{
 // Marks: saved through the local label route when a video is loaded, otherwise kept for this session
 // a clip that is still seeking or has just been cued is not the moment the key was meant for
 const clipReady=()=>!video.seeking&&video.readyState>=2&&performance.now()-readyAt>=500;
+// The fighter a video's newest label carries, from this page's own marks (null when unknown or unset)
+function fighterOf(stack,video){
+  let f=null;
+  for(const x of stack)if(x.saved&&x.video===video)f=x.edit?x.key:null;
+  return f;
+}
+// Undo the newest mark against the video and fight it was saved for, and drop it only once the server confirms
+async function undoTop(stack,post,current){
+  const e=stack.at(-1);
+  if(!e)return "No new marks";
+  if(e.saved){
+    if(e.fight!==current)return "Undo failed · this mark belongs to another session, entry kept";
+    // an edit goes back to the previous fighter with one more fighter key; a label is removed with undo
+    const prev=e.edit?e.prev:null;
+    if(e.edit&&!prev){stack.pop();return "Fighter edit forgotten · the label is kept and had no fighter before, so none can be restored";}
+    const body=e.edit?{key:prev,t:e.t,video:e.video}:e.market?{label:"undo",o:e.o,t:e.t,video:e.video}:{key:"u",t:e.t,video:e.video};
+    try{
+      const r=await post(e.market&&!e.edit,body);
+      if(r.error)return "Undo failed · "+r.error+" · entry kept";
+    }catch{return "Undo failed · could not reach local labels, entry kept";}
+  }
+  stack.pop();
+  return e.edit?"Fighter edit undone · restored "+e.prev.toUpperCase():"Last mark removed";
+}
+let undoing=false;
 async function save(key,text,market,label){
   const when=d?.replay?"R"+d.n+" "+mmss(Math.max(0,d.n*300-d.seconds)):"Live";
-  const m={text:when+" · "+text,market,o:offset,delay:null,saved:false};
+  const m={text:when+" · "+text,market,o:offset,delay:null,saved:false,video:name,fight:session,t:null,edit:false};
   if(name&&!clipReady())return say("Video is still cueing · key ignored, press again");
   if(name&&(key||label)){
     const t=video.currentTime;
     try{
       const r=await (await fetch(label?"/ringside/mark":"/mark",{method:"POST",body:JSON.stringify(label?{label,o:offset,t,video:name}:{key,t,video:name})})).json();
       if(r.error){say(r.error);return;}
-      m.text+=" · saved at "+t.toFixed(1)+"s";m.saved=true;
+      m.text+=" · saved at "+t.toFixed(1)+"s";m.saved=true;m.t=t;
+      if(key==="a"||key==="b"){m.edit=true;m.key=key;m.prev=fighterOf(marks,name);} // the server edits the newest label rather than adding one
     }catch{say("Could not reach local labels");return;}
   }else m.text+=" · this session only";
   marks.push(m);renderMarks();say(m.text);
@@ -475,10 +503,13 @@ const commands={
   2(){fighter="b";save("b","Fighter · "+d?.names[1]);},
   t(){typeIndex=(typeIndex+1)%TYPES.length;show("type",TYPES[typeIndex]);save(String(typeIndex+1),"Type · "+TYPES[typeIndex]);},
   x:()=>save("f","False alarm"),
-  z(){
-    if(!marks.length)return say("No new marks");
-    const gone=marks.pop();renderMarks();say("Last mark removed");
-    if(gone.saved&&name)fetch(gone.market?"/ringside/mark":"/mark",{method:"POST",body:JSON.stringify(gone.market?{label:"undo",o:offset,t:video.currentTime,video:name}:{key:"u",t:video.currentTime,video:name})}).catch(()=>{});
+  async z(){
+    if(undoing)return;
+    undoing=true;
+    try{
+      say(await undoTop(marks,(market,body)=>fetch(market?"/ringside/mark":"/mark",{method:"POST",body:JSON.stringify(body)}).then(r=>r.json()),session));
+      renderMarks();
+    }finally{undoing=false;}
   }
 };
 document.querySelectorAll("[data-key]").forEach(b=>b.onclick=commands[b.dataset.key]);
