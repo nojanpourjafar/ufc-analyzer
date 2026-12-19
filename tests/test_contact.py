@@ -61,6 +61,11 @@ def test_fighters_far_apart_end_the_region_at_once_but_only_when_both_are_tracke
     tracker = ContactTracker()
     assert_contact(tracker.update(Tracks(0, overlap, False), size=SIZE), 2)
     assert_contact(tracker.update(Tracks(1, (LEFT, LOST), False), size=SIZE, candidates=[FAR]), 2)
+    # A weak far detection (a referee or spectator taken as the second fighter) does not end it either.
+    weak = Body("tracked", FAR.box, FAR.joints, 0.69)
+    tracker = ContactTracker()
+    assert_contact(tracker.update(Tracks(0, overlap, False), size=SIZE), 2)
+    assert_contact(tracker.update(Tracks(1, (LEFT, weak), False), size=SIZE), 2)
 
 
 def test_weak_detections_enter_at_once_only_in_a_fresh_shot():

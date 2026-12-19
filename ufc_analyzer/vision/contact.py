@@ -11,6 +11,9 @@ _MARGIN = 0.15
 _EMPTY_SECONDS = 10.0  # carried region expires after this long without any detection
 _APART_SAMPLES = 5  # consecutive clearly-apart samples that end a contact region
 _FAR = 0.8  # bodies this many heights apart cannot be one exchange: end the region without waiting
+_FAR_SCORE = (
+    0.75  # ...but only when both detections are confident: a weak body far away is a referee or spectator
+)
 _PAD = (0.2, 0.1)  # measured: clipped heads/hips were 17-18% of region width short
 
 
@@ -126,7 +129,12 @@ class ContactTracker:
             touching = iou >= 0.55
             gap = np.linalg.norm(np.diff(boxes[:, :2] + boxes[:, 2:] / 2, axis=0))
             apart = iou < 0.2 and gap > 0.5 * boxes[:, 3].max()
-            far = known and iou < 0.2 and gap > _FAR * boxes[:, 3].max()
+            far = (
+                known
+                and iou < 0.2
+                and gap > _FAR * boxes[:, 3].max()
+                and min(b.confidence for b in pair) >= _FAR_SCORE
+            )
         elif members == 1:
             x, y, w, h = boxes[0]
             pad = 0.5 * max(w, h)
