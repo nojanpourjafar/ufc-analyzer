@@ -88,14 +88,14 @@ def test_stalled_body_is_dropped_within_the_timeout(ringside, monkeypatch):
         s.sendall((head + "Content-Length: 1000\r\n\r\nabcde").encode())
         s.settimeout(5)
         began = time.time()
+        reply = b""
         try:
-            reply = s.recv(4096)
-            rest = s.recv(4096) if reply else b""
+            while chunk := s.recv(4096):  # the reply may arrive in pieces; read until the server closes
+                reply += chunk
         except ConnectionResetError:  # Linux resets a socket closed with unread data; that still drops it
-            reply, rest = b"408", b""
+            reply = reply or b"408"
         assert time.time() - began < 3
         assert b"408" in reply and b"timed out" not in reply
-        assert rest == b""  # server closed the connection
 
 
 def test_proof_server_checks_host_and_origin(tmp_path):
