@@ -312,7 +312,7 @@ def calib(title, m):
 
 
 def g4(report):
-    title = "Win chances: calibrated and better than the round model"
+    title = "Video lowers the paired Brier score versus the round model"
     if not report:
         return gate("G4", title, "not yet", "No fight-state report.")
     state, base = report["state"], report["round_model"]
@@ -328,7 +328,7 @@ def g4(report):
             ["Model", "Forecasts (rounds, not fights)", "Brier (lower is better)", "Accuracy"],
             rows,
         ),
-        calib("Calibration: fight state", state),
+        calib("Fight-state calibration (informational only)", state),
     ]
     if isinstance(video, dict) and "paired_brier_ci" in video:
         lo, hi = video["paired_brier_ci"]
