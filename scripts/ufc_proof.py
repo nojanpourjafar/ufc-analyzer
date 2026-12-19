@@ -14,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.http_guard import refused
 from scripts.ufc_feedback import contact_active
 from scripts.ufc_reproduce import verdict
 from ufc_analyzer.vision import agreement, gates
@@ -411,7 +412,11 @@ def write_static(out, data=DATA):
 
 def handler(data):
     class H(BaseHTTPRequestHandler):
+        timeout = 30  # a stalled client is dropped, not held forever
+
         def do_GET(self):
+            if refused(self.headers, self.server.server_port, False):
+                return self.send_error(403)
             path = self.path.split("?")[0]
             if path == "/proof.data.js":
                 body, kind = script(data).encode(), "text/javascript"

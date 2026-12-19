@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import logging
 import math
 import re
 import sys
@@ -23,6 +24,7 @@ from uuid import uuid4
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.http_guard import refused
 from ufc_analyzer import inplay, paper
 from ufc_analyzer import inplay_data as data
 from ufc_analyzer import inplay_history as history
@@ -826,13 +828,43 @@ def contact_session():
     )
 
 
+FAILURES = (OSError, ValueError, TypeError, IndexError, KeyError, ImportError, RuntimeError, AttributeError)
+LOG = logging.getLogger("ringside")
+
+
 class Handler(BaseHTTPRequestHandler):
+    timeout = 30  # a client that stalls mid-request is dropped, not held forever
+
     def log_message(self, *args):
         pass
 
-    def send(self, body, mime="application/json"):
+    def guarded(self, work, post):
+        if refused(self.headers, self.server.host.rsplit(":", 1)[1], post):
+            return self.send_error(403)
+        try:
+            work()
+        except FAILURES as e:
+            # The reason goes to the log only; the client gets a fixed message.
+            LOG.warning("%s %s: %r", self.command, self.path, e)
+            status = 408 if isinstance(e, TimeoutError) else 500 if isinstance(e, OSError) else 400
+            try:
+                # Our own ValueError messages are written for the page ("Paper ledger is off"); anything else stays generic.
+                plain = type(e) is ValueError and str(e)
+                self.send(
+                    {"error": plain or ("Request failed" if status == 400 else "Server error")}, status=status
+                )
+            except OSError:
+                pass
+
+    def do_GET(self):
+        self.guarded(self.get, False)
+
+    def do_POST(self):
+        self.guarded(self.post, True)
+
+    def send(self, body, mime="application/json", status=200):
         raw = (json.dumps(body, allow_nan=False) if mime == "application/json" else body).encode()
-        self.send_response(200)
+        self.send_response(status)
         self.send_header("Content-Type", mime + "; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Frame-Options", "DENY")
@@ -882,11 +914,9 @@ class Handler(BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError):
                 pass
 
-    def do_GET(self):
+    def get(self):
         url = urlsplit(self.path)
         fight = self.server.fight
-        if self.headers.get("Host") != self.server.host:
-            return self.send_error(403)
         if url.path == "/favicon.ico":
             self.send_response(204)  # no icon file; an empty answer keeps the console clean
             return self.end_headers()
@@ -948,161 +978,138 @@ class Handler(BaseHTTPRequestHandler):
             )
         self.send(state)
 
-    def do_POST(self):
+    def post(self):
         # Browser-only loopback requests. Never forward footage or accept file paths.
-        if (
-            self.headers.get("Origin") != "http://" + self.server.host
-            or self.headers.get("Host") != self.server.host
-        ):
-            return self.send_error(403)
         url = urlsplit(self.path)
         selected = self.server.fight
-        try:
-            if url.path == "/state" and getattr(selected, "start", None) is not None:
-                return self.send_state(selected, url.query, settle=True)
+        if url.path == "/state" and getattr(selected, "start", None) is not None:
+            return self.send_state(selected, url.query, settle=True)
+        from scripts import ufc_feedback as feedback
+
+        size = int(self.headers["Content-Length"])
+        if not 0 < size <= 512000:
+            raise ValueError("Invalid request size")
+        raw = self.rfile.read(size)
+        fight = selected.key
+        indexed = hasattr(selected, "player")
+        if self.path.startswith("/paper/"):
+            args = json.loads(raw)
+            if getattr(selected, "ledger", None) is None:
+                raise ValueError("Paper ledger is off")
+            with selected.lock:
+                if self.path == "/paper/rewind":
+                    selected.rewind()
+                elif self.path == "/paper/buy":
+                    selected.trade(
+                        "buy", args["side"], args.get("qty", 10), args.get("list"), args.get("o", 0)
+                    )
+                elif self.path in ("/paper/sell", "/paper/sellall"):
+                    sides = (
+                        [args["side"]] if self.path == "/paper/sell" else list(selected.ledger.positions())
+                    )
+                    if not sides:
+                        raise ValueError("No open paper positions")
+                    for side in sides:
+                        have = selected.ledger.positions().get(side, {}).get("qty", 0)
+                        selected.trade(
+                            "sell",
+                            side,
+                            have if self.path == "/paper/sellall" else args["qty"],
+                            "sell all" if self.path == "/paper/sellall" else "sell",
+                            args.get("o", 0),
+                        )
+                else:
+                    return self.send_error(404)
+                return self.send(selected.paper(args.get("o", 0)))
+        if self.path == "/delay" and getattr(selected, "start", None) is not None:
+            args = json.loads(raw)
+            marks, o = args["marks"], args["o"]
+            if not (
+                isinstance(marks, list) and len(marks) <= 200 and all(type(m) in (int, float) for m in marks)
+            ):
+                raise ValueError("Invalid marks")
+            if type(o) not in (int, float):
+                raise ValueError("Invalid offset")
+            with selected.lock:
+                return self.send(selected.delays(marks, o))
+        if self.path == "/ringside/mark" and getattr(selected, "start", None) is not None:
+            return self.send(save_mark(selected.key, json.loads(raw)))
+        if hasattr(selected, "contact"):
             from scripts import ufc_feedback as feedback
 
-            size = int(self.headers["Content-Length"])
-            if not 0 < size <= 512000:
-                raise ValueError("Invalid request size")
-            raw = self.rfile.read(size)
-            fight = selected.key
-            indexed = hasattr(selected, "player")
-            if self.path.startswith("/paper/"):
-                args = json.loads(raw)
-                if getattr(selected, "ledger", None) is None:
-                    raise ValueError("Paper ledger is off")
-                with selected.lock:
-                    if self.path == "/paper/rewind":
-                        selected.rewind()
-                    elif self.path == "/paper/buy":
-                        selected.trade(
-                            "buy", args["side"], args.get("qty", 10), args.get("list"), args.get("o", 0)
-                        )
-                    elif self.path in ("/paper/sell", "/paper/sellall"):
-                        sides = (
-                            [args["side"]]
-                            if self.path == "/paper/sell"
-                            else list(selected.ledger.positions())
-                        )
-                        if not sides:
-                            raise ValueError("No open paper positions")
-                        for side in sides:
-                            have = selected.ledger.positions().get(side, {}).get("qty", 0)
-                            selected.trade(
-                                "sell",
-                                side,
-                                have if self.path == "/paper/sellall" else args["qty"],
-                                "sell all" if self.path == "/paper/sellall" else "sell",
-                                args.get("o", 0),
-                            )
-                    else:
-                        return self.send_error(404)
-                    return self.send(selected.paper(args.get("o", 0)))
-            if self.path == "/delay" and getattr(selected, "start", None) is not None:
-                args = json.loads(raw)
-                marks, o = args["marks"], args["o"]
-                if not (
-                    isinstance(marks, list)
-                    and len(marks) <= 200
-                    and all(type(m) in (int, float) for m in marks)
-                ):
-                    raise ValueError("Invalid marks")
-                if type(o) not in (int, float):
-                    raise ValueError("Invalid offset")
-                with selected.lock:
-                    return self.send(selected.delays(marks, o))
-            if self.path == "/ringside/mark" and getattr(selected, "start", None) is not None:
-                return self.send(save_mark(selected.key, json.loads(raw)))
-            if hasattr(selected, "contact"):
-                from scripts import ufc_feedback as feedback
-
-                args = json.loads(raw)
-                if self.path == "/next":
-                    self.send(feedback.contact_next(selected.plan))
-                elif self.path == "/save":
-                    feedback.contact_save(
-                        selected.plan,
-                        args["key"],
-                        args["position"],
-                        args["control"],
-                        submission=args.get("submission", False),
-                        false_alarm=args.get("false_alarm", False),
-                        attacker=args.get("attacker"),
-                        sub_type=args.get("sub_type"),
-                        request_id=args.get("request_id"),
-                    )
-                    self.send(feedback.contact_next(selected.plan))
-                elif self.path == "/undo":
-                    feedback.contact_undo(args.get("request_id"))
-                    self.send(feedback.contact_next(selected.plan))
-                else:
-                    self.send_error(404)
-            elif self.path == "/frame" and not indexed:
-                import cv2
-
-                t = float(self.headers["Time"])
-                source = self.headers["Source"]
-                if not math.isfinite(t) or t < 0 or not source:
-                    raise ValueError("Invalid source or clock")
-                frame = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
-                if frame is None:
-                    raise ValueError("Invalid JPEG")
-                with self.server.video_lock:
-                    if source != self.server.source or t <= self.server.previous:
-                        self.server.signal = feedback.Signal()
-                        self.server.source = source
-                    self.server.previous = t
-                    try:
-                        self.send(self.server.signal(frame, t))
-                    except cv2.error:
-                        self.send({"error": "Check local video model"})
-            elif self.path in ("/mark", "/queue"):
-                args = json.loads(raw)
-                video = args["video"]
-                if not video or Path(video).name != video or video in (".", ".."):
-                    raise ValueError("Use a video basename")
-                extra = {}
-                if indexed:
-                    if video != selected.path.name:
-                        raise ValueError("Wrong video")
-                    extra["sha256"] = selected.sha256
-                    repeat = selected.player["repeat"]
-                    if self.path == "/queue":
-                        extra["repeat"] = repeat
-                    else:
-                        if type(args["t"]) not in (int, float) or not 0 <= args["t"] < selected.duration:
-                            raise ValueError("Outside video")
-                        target = args.get("repeat")
-                        valid_target = target is None
-                        if repeat:
-                            valid_target = (
-                                target is True
-                                if args["key"] == "u"
-                                else isinstance(target, str) and bool(target)
-                            )
-                        if not valid_target:
-                            raise ValueError("Wrong review mode")
-                        extra.update(
-                            fighter=args.get("fighter"), repeat=target, request_id=args.get("request_id")
-                        )
-                if self.path == "/mark":
-                    self.send(feedback.mark(fight, video, args["t"], args["key"], **extra))
-                else:
-                    self.send(feedback.queue(fight, video, **extra))
+            args = json.loads(raw)
+            if self.path == "/next":
+                self.send(feedback.contact_next(selected.plan))
+            elif self.path == "/save":
+                feedback.contact_save(
+                    selected.plan,
+                    args["key"],
+                    args["position"],
+                    args["control"],
+                    submission=args.get("submission", False),
+                    false_alarm=args.get("false_alarm", False),
+                    attacker=args.get("attacker"),
+                    sub_type=args.get("sub_type"),
+                    request_id=args.get("request_id"),
+                )
+                self.send(feedback.contact_next(selected.plan))
+            elif self.path == "/undo":
+                feedback.contact_undo(args.get("request_id"))
+                self.send(feedback.contact_next(selected.plan))
             else:
                 self.send_error(404)
-        except (
-            OSError,
-            ValueError,
-            TypeError,
-            IndexError,
-            KeyError,
-            ImportError,
-            RuntimeError,
-            AttributeError,
-        ) as e:
-            self.send({"error": str(e)})
+        elif self.path == "/frame" and not indexed:
+            import cv2
+
+            t = float(self.headers["Time"])
+            source = self.headers["Source"]
+            if not math.isfinite(t) or t < 0 or not source:
+                raise ValueError("Invalid source or clock")
+            frame = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
+            if frame is None:
+                raise ValueError("Invalid JPEG")
+            with self.server.video_lock:
+                if source != self.server.source or t <= self.server.previous:
+                    self.server.signal = feedback.Signal()
+                    self.server.source = source
+                self.server.previous = t
+                try:
+                    self.send(self.server.signal(frame, t))
+                except cv2.error:
+                    self.send({"error": "Check local video model"})
+        elif self.path in ("/mark", "/queue"):
+            args = json.loads(raw)
+            video = args["video"]
+            if not video or Path(video).name != video or video in (".", ".."):
+                raise ValueError("Use a video basename")
+            extra = {}
+            if indexed:
+                if video != selected.path.name:
+                    raise ValueError("Wrong video")
+                extra["sha256"] = selected.sha256
+                repeat = selected.player["repeat"]
+                if self.path == "/queue":
+                    extra["repeat"] = repeat
+                else:
+                    if type(args["t"]) not in (int, float) or not 0 <= args["t"] < selected.duration:
+                        raise ValueError("Outside video")
+                    target = args.get("repeat")
+                    valid_target = target is None
+                    if repeat:
+                        valid_target = (
+                            target is True if args["key"] == "u" else isinstance(target, str) and bool(target)
+                        )
+                    if not valid_target:
+                        raise ValueError("Wrong review mode")
+                    extra.update(
+                        fighter=args.get("fighter"), repeat=target, request_id=args.get("request_id")
+                    )
+            if self.path == "/mark":
+                self.send(feedback.mark(fight, video, args["t"], args["key"], **extra))
+            else:
+                self.send(feedback.queue(fight, video, **extra))
+        else:
+            self.send_error(404)
 
 
 def main():
