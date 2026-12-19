@@ -35,7 +35,17 @@ function table(b) {
     r.forEach((c, i) => tr.append($("td", typeof c === "number" ? "num" : "", cellText(c, rate[i], ratey && /interval/i.test(b.head[i])))));
     t.append(tr);
   });
-  if (b.rows.length) wrap.append(t);
+  if (b.rows.length) {
+    // a keyboard user can only scroll a wide table if its scroller can take focus
+    const scroller = $("div", "scroll");
+    scroller.tabIndex = 0;
+    scroller.setAttribute("role", "region");
+    scroller.setAttribute("aria-label", b.title);
+    scroller.style.overflowX = "auto";
+    t.style.display = "table";
+    scroller.append(t);
+    wrap.append(scroller);
+  }
   return wrap;
 }
 
