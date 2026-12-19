@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 from scipy.optimize import minimize
 
+from ufc_analyzer.inplay_training import save
 from ufc_analyzer.vision import labels
 
 POSITIONS = labels.POSITIONS
@@ -172,7 +173,7 @@ class PositionModel:
         for name in ("px_mean", "px_std", "cd_std", "cz_mean", "cz_std"):
             if hasattr(self, name):
                 blob[name] = getattr(self, name).tolist()
-        (folder / "model.json").write_text(json.dumps(blob, indent=1))
+        save(folder / "model.json", blob)
 
     @classmethod
     def load(cls, folder):

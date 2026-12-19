@@ -207,7 +207,10 @@ def main(argv=None):
         if out.resolve() == global_path.resolve():
             ap.error("--only cannot overwrite the global reproduction record")
     record = reproduce(only=args.only, ran_by=args.ran_by)
-    out.write_text(json.dumps(record, indent=1, default=str) + "\n")
+    with tempfile.TemporaryDirectory(dir=out.parent) as staging:
+        tmp = Path(staging) / out.name
+        tmp.write_text(json.dumps(record, indent=1, default=str) + "\n")
+        tmp.replace(out)
     print(record["verdict"], "-", record["note"])
     return 0 if record["verdict"] != "fail" else 1
 
