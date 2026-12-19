@@ -88,6 +88,10 @@ def reasons(model: LogisticModel, contrib: pd.Series, n: int = 2) -> tuple[str, 
     return "; ".join(side_1), "; ".join(side_2)
 
 
+def bout_day(start: pd.Timestamp) -> pd.Timestamp:
+    return start.tz_convert("America/New_York").tz_localize(None).normalize()
+
+
 def make_picks(card: pd.DataFrame, lm: LiveModel, now: pd.Timestamp) -> pd.DataFrame:
     """Predictions for the card's fights that haven't started (start more than 5 minutes away)."""
     rows = []
@@ -95,9 +99,7 @@ def make_picks(card: pd.DataFrame, lm: LiveModel, now: pd.Timestamp) -> pd.DataF
         if f.state != "pre" or f.start <= now + pd.Timedelta(minutes=5):
             continue
         a, b = lm.resolve(f.fighter_1), lm.resolve(f.fighter_2)
-        p, p_elo, contrib = lm.matchup(
-            a, b, f.start.tz_convert("America/New_York").tz_localize(None).normalize()
-        )
+        p, p_elo, contrib = lm.matchup(a, b, bout_day(f.start))
         edge_1, edge_2 = reasons(lm.model, contrib)
         has_odds = pd.notna(f.ml_1) and pd.notna(f.ml_2) and f.ml_1 != 0 and f.ml_2 != 0
         p_market = (
