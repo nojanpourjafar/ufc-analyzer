@@ -5,7 +5,18 @@ const $ = (tag, cls, text) => {
   if (text !== undefined) e.textContent = text;
   return e;
 };
-const fmt = (v) => (typeof v === "number" ? (Number.isInteger(v) ? String(v) : v.toFixed(3)) : v ?? "");
+const MINUS = "\u2212";
+const minus = (t) => t.replace(/-(?=\d)/g, MINUS);
+const fmt = (v) => (typeof v === "number" ? minus(Number.isInteger(v) ? String(v) : v.toFixed(3)) : v ?? "");
+const pc = (v) => minus((100 * v).toFixed(1)) + "%";
+const money = (v) => (v < 0 ? MINUS : "") + "$" + Math.abs(v).toFixed(2);
+const RATE = /F1|precision|recall|accuracy|acc\.|joint|share|agreement|^value$|^needed$/i;
+const NUM = /^(>= )?-?\d*\.\d+( to -?\d*\.\d+)?$/;
+// Rate columns, and the interval beside them, show percentages; every other number keeps three decimals.
+const asPct = (c) => c.replace(/-?\d*\.\d+/g, (n) => pc(+n)).replace(">=", "\u2265");
+const cellText = (c, rate, ci) =>
+  typeof c === "number" ? (rate && c >= 0 && c <= 1 && !Number.isInteger(c) ? pc(c) : fmt(c))
+    : typeof c === "string" && (rate || ci) && NUM.test(c) ? asPct(c) : minus(String(c ?? "")).replace(/^>= /, "\u2265 ");
 const LABEL = { passed: "Passed", failed: "Failed", "not yet": "Not yet", inconclusive: "Inconclusive" };
 
 function table(b) {
@@ -17,9 +28,11 @@ function table(b) {
   b.head.forEach((h) => { const th = $("th", "", h); th.setAttribute("scope", "col"); head.append(th); });
   t.append(head);
   if (!b.rows.length) wrap.append($("p", "empty", "not run yet"));
+  const rate = b.head.map((h) => RATE.test(h));
+  const ratey = rate.some(Boolean) && !b.head.some((h) => /gain|brier/i.test(h));
   b.rows.forEach((r) => {
     const tr = $("tr");
-    r.forEach((c) => tr.append($("td", typeof c === "number" ? "num" : "", fmt(c))));
+    r.forEach((c, i) => tr.append($("td", typeof c === "number" ? "num" : "", cellText(c, rate[i], ratey && /interval/i.test(b.head[i])))));
     t.append(tr);
   });
   if (b.rows.length) wrap.append(t);
@@ -60,7 +73,7 @@ function render(P) {
     const grid = $("div", "market");
     [
       [`${fmt(m.market_brier)} vs ${fmt(m.model_brier)}`, `Brier, Kalshi midpoint vs our model (lower is better), ${m.n} comparisons`],
-      [`${m.net < 0 ? "−" : ""}$${Math.abs(m.net).toFixed(2)}`, `Paper result on $${m.debit.toFixed(2)} staked, ${m.delay} s delay. Interval ${fmt(m.net_ci[0])} to ${fmt(m.net_ci[1])}`],
+      [money(m.net), `Paper result on ${money(m.debit)} staked, ${m.delay} s delay. Interval ${money(m.net_ci[0])} to ${money(m.net_ci[1])}`],
       [`${m.brier_gap > 0 ? "+" : ""}${fmt(m.brier_gap)}`, `Brier gap ${m.brier_gap > 0 ? "against us" : "in our favour"}, interval ${fmt(m.brier_gap_ci[0])} to ${fmt(m.brier_gap_ci[1])}.${m.brier_gap_ci[0] > 0 || m.net < 0 ? " No edge demonstrated." : ""}`],
     ].forEach(([big, small]) => { const d = $("div"); d.append($("strong", "big", big), $("span", "small", small)); grid.append(d); });
     hero.append(grid);
