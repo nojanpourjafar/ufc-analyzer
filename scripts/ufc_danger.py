@@ -8,9 +8,13 @@ sample size; below it the report lists what is missing.
 """
 
 import argparse
+import fcntl
 import json
+import os
+import shutil
 import sqlite3
 import sys
+import tempfile
 from collections import Counter
 from pathlib import Path
 
@@ -89,6 +93,38 @@ def fit_gated_heads(rows, founder, g3, *, horizon=dg.HORIZON):
     return heads
 
 
+def publish(out, events, stage, report):
+    """Keep the public filenames stable and switch all three with one rename."""
+    out.mkdir(parents=True, exist_ok=True)
+    run = Path(tempfile.mkdtemp(dir=out, prefix=".danger-"))
+    current = out / ".danger-current"
+    try:
+        (run / "labels.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+        stage.save(run)
+        (run / "report.json").write_text(report)
+        with (out / ".danger.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            paths = [out / name for name in ("labels.jsonl", "danger.json", "report.json")]
+            # Preserve legacy flat files while installing the links, even if interrupted.
+            if not current.is_symlink() and any(p.exists() for p in paths):
+                old = Path(tempfile.mkdtemp(dir=out, prefix=".danger-old-"))
+                for path in paths:
+                    if path.exists():
+                        (old / path.name).hardlink_to(path)
+                current.symlink_to(old.name)
+            link = run / "link"
+            for path in paths:
+                target = Path(current.name) / path.name
+                if not path.is_symlink() or path.readlink() != target:
+                    link.symlink_to(target)
+                    os.replace(link, path)
+            link.symlink_to(run.name)
+            os.replace(link, current)
+    except Exception:
+        shutil.rmtree(run)
+        raise
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--windows", type=Path, default=DATA / "danger" / "windows.jsonl")
@@ -102,8 +138,6 @@ def main(argv=None):
     p.add_argument("--draws", type=int, default=1000)
     args = p.parse_args(argv)
     events, covered, lengths = build_labels()
-    args.out.mkdir(parents=True, exist_ok=True)
-    dg.write_atomic(args.out / "labels.jsonl", "".join(json.dumps(e) + "\n" for e in events))
     report = {
         "label_counts": {
             f"{s}/{k}": n for (s, k), n in Counter((e["source"], e["kind"]) for e in events).items()
@@ -122,6 +156,7 @@ def main(argv=None):
     if args.horizon != dg.HORIZON:
         report["horizon"] = args.horizon
         report["g3_status"] = f"G3 requires a {dg.HORIZON:g} s horizon. This run is not a gate result."
+    heads = None
     if not rows:
         report["status"] = f"no windows at {args.windows}: perception output not available yet"
     else:
@@ -144,10 +179,11 @@ def main(argv=None):
             report.get("g3"),
             horizon=args.horizon,
         )
-        dg.DangerStage(heads, horizon=args.horizon).save(args.out)
-        report["trained_heads"] = [k for k, h in heads.items() if h]
-    dg.write_atomic(args.out / "report.json", json.dumps(report, indent=1))
-    print(json.dumps(report, indent=1))
+    stage = dg.DangerStage(heads, horizon=args.horizon)
+    report["trained_heads"] = [k for k, h in stage.heads.items() if h]
+    text = json.dumps(report, indent=1)
+    publish(args.out, events, stage, text)
+    print(text)
     return 0
 
 
