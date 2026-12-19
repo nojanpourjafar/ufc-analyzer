@@ -93,7 +93,9 @@ def make_picks(card: pd.DataFrame, lm: LiveModel, now: pd.Timestamp) -> pd.DataF
         if f.state != "pre" or f.start <= now + pd.Timedelta(minutes=5):
             continue
         a, b = lm.resolve(f.fighter_1), lm.resolve(f.fighter_2)
-        p, p_elo, contrib = lm.matchup(a, b, f.start.tz_convert(None).normalize())
+        p, p_elo, contrib = lm.matchup(
+            a, b, f.start.tz_convert("America/New_York").tz_localize(None).normalize()
+        )
         edge_1, edge_2 = reasons(lm.model, contrib)
         has_odds = pd.notna(f.ml_1) and pd.notna(f.ml_2) and f.ml_1 != 0 and f.ml_2 != 0
         p_market = (
@@ -114,8 +116,16 @@ def make_picks(card: pd.DataFrame, lm: LiveModel, now: pd.Timestamp) -> pd.DataF
     return pd.DataFrame(rows, columns=LOG_COLUMNS)
 
 
+def _bout_keys(log: pd.DataFrame) -> list[tuple]:
+    """One key per bout that ignores which fighter ESPN listed first."""
+    return [
+        (i, frozenset((name_key(a), name_key(b))))
+        for i, a, b in zip(log["fight_id"], log["fighter_1"], log["fighter_2"])
+    ]
+
+
 def read_log(path: Path) -> pd.DataFrame:
-    if not path.exists():
+    if not path.exists() or path.stat().st_size == 0:
         return pd.DataFrame(columns=LOG_COLUMNS)
     text_columns = ["fight_id", "event", "fighter_1", "fighter_2"]
     log = pd.read_csv(path, dtype=dict.fromkeys(text_columns, str), on_bad_lines="warn")
@@ -146,22 +156,24 @@ def read_log(path: Path) -> pd.DataFrame:
         finally:
             if tmp is not None:
                 tmp.unlink(missing_ok=True)
-    return log.assign(start=start, p_1=p_1, p_elo_1=p_elo_1, bout_order=order).loc[valid]
+    log = log.assign(start=start, p_1=p_1, p_elo_1=p_elo_1, bout_order=order).loc[valid]
+    # a bout an old file holds twice (fighters flipped) counts once, the first pick; the file is untouched
+    return log.loc[~pd.Series(_bout_keys(log), index=log.index).duplicated()]
 
 
 def append_picks(path: Path, picks: pd.DataFrame) -> tuple[pd.DataFrame, int]:
     """Add picks for fights not yet in the log; existing rows are never rewritten. Returns (log, added)."""
     log = read_log(path)
     # keyed on the fighters too: a late replacement keeps ESPN's fight id but is a new fight to predict
-    seen = set(zip(log["fight_id"], log["fighter_1"], log["fighter_2"]))
-    new = picks[[k not in seen for k in zip(picks["fight_id"], picks["fighter_1"], picks["fighter_2"])]]
+    seen = set(_bout_keys(log))
+    new = picks[[k not in seen for k in _bout_keys(picks)]]
     if new.empty:
         return log, 0
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists() and path.stat().st_size and not path.read_bytes().endswith(b"\n"):
         with path.open("a") as f:
             f.write("\n")  # a torn last row must not swallow the first new one
-    new.to_csv(path, mode="a", header=not path.exists(), index=False)
+    new.to_csv(path, mode="a", header=not path.exists() or path.stat().st_size == 0, index=False)
     return read_log(path), len(new)
 
 
