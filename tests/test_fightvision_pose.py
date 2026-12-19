@@ -232,6 +232,21 @@ def test_cut_keeps_slot_lost_when_shorts_do_not_verify(step, unverified):
     assert positions(update(3, [(40, BLUE), (240, RED)], 180)) == [40, 240]
 
 
+def test_elimination_fills_only_a_verified_lone_body(step):
+    tracker, _ = step
+    tracker.shape = (160, 320, 3)
+    people = [(np.array([40, 20, 32, 120.0]),) * 4, (np.array([240, 20, 32, 120.0]),) * 4]
+    costs = [[0.5, 0.9], [0.9, 0.2]]
+    # Slot 0 is empty, slot 1 holds body 1; body 0 is the only other body and is not ambiguous.
+    assert tracker._by_elimination(people, (None, 1), costs, 0.55, lambda i, j: True) == (0, 1)
+    # A body that fails the identity check (referee, drifted colours) never fills the slot.
+    assert tracker._by_elimination(people, (None, 1), costs, 0.55, lambda i, j: False) == (None, 1)
+    assert tracker._by_elimination(people, (None, 1), [[0.6, 0.9], [0.9, 0.2]], 0.55, lambda i, j: True) == (
+        None,
+        1,
+    )
+
+
 def test_round_cache_filters_breaks_and_stops_on_low_disk(clip, session, monkeypatch):
     import shutil
 

@@ -20,7 +20,7 @@ from .stages import DangerModel, Perceiver, StateModel, Tracker
 from .types import Body, ContactRegion, Frame, Tracks
 
 # Bump when pose assignment, broadcast filtering or sampling changes.
-TRACKER_VERSION = 9
+TRACKER_VERSION = 10
 POSE_ROW = np.dtype(
     [
         ("t", "f8"),
