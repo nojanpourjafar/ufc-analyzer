@@ -385,7 +385,8 @@ MATCHUP_JS = """<script>
   document.getElementById("fighter-list").innerHTML = names.map(n => `<option value="${esc(n)}">`).join("");
   const today = Date.now(), DAY = 864e5;
   const side = name => {
-    const f = M.fighters[name]; if (!f) return null;
+    if (!Object.hasOwn(M.fighters, name)) return null;
+    const f = M.fighters[name];
     const s = {}; M.side.forEach((k, i) => s[k] = f.v[i]);
     s.age = f.dob === null ? null : (today - f.dob) / (DAY * 365.25);
     s.days_since_last = f.last === null ? null : (today - f.last) / DAY;
@@ -417,9 +418,10 @@ MATCHUP_JS = """<script>
       </table></div>`;
     history.replaceState(null, "", "#" + encodeURIComponent(a) + "|" + encodeURIComponent(b));
   };
-  const [h1, h2] = decodeURIComponent(location.hash.slice(1)).split("|");
-  if (h1 && M.fighters[h1]) document.getElementById("f1").value = h1;
-  if (h2 && M.fighters[h2]) document.getElementById("f2").value = h2;
+  let [h1, h2] = [];
+  try { [h1, h2] = decodeURIComponent(location.hash.slice(1)).split("|"); } catch (e) {}
+  if (h1 && Object.hasOwn(M.fighters, h1)) document.getElementById("f1").value = h1;
+  if (h2 && Object.hasOwn(M.fighters, h2)) document.getElementById("f2").value = h2;
   ["f1", "f2"].forEach(id => document.getElementById(id).addEventListener("change", run));
   document.getElementById("swap").addEventListener("click", () => {
     const f1 = document.getElementById("f1"), f2 = document.getElementById("f2"); [f1.value, f2.value] = [f2.value, f1.value]; run();
