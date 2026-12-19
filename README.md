@@ -4,7 +4,7 @@
 [![live](https://github.com/nojanpourjafar/ufc-analyzer/actions/workflows/live.yml/badge.svg)](https://github.com/nojanpourjafar/ufc-analyzer/actions/workflows/live.yml)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](pyproject.toml)
 
-A walk-forward UFC fight predictor that grades itself against the bookmakers, plus a live in-fight model that can track fighters in video.
+I built a UFC fight predictor and tested it against the bookmakers. A separate in-fight model updates the odds between rounds while I work on tracking fighters from video.
 
 **[Live site](https://nojanpourjafar.github.io/ufc-analyzer/)** &middot; [Record](https://nojanpourjafar.github.io/ufc-analyzer/record.html) &middot;
 [Rankings](https://nojanpourjafar.github.io/ufc-analyzer/rankings.html) &middot; [Matchup](https://nojanpourjafar.github.io/ufc-analyzer/matchup.html) &middot;
@@ -18,77 +18,65 @@ A walk-forward UFC fight predictor that grades itself against the bookmakers, pl
 
 **What is interesting technically**
 
-- **A standalone model with no odds inputs.** It uses only what was known the night before a fight. The betting market is the benchmark it is scored against, never a feature, and each pick is committed before its card.
-- **Honest walk-forward evaluation.** Each year is predicted by a model trained on earlier years only, even the Elo K factor. It still loses to the market, and this README says so.
-- **Video pose tracking that withholds verdicts.** Pose, contact and position stages run on a laptop, and no verdict is reported until enough hand labels exist to score it. No gate has passed yet; see [Status and limits](#status-and-limits).
+- **No odds in the model.** It predicts from Elo, fighter profiles and prior bouts. Odds enter only when scoring the picks.
+- **Walk-forward testing.** Each annual fit uses earlier years. On fights with odds, the model trails the market by 4.5 percentage points.
+- **Video tracking with a held-out test.** I reserve 30% of windows for evaluation. [No video gate has passed](#status-and-limits), so video stays out of the forecasts.
 
 ## Contents
 
 - [Overview](#overview) · [Results](#results) · [Why it is built this way](#why-it-is-built-this-way) · [The live site](#the-live-site)
 - [Quick start](#quick-start) · [Predict a fight](#predict-a-fight) · [How it works](#how-it-works) · [Data](#data)
-- [Live fight model](#live-fight-model) · [Reading the fight from video](#reading-the-fight-from-video) · [Status and limits](#status-and-limits) · [In-play research](#in-play-research)
+- [Live fight model](#live-fight-model) · [Reading the fight from video](#reading-the-fight-from-video) · [Status and limits](#status-and-limits) · [In-play research](#in-play-research) · [Recent changes](#recent-changes)
 
 ## Overview
 
-Every UFC fight since 1993 goes through Elo ratings and a model built on fight stats. The model reads each fighter's age, reach, striking and grappling rates, experience and recent form, all taken from earlier fights only. Over 7,620 fights from 2010 to 2026 it picks the winner **60.6%** of the time, against 56.1% for Elo alone. Then it goes up against the betting market, and loses: bookmakers get 65.5% on the same fights. The point of the project is to measure that gap honestly, not to hide it.
+How much do age, reach, striking and grappling stats add to Elo? Across 7,620 decisive fights, the model picked **61.9%** of winners, compared with **56.1%** for Elo alone. It still loses to the bookmakers. On the 3,905 fights with odds, the model scored **61.0%** and the market **65.5%**.
 
 ## Results
 
+The [model card](docs/MODEL_CARD.md#pre-fight-model-changes-2026-12-19) covers 658 events from **2010-01-02 through 2026-12-05**. I chose the revised features after reviewing this history, so the improvement still needs confirmation on future cards.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/scoreboard-dark.png">
-  <img alt="Dot plots of accuracy and log loss: coin flip 51.1% and 0.693, Elo 55.8% and 0.686, model 59.6% and 0.670, betting market 65.5% and 0.613" src="docs/figures/scoreboard-light.png">
+  <img alt="Dot plots of accuracy and log loss: coin flip 51.1% and 0.693, Elo 55.8% and 0.686, model 61.0% and 0.663, betting market 65.5% and 0.613" src="docs/figures/scoreboard-light.png">
 </picture>
 
 | Fights | Predictor | Accuracy | Brier | Log loss |
 |---|---|---:|---:|---:|
 | 7,620 fights, 2010 to 2026 | Coin flip | 50.3% | 0.2500 | 0.6931 |
 | | Elo | 56.1% | 0.2448 | 0.6828 |
-| | **Model** | **60.6%** | **0.2337** | **0.6602** |
-| 3,905 fights with odds, 2010 to 2020 | Coin flip | 51.1% | 0.2500 | 0.6931 |
+| | **Model** | **61.9%** | **0.2308** | **0.6539** |
+| 3,905 with odds, 2010-03-21 to 2020-03-14 | Coin flip | 51.1% | 0.2500 | 0.6931 |
 | | Elo | 55.8% | 0.2461 | 0.6855 |
-| | Model | 59.6% | 0.2383 | 0.6704 |
+| | Model | 61.0% | 0.2347 | 0.6628 |
 | | **Betting market** | **65.5%** | **0.2124** | **0.6126** |
 
-Brier score and log loss measure the probabilities, not just the pick; lower is better. A coin flip scores 0.25 and 0.693.
+Lower Brier scores and log losses mean better probability estimates. The coin flip assigns 50% to each fighter. The scorer breaks a 50–50 tie by picking the first fighter alphabetically, so accuracy varies slightly by sample.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/calibration-dark.png">
-  <img alt="Calibration curves: model and market both track the diagonal from about 20% to 80%" src="docs/figures/calibration-light.png" width="49%">
-</picture>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/features-dark.png">
-  <img alt="Model weights: Elo rating and youth help most; absorbing strikes hurts; takedowns, strikes landed and strike defence help" src="docs/figures/features-light.png" width="49%">
-</picture>
-
-The model is well calibrated: fighters it gives 60 to 70% win 64% of the time. Its biggest signals are the Elo rating and **age**, where the younger fighter has a strong edge. After those come strikes absorbed per minute, takedown rate and striking output. Recent form and UFC experience come out slightly negative once Elo is known; they overlap with it, so the weights share credit.
+**Calibration depends on the range.** In 1,288 fights where the first fighter had a forecast between 60% and 70%, the average forecast was 64.4% and the win rate was 65.0%. At the high end the model was overconfident. Only 10 of 15 fighters in the [90% and above group](docs/MODEL_CARD.md#calibration-at-high-probabilities) won.
 
 ### Can it beat the bookmakers?
 
-No. Betting 1 unit every time the model disagreed with the market by 5 or more points would have lost 172 units over 3,023 bets (-5.7% per bet). The bigger the disagreement, the more often the market was right. Public stats are already priced in.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/bankroll-dark.png">
-  <img alt="Cumulative paper-betting profit falling from 0 to about -170 units between 2010 and 2020" src="docs/figures/bankroll-light.png">
-</picture>
+No. I simulated a one-unit bet whenever the model put a fighter’s win probability at least 5 percentage points above the market’s margin-adjusted estimate. The strategy **lost 84.2 units on 3,016 bets** (−2.8% ROI).
 
 ## Why it is built this way
 
-Most fight "prediction" projects quietly cheat. They train on the future, keep the source's winner-first ordering, or report accuracy with nothing to compare it to. This one is built around a stricter rule: **a prediction may only use what was known the night before the fight.**
+A walk-forward test can still leak results through the order of the fighters or the timing of rating updates. I use four checks.
 
-- **Walk-forward:** each year is predicted by a model trained only on earlier years. Even the Elo K factor is chosen from the past.
-- **No ordering leak:** ufcstats.com lists the winner first in 64% of fights, so the two fighters are put in alphabetical order before anything else happens.
-- **Same-card rule:** every fight on a card is predicted before any result from that card updates a rating.
-- **A real benchmark:** the market's no-vig odds, not just a coin flip.
+- Fit each year on earlier years. The model uses an Elo update factor of K = 96, chosen on pre-2010 fights. The standalone Elo benchmark selects K again each year using only prior results.
+- Sort fighters alphabetically. UFCStats lists the winner first in 64% of decisive fights.
+- Predict every fight on a date before updating ratings or stats with any result from that date.
+- Compare the model and market on exactly the same fights, with the bookmaker’s margin removed.
 
 ## The live site
 
 A [GitHub Actions job](.github/workflows/live.yml) runs every 3 hours. It downloads the latest results, reads the next card and its DraftKings lines from ESPN, predicts every fight with exactly the backtested model, and rebuilds **[the site](https://nojanpourjafar.github.io/ufc-analyzer/)**:
 
 - **The next card**, with the model's pick for every fight, Elo's and the market's, and the reasons ("higher Elo; younger").
-- **The record**, graded the day after each card, next to Elo and the market, plus the backtest year by year.
+- **The record**, graded as results arrive, next to Elo and the market, plus the backtest year by year.
 - **Rankings** by division, from Elo.
 - **A matchup tool**: pick any two fighters and the model runs in your browser.
-- **A time machine**: all 658 events since 2010 as the backtest saw them before the first fight.
+- **A time machine**: events since 2010 as the backtest saw them before the first fight.
 - **A case study** of what worked and where the market still wins.
 
 Each pick is an append-only row in [`predictions/picks.csv`](predictions/picks.csv). A fight's first pick is never changed, and fights within 5 minutes of starting are skipped, so the commit history proves every pick came first.
@@ -118,22 +106,24 @@ More things to run:
 
 ## Predict a fight
 
+Example run on 2026-12-19 with results through 2026-12-05. Ages and layoffs depend on the day you run it.
+
 ```
 $ python scripts/ufc_predict.py "Islam Makhachev" "Arman Tsarukyan"
 
-  Islam Makhachev   64.2%  ███████████████████
-  Arman Tsarukyan   35.8%  ███████████
+  Islam Makhachev   59.9%  ██████████████████
+  Arman Tsarukyan   40.1%  ████████████
 
-  Elo alone: 72.3% / 27.7%  (ratings 1966 vs 1800)
+  Elo alone: 77.4% / 22.6%  (ratings 2155 vs 1941)
 
   UFC fights                       19       13
   Win rate                        90%      80%
   Age                            35.1     30.2
   Reach (in)                       70       72
-  Sig. strikes landed/min        2.27     3.78
-  Sig. strikes absorbed/min      1.42     1.77
-  Takedowns/15 min               3.22     3.25
-  Days since last fight           117       82
+  Sig. strikes landed/min        2.23     3.87
+  Sig. strikes absorbed/min      1.93     2.29
+  Takedowns/15 min               2.95     2.83
+  Days since last fight           126       91
 ```
 
 Names are matched loosely, so `"Conor Mcgregr"` gets a "Did you mean: Conor McGregor?".
@@ -146,7 +136,7 @@ Names are matched loosely, so `"Conor Mcgregr"` gets a "Did you mean: Conor McGr
 | Elo | `ufc_analyzer/elo.py` | Ratings that start at 1500 and move after every fight, with draws as half a win |
 | Features | `ufc_analyzer/features.py` | Walks through history and describes each matchup as fighter A minus fighter B: Elo, age, reach, height, strike and takedown rates, defence, control time, finish rates, form, layoff |
 | Model | `ufc_analyzer/model.py` | Ridge-regularised logistic regression in plain numpy. With no intercept, swapping the fighters gives exactly 1 - p |
-| Backtest | `ufc_analyzer/backtest.py` | Refits every year on earlier fights only; picks the Elo K the same way |
+| Backtest | `ufc_analyzer/backtest.py` | Refits annually on earlier years and freezes the model’s Elo K before the first test year |
 | Market | `ufc_analyzer/market.py` | Matches odds to fights, removes the bookmaker margin, replays flat paper bets |
 | Scoring | `ufc_analyzer/evaluate.py` | Accuracy, Brier score, log loss, calibration |
 | Live | `ufc_analyzer/espn.py`, `live.py` | Reads the next card and its lines from ESPN, logs picks once, grades them |
@@ -156,9 +146,9 @@ The tests (`tests/`) run offline and check the rules that keep the backtest hone
 
 ## Data
 
-- **Results, fight stats, fighter profiles:** [Greco1899/scrape_ufc_stats](https://github.com/Greco1899/scrape_ufc_stats), a daily-updated scrape of [ufcstats.com](http://ufcstats.com). About 8,900 fights from 1993 on.
+- **Results, fight stats, fighter profiles:** [Greco1899/scrape_ufc_stats](https://github.com/Greco1899/scrape_ufc_stats), a daily-updated scrape of [ufcstats.com](http://ufcstats.com). 8,945 fights from 1993 through 2026-12-05.
 - **Next card and live lines:** ESPN's public scoreboard and odds API (DraftKings moneylines).
-- **Betting odds:** [OpenML dataset 43464](https://www.openml.org/d/43464) (CC BY 4.0), about 4,200 fights from March 2010 to March 2020. 3,905 of them matched to the results by both names and the date.
+- **Betting odds:** [OpenML dataset 43464](https://www.openml.org/d/43464) (CC BY 4.0), 4,240 rows from March 2010 to March 2020. I matched 3,905 to decisive fights by both names and dates within one day.
 
 Downloaded data goes into `data/` and is not committed.
 
@@ -169,7 +159,7 @@ Downloaded data goes into `data/` and is not committed.
 Ringside updates each fighter's chance to win, how the fight might end and the submission risk while it is going on. This is a replay of Gaethje vs Pimblett; the model only sees what had happened up to the cursor. **[Replay it yourself](https://nojanpourjafar.github.io/ufc-analyzer/ringside.html)** or [train and run it locally](INPLAY.md).
 
 - **Trained on** 11,164 completed rounds from 5,903 fights. After round one it picked the winner in 65.4% of 373 fights from 2026.
-- **Against live prices it loses.** Kalshi's market was more accurate on the matched fights, and the paper trades lost $5.23 on $77.23.
+- **The model lost to Kalshi in [historical replay](INPLAY.md#frozen-winner-experiment--2026-retrospective).** Across 266 fights, the market midpoint scored 0.1802 Brier against the model’s 0.2026. Paper trades lost $5.23 on $77.23.
 - **Video is still in progress.** The video pipeline below runs end to end but its models are untrained, so video does not affect these odds.
 
 ### Reading the fight from video
@@ -203,7 +193,7 @@ Every rule was fixed before any model was trained (`docs/MODEL_CARD.md`, `docs/D
 - Leave-one-fight-out, and also hold out every fight that shares a fighter with the test fight, so a model cannot learn a fighter's look.
 - A frozen audit set: random, non-overlapping 30% of windows, drawn outside the labeling queue. Audit labels never train any model.
 - Thresholds are tuned inside training folds only; reported scores use out-of-fold predictions.
-- Gates are fixed in advance (for example position macro-F1 of at least 0.75 and each class beating the best baseline by 0.05 F1 with a fight-level 95% interval).
+- Gates are fixed in advance (for example position macro-F1 of at least 0.75 and each supported class beating the best baseline by 0.05 F1 with a fight-level 95% interval).
 - A verdict is withheld unless every held-out window is scored in every fold, and per-fight scores are always shown.
 - A leakage test blocks odds, names and later events from any feature list, and a saved model with an unlisted feature will not load.
 
@@ -220,10 +210,10 @@ Run on one fight not used for tuning, at one sample per second and 640x360 (`scr
 | Pose model share of latency | 0.119 s of 0.136 s median |
 | Same output with the network blocked | yes; odds removed also checked |
 
-These are speed and robustness checks on untrained stages; the trading quotes in that run were synthetic, so its decisions are not evidence. Two other measurements:
+These are speed and robustness checks on untrained stages; the trading quotes in that run were synthetic, so its decisions are not evidence. Three other measurements:
 
-- **Contact region:** it contained the contact in 77 of 93 contact timestamps (82.8%) and appeared on at most 5 of 107 apart timestamps (a hand count from an earlier tracker version, kept as an upper bound). This is reported as measured; the 90% target was missed twice and retired as a requirement, not passed. Models therefore take the full frame, not a crop.
-- **Score-bug reader** (template matching, no OCR package): on 40 random frames checked by eye, bug present or absent was right 40 of 40. On the 30 frames with a bug, round 30 of 30, clock within a second 30 of 30, names 27 of 30. The templates were cut from other frames of the same eight broadcasts, so this shows it works on this footage, not on an unseen layout.
+- **Contact region.** In a hand check, tracker v6 enclosed the contact in 77 of 93 frames (82.8%). After two runs missed the 90% target, I switched to full frames. [Tracker v10](ufc_analyzer/vision/containment.json) drew a region on 82 of 93 contact frames and 13 of 107 apart frames. Those counts measure how often a box appeared, leaving its placement unverified.
+- **Score-bug reader** (template matching, no OCR package): on 40 frames checked by eye, bug present or absent was right 40 of 40. On the 30 frames with a bug, round 30 of 30, clock within a second 30 of 30, names 27 of 30. The templates were cut from other frames of the same eight broadcasts, so this shows it works on this footage, not on an unseen layout.
 - **Tracking in contact:** with RTMO-s and RTMO-m, no checked ground frame had both fighters (0 of 12), and clinch 1 of 28. This is why contact is handled as a region.
 
 #### What Ringside shows
@@ -238,7 +228,7 @@ The replay screen, run locally on archived or live fights, has:
 
 #### Labeling
 
-Hand labels are what the models are waiting for. The labeler (`python -m scripts.ufc_ringside --contact --open`) orders 3-second windows by likely contact across all fights, preloads the next clip, shows progress toward the minimums, and has **L** for "same as last". About 10% of windows come back blind so the founder's own consistency is measured (agreement and kappa, shown on the accuracy page once there are enough pairs). Check where labeling stands, and what to label next, with `python -m scripts.ufc_label_status`; the counts change as labels are added, so they are not copied here.
+Hand labels are what the models are waiting for. The labeler (`python -m scripts.ufc_ringside --contact --open`) orders 3-second windows by likely contact across all fights, preloads the next clip, shows progress toward the minimums, and has **L** for "same as last". About 10% of audit windows come back blind so I can measure how consistently I label them (agreement and kappa, shown on the accuracy page once there are enough pairs). Check where labeling stands, and what to label next, with `python -m scripts.ufc_label_status`; the counts change as labels are added, so they are not copied here.
 
 #### Safeguards
 
@@ -259,7 +249,7 @@ Install the video extra first: `pip install -e ".[vision]"`.
 | Track one video | `python scripts/ufc_fightvision.py cache <fight id>` |
 | Retrain and score | `python -m scripts.ufc_train_position`, then `ufc_danger`, `ufc_fight_state`, `ufc_reproduce`, `ufc_proof` |
 | Speed check | `python -m scripts.ufc_e2e` |
-| Check everything works (read-only, under 20 s) | `python -m scripts.ufc_doctor` |
+| Run diagnostics (read-only) | `python -m scripts.ufc_doctor` |
 
 The full ordered sequence, with footage setup, is in [INPLAY.md](INPLAY.md#fight-vision).
 
@@ -272,7 +262,7 @@ Ringside's momentum plot and Kalshi paper prices (win, KO and submission) in rou
 ### Video and Ringside
 
 - No video gate has passed. The position, control and danger models are untrained, so video does not affect the odds or any ranking.
-- More labels are needed before training means anything. The minimums are 200 contact windows over 5 fights, 100 clear control labels over 4 fights, and 30 submission attempts over 4 fights; `ufc_label_status` shows the live count.
+- The position and control tests need at least 200 contact windows across 5 fights, 100 clear control labels across 4 fights and 30 windows per scored class across 3 fights. Only audit windows count. The danger test needs 30 submission attempts across at least 4 fights.
 - Eight fights are in the pilot, so every result is a pilot result, not a performance claim.
 - Contact tracking, the weakest stage, and identity through clinches are open problems (figures above).
 - The market result is unchanged: the model lost to Kalshi on matched fights.
@@ -283,10 +273,20 @@ Model card and dataset record: [docs/MODEL_CARD.md](docs/MODEL_CARD.md), [docs/D
 
 - Fighters are matched by name. Two fighters who share a name share a history, and the few duplicate names in the profiles are left without height, reach or age.
 - The historical odds stop in March 2020, so the backtest's market comparison covers 2010 to 2020; the live record carries it forward.
-- Live picks are graded from ufcstats.com, which updates the day after a card. A pick whose fight is cancelled or whose names the two sources spell differently is marked "no result".
-- Debuts are guesses: a fighter's first UFC fight has no UFC history, and fights outside the UFC are not in the data.
+- Live picks are graded when UFCStats publishes results. Picks still unmatched after 3 days are marked "no result" and excluded from scoring.
+- The model flags UFC debuts, but it has no data on fights outside the UFC.
 - The source updates daily, so numbers drift slightly between runs.
 
 ## In-play research
 
 Open the offline dashboard with `python3 scripts/ufc_dashboard.py --open`. [INPLAY.md](INPLAY.md) covers the round models, receipt-time replay, video review, benchmarks and the evidence still needed to evaluate a trading edge.
+
+## Recent changes
+
+- The pre-fight model flags UFC debuts, halves the weight of older stats every 730 days and blends six rates with 15 minutes of baseline data. Live picks and the backtest now use the same pre-2010 Elo K.
+- Undo checks the label ID and revision so a stale tab can’t erase a newer edit. Failed saves offer a retry.
+- On phones, pick tables stack into cards. Links and status text meet AA contrast on both themes, and charts follow the selected theme.
+- The in-round model now trains on out-of-fold predictions. The round model excludes the fight’s entire date when making each training prediction.
+- The submission test (G3) counts a fresh alert every 30 seconds while a warning stays active, including for both baselines. There are still too few labeled attempts for a verdict.
+- Position weights, danger outputs and the reproduction report now save atomically.
+- Missing-data errors give the fetch command in one line. GitHub Actions links test failures to the file and line.
