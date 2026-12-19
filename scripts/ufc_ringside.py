@@ -596,13 +596,30 @@ def _video_hash(path, size, mtime, inode, device, ctime):
     return file_hash(Path(path))
 
 
+def pose_cache(item, base):
+    """(path, key, rows) of the pose cache for an index item; rows is None when absent. Doctor and page share this."""
+    from ufc_analyzer.vision import pipeline
+    from ufc_analyzer.vision.pose import DEFAULT_MODEL
+
+    live = item.get("live")  # same key as ufc_windows.load_tracks
+    sha = item.get("sha256")
+    if not sha:  # the raw index has no hashes; dataset.load_index adds them but hashes every video
+        source = Path(base) / item["path"]
+        stat = source.stat()
+        sha = _video_hash(
+            str(source), stat.st_size, stat.st_mtime_ns, stat.st_ino, stat.st_dev, stat.st_ctime_ns
+        )
+    return pipeline._cache(
+        sha, DEFAULT_MODEL, None, item["boxes"], live=live, boxes_at=item.get("boxes_at", live[0][0] + 3)
+    )
+
+
 def pose_for(video):
     """Stored skeletons for an indexed video file name, or None when no cache exists for the current tracker.
 
     Reads the pipeline's own cache through the same loader the windows use. Never decodes video."""
     from ufc_analyzer.vision import pipeline
     from ufc_analyzer.vision.dataset import INDEX
-    from ufc_analyzer.vision.pose import DEFAULT_MODEL
 
     item = (
         next((r for r in json.loads(INDEX.read_text()) if Path(r["path"]).name == video), None)
@@ -611,23 +628,8 @@ def pose_for(video):
     )
     if not item:
         return None
-    live = item.get("live")
-    try:  # same key as scripts/ufc_windows.load_tracks, so a tracker version bump hides old files
-        sha = item.get("sha256")
-        if not sha:  # the raw index has no hashes; dataset.load_index adds them but hashes every video
-            source = INDEX.parent / item["path"]
-            stat = source.stat()
-            sha = _video_hash(
-                str(source), stat.st_size, stat.st_mtime_ns, stat.st_ino, stat.st_dev, stat.st_ctime_ns
-            )
-        path, _, rows = pipeline._cache(
-            sha,
-            DEFAULT_MODEL,
-            None,
-            item["boxes"],
-            live=live,
-            boxes_at=item.get("boxes_at", live[0][0] + 3),
-        )
+    try:
+        path, _, rows = pose_cache(item, INDEX.parent)
         with np.load(path, allow_pickle=False) as z:
             size = z["size"].tolist() if "size" in z.files else None
     except (ValueError, KeyError, TypeError, IndexError, OSError):

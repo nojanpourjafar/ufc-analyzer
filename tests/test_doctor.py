@@ -4,20 +4,26 @@ import sqlite3
 import numpy as np
 
 from scripts import ufc_doctor
-from ufc_analyzer.vision.pipeline import TRACKER_VERSION
+from scripts.ufc_ringside import pose_cache
 
 BOXES, LIVE = [[1, 2, 3, 4], [5, 6, 7, 8]], [[0, 10]]
 
 
-def tree(tmp_path, version=TRACKER_VERSION):
+def tree(tmp_path, cache=True):
     (tmp_path / "videos").mkdir()
     (tmp_path / "pose").mkdir()
     (tmp_path / "labels").mkdir()
     (tmp_path / "videos" / "index.json").write_text(
-        json.dumps([{"fight_id": "f1", "boxes": BOXES, "live": LIVE}])
+        json.dumps(
+            [{"fight_id": "f1", "path": "f1.mp4", "boxes": BOXES, "live": LIVE}]
+        )  # no sha256, as in the raw index
     )
-    key = json.dumps([version, "v", "p", None, [[float(v) for v in b] for b in BOXES], LIVE, None])
-    np.savez(tmp_path / "pose" / "a.npz", key=key, rows=np.zeros(1))
+    (tmp_path / "videos" / "f1.mp4").write_bytes(b"not really a video")
+    if cache:  # filed under the content hash, exactly where the page looks
+        name, key, _ = pose_cache(
+            json.loads((tmp_path / "videos" / "index.json").read_text())[0], tmp_path / "videos"
+        )
+        np.savez(tmp_path / "pose" / name.name, key=key, rows=np.zeros(1))
     with sqlite3.connect(tmp_path / "archive.sqlite") as db:
         db.execute("create table markets(ticker text primary key,archive integer,metadata text)")
         db.executemany(
@@ -44,8 +50,8 @@ def test_current_cache_and_counts(tmp_path):
     assert not any(r["status"] == "FAIL" for r in rows if r["check"] in ("labels", "audit.json", "pose f1"))
 
 
-def test_stale_cache_warns_with_fix(tmp_path):
-    tree(tmp_path, TRACKER_VERSION - 1)
+def test_missing_cache_warns_with_build_command(tmp_path):
+    tree(tmp_path, cache=False)
     row = by(ufc_doctor.run(tmp_path), "pose f1")
     assert row["status"] == "WARN" and "ufc_fightvision.py cache f1" in row["fix"]
 

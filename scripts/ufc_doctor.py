@@ -110,11 +110,6 @@ def check_archive(data):
         yield FAIL, "archive", f"unreadable: {exc}", "rebuild the archive"
 
 
-def ident_of(boxes, live):
-    """Which fight a cache belongs to, from the boxes and live spans it was keyed on (no video hashing)."""
-    return json.dumps(boxes and [[float(v) for v in b] for b in boxes]), json.dumps(live)
-
-
 def check_pose(data):
     index_path = data / "videos" / "index.json"
     if not index_path.is_file():
@@ -129,28 +124,24 @@ def check_pose(data):
         fights = json.loads(index_path.read_text())
         import numpy as np
 
+        from scripts.ufc_ringside import pose_cache
         from ufc_analyzer.vision.pipeline import TRACKER_VERSION
     except (ValueError, ImportError) as exc:
         yield WARN, "pose caches", f"cannot check: {exc}", "fix the index / install the vision extra"
         return
-    seen = {}  # (boxes, live) -> newest tracker version found
-    for path in (data / "pose").glob("*.npz"):
-        try:
-            with np.load(path, allow_pickle=False) as npz:
-                key = json.loads(npz["key"].item())
-            ident = ident_of(key[4], key[5])
-            seen[ident] = max(seen.get(ident, -1), key[0])
-        except (OSError, EOFError, BadZipFile, ValueError, KeyError, IndexError, TypeError):
-            continue  # old-format or damaged cache: it simply does not count
     for item in fights:
-        ident = ident_of(item.get("boxes"), item.get("live"))
-        version, fight = seen.get(ident), item.get("fight_id")
-        if version == TRACKER_VERSION:
+        fight = item.get("fight_id")
+        fix = f"python scripts/ufc_fightvision.py cache {fight}"
+        try:  # the page's own key; the cache lives under this data dir, not the working directory
+            name, key, _ = pose_cache(item, index_path.parent)
+            with np.load(data / "pose" / name.name, allow_pickle=False) as npz:
+                found = npz["key"].item() == key and len(npz["rows"]) > 0
+        except (OSError, EOFError, BadZipFile, ValueError, KeyError, IndexError, TypeError):
+            found = False  # missing video or cache file, or a damaged cache: it does not count
+        if found:
             yield OK, f"pose {fight}", f"cache built for tracker v{TRACKER_VERSION}", ""
         else:
-            have = "no cache" if version is None else f"cache is v{version}"
-            fix = f"python scripts/ufc_fightvision.py cache {fight}"
-            yield WARN, f"pose {fight}", f"{have}, need v{TRACKER_VERSION}", fix
+            yield WARN, f"pose {fight}", f"no cache for tracker v{TRACKER_VERSION}", fix
 
 
 def check_labels(data):
