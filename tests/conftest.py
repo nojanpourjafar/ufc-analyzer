@@ -1,4 +1,14 @@
 import os
+import shutil
+from types import SimpleNamespace
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def roomy_disk(monkeypatch):
+    """Downloads refuse to start on a nearly full disk; tests must not depend on the machine's free space."""
+    monkeypatch.setattr(shutil, "disk_usage", lambda path: SimpleNamespace(free=100 * 1024**3))
 
 
 def pytest_runtest_logreport(report):
