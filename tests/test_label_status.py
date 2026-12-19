@@ -44,10 +44,12 @@ def test_pace_splits_sessions_and_ignores_undo(tmp_path):
         ],
     )
     p = ls.pace(path)
-    assert p == {"saves": 5, "sessions": 2, "median_seconds": 10}
+    # the first save was undone, so 4 count: gaps 20, 4970, 6
+    assert p == {"saves": 4, "sessions": 2, "median_seconds": 13}
 
 
-def test_status_counts_remaining_and_needed_fights(tmp_path):
+def test_status_counts_remaining_and_needed_fights(tmp_path, monkeypatch):
+    monkeypatch.setattr(ls, "MIN_SAVES", 1)
     path, audit = build(
         tmp_path,
         [
@@ -65,6 +67,12 @@ def test_status_counts_remaining_and_needed_fights(tmp_path):
     assert t["c"]["labeled"] == 0
     assert s["need_fights"]["contact"] == {"fights": ["c"], "short": 3}  # only c is left of the 3
     assert s["pace"]["median_seconds"] == 8 and s["hours_left"] > 0
+
+
+def test_small_samples_give_no_hours(tmp_path):
+    path, audit = build(tmp_path, [("a", 0, "clinch", "A", 0), ("a", 1, "clinch", "B", 8)])
+    s = ls.status(path, audit)
+    assert s["hours_left"] is None and "of 20" in ls.render(s)
 
 
 def test_blind_repeats_counted_and_render_fits(tmp_path):
