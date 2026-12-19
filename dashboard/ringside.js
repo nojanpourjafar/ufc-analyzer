@@ -10,7 +10,7 @@ const KIND = {"round start":"Start","round end":"End","takedown":"Takedown","tak
   "knockdown":"Knockdown","submission attempt":"Sub attempt","reversal":"Reversal"};
 const TYPES = ["Rear naked choke","Guillotine","Armbar","Triangle","Other"];
 let timelineRetry=0, offset=0, playing=false, busy=false, lastTick=performance.now(), recent=false, swapped=false;
-let d=null, line=[], moves=[], events=[], duration=0, livePoints=[];
+let hashed=false, d=null, line=[], moves=[], events=[], duration=0, livePoints=[];
 let fighter="a", typeIndex=0, marks=[];
 const noteEl=document.querySelector("output");
 let noteTimer;
@@ -241,14 +241,40 @@ async function update(){
     const settle=duration>0&&offset>=duration;
     const o=settle?Math.ceil(offset):Math.floor(offset);
     render(await (await fetch("/state?"+o,{method:settle?"POST":"GET",signal:AbortSignal.timeout(2500)})).json());
+    if(!hashed&&d?.replay&&line.length){hashed=true;applyHash();}
   }catch{show("notice","Monitor disconnected · showing the last good frame");for(const id of ["likely","value"])show(id,"No pick · disconnected");}
   finally{busy=false;}
 }
-$("reset").onclick=()=>{pause();rewound(0);offset=0;update();};
-$("forward").onclick=()=>{offset+=60;update();};
+$("reset").onclick=()=>{pause();rewound(0);offset=0;update();syncHash();};
+$("forward").onclick=()=>{offset+=60;update();syncHash();};
 $("full").onclick=()=>setRange(false);$("recent").onclick=()=>setRange(true);
 function setRange(r){recent=r;$("recent").setAttribute("aria-pressed",String(r));$("full").setAttribute("aria-pressed",String(!r));if(d&&!d.review)renderPlot();}
-function jump(to){rewound(to);offset=to;update();}
+function jump(to){rewound(to);offset=to;update();syncHash();}
+// Shareable moment: #t=R1-2:30 (round, clock remaining) or #t=150 (fight seconds); anything else is ignored.
+function parseMoment(h){
+  const m=/^#t=(?:R([1-5])-(\d{1,2}):([0-5]\d)|(\d+(?:\.\d+)?))$/i.exec(h||"");
+  if(!m)return null;
+  if(m[4]!==undefined)return Number(m[4]);
+  const left=Number(m[2])*60+Number(m[3]);
+  return left>300?null:Number(m[1])*300-left;
+}
+function warp(from,to,v){ // line is sorted in both o and s, so one interpolation serves both directions
+  const i=line.findLastIndex(p=>p[from]<=v);
+  if(i<0)return line.length?0:null;
+  const a=line[i],b=line[i+1];
+  return b&&b[from]>a[from]?a[to]+(b[to]-a[to])*(v-a[from])/(b[from]-a[from]):a[to];
+}
+function syncHash(){
+  const s=warp("o","s",offset);
+  if(s==null||!d?.replay)return;
+  const n=Math.min(5,Math.max(1,Math.ceil(s/300))),left=Math.max(0,n*300-s);
+  history.replaceState(null,"","#t=R"+n+"-"+mmss(left));
+}
+function applyHash(){
+  const s=parseMoment(location.hash),o=s==null||!d?.replay?null:warp("s","o",s);
+  if(o!=null)jump(Math.min(duration||o,o));
+}
+addEventListener("hashchange",applyHash);
 $("plot").onclick=e=>{
   if(!d?.replay||!duration)return;
   const box=e.currentTarget.getBoundingClientRect(),f=(e.clientX-box.left)/box.width;
@@ -436,7 +462,7 @@ async function queue(){
 }
 const commands={
   p:toggle,
-  b(){if(!d?.replay)return say("Replay needs a replay session");setRange(true);rewound(Math.max(0,offset-120));offset=Math.max(0,offset-120);playing=true;lastTick=performance.now();show("play","Pause");update();say("Replaying the last two minutes");},
+  b(){if(!d?.replay)return say("Replay needs a replay session");setRange(true);rewound(Math.max(0,offset-120));offset=Math.max(0,offset-120);playing=true;lastTick=performance.now();show("play","Pause");update();syncHash();say("Replaying the last two minutes");},
   f:sellAll,
   v:()=>buy("value"),
   l:()=>buy("likely"),
