@@ -240,15 +240,15 @@ class Fight:
         won = [side for side, r in self.results.items() if r == "yes"]
         if len(won) != 1:
             return None
-        hit = [
-            kind
-            for (side, kind), b in self.methods.items()
-            if side == won[0] and getattr(b, "result", None) == "yes"
-        ]
-        done = self.methods and all(
-            getattr(b, "result", None) in ("yes", "no") for b in self.methods.values()
-        )
-        return {"winner": won[0], "method": hit[0] if hit else "decision" if done else None}
+        winner = won[0]
+        results = {
+            kind: getattr(self.methods.get((winner, kind)), "result", None) for kind in METHODS.values()
+        }
+        hits = [kind for kind, result in results.items() if result == "yes"]
+        method = hits[0] if len(hits) == 1 else None
+        if all(result == "no" for result in results.values()):
+            method = "decision"
+        return {"winner": winner, "method": method}
 
     def settle(self):
         """Once the replay reaches the official result, close open paper positions at what Kalshi paid."""

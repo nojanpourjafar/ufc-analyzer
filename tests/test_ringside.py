@@ -380,6 +380,8 @@ def test_outcome_names_winner_and_method_only_from_stored_results():
     f.results = {"a": "no", "b": "yes"}
     assert f.outcome() == {"winner": "b", "method": None}
     f.methods = {("b", "sub"): SimpleNamespace(result="no"), ("a", "ko"): SimpleNamespace(result="no")}
+    assert f.outcome() == {"winner": "b", "method": None}  # the winner's KO market is missing: no guess
+    f.methods[("b", "ko")] = SimpleNamespace(result="no")
     assert f.outcome() == {"winner": "b", "method": "decision"}
     f.methods[("b", "sub")].result = "yes"
     assert f.outcome() == {"winner": "b", "method": "sub"}

@@ -229,8 +229,8 @@ def test_outcome_text_for_winner_and_method(tmp_path, monkeypatch):
     # every method settled "no" means it went to the judges
     m = [(k, s, "no") for k, s, _ in m]
     assert archive(tmp_path / "x", monkeypatch, methods=m).outcome() == {"winner": "a", "method": "decision"}
-    # a method market still unsettled leaves the method unknown
-    m[3] = ("sub", "b", "")
+    # a winner's method market still unsettled leaves the method unknown
+    m[1] = ("sub", "a", "")
     assert archive(tmp_path / "y", monkeypatch, methods=m).outcome() == {"winner": "a", "method": None}
     assert archive(tmp_path / "z", monkeypatch).outcome() == {"winner": "a", "method": None}
     assert archive(tmp_path / "w", monkeypatch, results=("no", "yes")).outcome()["winner"] == "b"
