@@ -135,9 +135,24 @@ function show(next) {
   preload(view.upcoming);
   status("Ready");
 }
+// A label may only be saved once this window's clip is cued and has been on screen for half a second.
+let armedKey = null, armTimer;
+function arm(item) {
+  clearTimeout(armTimer);
+  armTimer = setTimeout(() => {
+    if (view?.item?.key === item.key && !clip.seeking && clip.readyState >= 2) armedKey = item.key;
+  }, 500);
+}
 function load(item) {
   const src = "/video?" + item.fight;
-  const go = () => { clip.currentTime = item.t0; clip.play().catch(() => {}); };
+  armedKey = null;
+  clearTimeout(armTimer);
+  const go = () => {
+    clip.playbackRate = Number($("speed").value);
+    clip.addEventListener("seeked", () => arm(item), {once: true});
+    clip.currentTime = item.t0;
+    clip.play().catch(() => {});
+  };
   if (spare.dataset.key === item.key && spare.dataset.ready) {  // already buffered and cued: swap, no wait
     [clip, spare] = [spare, clip];
     clip.hidden = false;
@@ -145,6 +160,7 @@ function load(item) {
     spare.pause();
     clip.playbackRate = Number($("speed").value);
     clip.play().catch(() => {});
+    arm(item);
   } else if (clip.getAttribute("src") === src && clip.readyState) go();
   else { clip.src = src; clip.addEventListener("loadedmetadata", go, {once: true}); }
 }
@@ -164,10 +180,11 @@ function preload(item) {
 }
 for (const v of [clip, spare]) v.ontimeupdate = () => {
   const item = view?.item;
-  if (v === clip && item && v.currentTime >= item.t1) v.currentTime = item.t0;
+  if (v === clip && item && v.currentTime >= item.t1 - 0.25) v.currentTime = item.t0;
 };
 async function submit() {
   if (saving || !view.item) return;
+  if (armedKey !== view.item.key) return status("Window still loading · key ignored, press again");
   if (!choice.position) return status("Choose a position first");
   if (choice.position !== "apart" && !choice.control) return status("Choose who has control (1 A, 2 B, 3 none, 4 unclear)");
   saving = true;
