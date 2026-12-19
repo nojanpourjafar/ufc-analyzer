@@ -589,8 +589,8 @@ def bug_for(video, t):
 
 
 @functools.lru_cache(maxsize=32)
-def _video_hash(path, size, mtime):
-    """Content hash of an indexed video, computed once per file version (size and mtime key the cache)."""
+def _video_hash(path, size, mtime, inode, device, ctime):
+    """Content hash of an indexed video, computed once per file version."""
     from ufc_analyzer.vision.dataset import file_hash
 
     return file_hash(Path(path))
@@ -617,7 +617,9 @@ def pose_for(video):
         if not sha:  # the raw index has no hashes; dataset.load_index adds them but hashes every video
             source = INDEX.parent / item["path"]
             stat = source.stat()
-            sha = _video_hash(str(source), stat.st_size, stat.st_mtime_ns)
+            sha = _video_hash(
+                str(source), stat.st_size, stat.st_mtime_ns, stat.st_ino, stat.st_dev, stat.st_ctime_ns
+            )
         path, _, rows = pipeline._cache(
             sha,
             DEFAULT_MODEL,
