@@ -107,6 +107,8 @@ python scripts/ufc_fetch.py          # download every UFC result, fight stats, f
 python scripts/ufc_backtest.py       # the full walk-forward backtest (a few seconds)
 ```
 
+On a checkout without `data/`, the scripts stop with a one-line message naming the missing file and the command that fetches it.
+
 More things to run:
 
 - **Predict the next card and rebuild the site:** `python scripts/ufc_live.py`, then open `docs/index.html`.
