@@ -14,7 +14,7 @@ export UFC_CONTACT_LABELS=/tmp/demo-contact.jsonl   # step 4 only: keeps your re
 
 Run one server at a time and stop it (Ctrl-C) before the next step. Use `--port 8791` if 8765 is busy. The accuracy page (step 6) now has its own default, 8770.
 
-> **Known gap in step 2 (skeletons):** `ufc_doctor` reports every pose cache as built for the current tracker, but the page still says "pose not built for this tracker version" and draws no skeletons or contact region, because the page's pose lookup does not find the stored caches. Rebuilding does not help (the caches are current). Until that is fixed, do not promise skeletons live: show them in the README GIF (`docs/figures/fight-vision.gif`) and use step 2 for the score bug only.
+
 
 ---
 
@@ -44,7 +44,7 @@ python scripts/ufc_ringside.py --replay 600058947/401867610 --open
 1. Under "No video loaded" click **Choose File** and pick `data/videos/GREATEST FLYWEIGHT FIGHT OF ALL TIME_ _ Joshua Van vs Tatsuro Taira.mp4`.
 2. Seen: the footage appears and the empty-state text is replaced by the file name. Click the video (or press play in its controls).
 3. The first ~20 s are an intro, so the line under the video reads "Graphic · not seen". Drag the video to about 11:50 (R3, 4:1x on the bug) and it reads **"Graphic ok · Video: R3 4:09 · Joshua Van vs Tatsuro Taira · Replay clock R1 5:00"** (the seconds follow the video). That is the broadcast score bug, read for display only; the second clock is labelled, not aligned. Near the very end of the file it reads "Video: no clock".
-4. Skeletons and the contact region: not drawn today. The note at the bottom right of the video says "pose not built for this tracker version" (see the gap above). When fixed it will read "Pose from stored samples · one per second".
+4. Skeletons: both fighters are drawn on the video from the stored samples, and the note at the bottom right reads "Pose sample at 20:12 · 1221 samples" (the time follows the video).
 5. Say what is true: the header still says "Replay clock · Round 1 of 5" while the video is in round 3 (the graphic line shows both). Press **+60 s** until the header reads Round 3 if you want them to agree (this alignment was not rehearsed). Win chances stay unchanged by the video. The position and danger panels read "not trained yet"; video does not change the odds.
 
 ## 3. Paper trade and settlement (about 1 min)
@@ -116,7 +116,7 @@ Say: this proves it runs and survives with the network off. The quote was synthe
 
 ## Bugs and rough edges, by step
 
-1. **Step 2, no skeletons right now.** Open: the pose lookup behind the page does not find the stored caches, although they are current (see the gap above).
+1. **Step 2, no skeletons.** Fixed: the page now finds the stored caches for videos the raw index has no hash for.
 2. **Step 2, two clocks.** Fixed by labelling, not aligning: the header says "Replay clock", the graphic line says "Video: R3 4:14" and adds the replay clock when they differ.
 3. **Step 1/3, "Models not trained yet".** Fixed: the notice says win chances come from the trained round model and lists which video parts are untrained; the submission block is headed "Submission watch".
 4. **Step 3, ended screen.** Fixed: the header names the winner and, where the method markets settled, the method ("by decision" means both method markets paid no).
