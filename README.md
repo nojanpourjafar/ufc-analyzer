@@ -73,7 +73,46 @@ These are speed and robustness checks on untrained stages; the trading quotes in
 - **Score-bug reader** (template matching, no OCR package): on 40 random frames checked by eye, bug present or absent was right 40 of 40. On the 30 frames with a bug, round 30 of 30, clock within a second 30 of 30, names 27 of 30. The templates were cut from other frames of the same eight broadcasts, so this shows it works on this footage, not on an unseen layout.
 - **Tracking in contact:** with RTMO-s and RTMO-m, no checked ground frame had both fighters (0 of 12), and clinch 1 of 28. This is why contact is handled as a region.
 
-**Status.** No video gate has passed. The position, control and danger models are untrained: they need more hand labels than exist so far, and the minimum counts (200 contact windows over 5 fights, 100 clear control labels, 30 submission attempts over 4 fights) are not met. The market result above is unchanged: video cannot change a ranking until it improves unseen fights. Labeling, retraining and the accuracy page are in [INPLAY.md](INPLAY.md#fight-vision); the model card and dataset record are in [docs/MODEL_CARD.md](docs/MODEL_CARD.md) and [docs/DATASET.md](docs/DATASET.md).
+**What Ringside shows.** The replay screen, run locally on archived or live fights, has:
+
+- **Input health:** whether the score bug and the file's audio track are present, so a blank reading has a stated reason.
+- **Score bug:** round, clock and fighter names read from the broadcast graphic (display only).
+- **KO and submission prices** per fighter from stored Kalshi method markets. When a market had no price yet, the screen says "no quote yet" instead of guessing; `python scripts/ufc_inplay.py methods` collects them for archived fights.
+- **Momentum plot** that works from the keyboard as well as the mouse.
+- **Paper trading** with a persisted ledger. Positions settle per contract at what Kalshi actually paid, including 50/50 resolutions for ties and no contests. A fight cancelled for more than two weeks (Kalshi pays a "fair price" that cannot be known offline) stays unsettled rather than getting an invented price. The ledger is locked across processes and settlement can be repeated safely.
+
+**Labeling.** Hand labels are what the models are waiting for. The labeler (`python -m scripts.ufc_ringside --contact --open`) orders 3-second windows by likely contact across all fights, preloads the next clip, shows progress toward the minimums, and has **L** for "same as last". About 10% of windows come back blind so the founder's own consistency is measured (agreement and kappa, shown on the accuracy page once there are enough pairs). Check where labeling stands, and what to label next, with `python -m scripts.ufc_label_status`; the counts change as labels are added, so they are not copied here.
+
+**Safeguards.**
+
+- Scoring: a verdict is withheld unless every held-out window is scored; audit labels never train; reported scores are out-of-fold only; a window whose features are unreadable or not finite abstains rather than getting a guess.
+- Files: JSON writes go through a temp file and fsync, label and ledger writes are locked across processes, and the label log is validated on read and write.
+- Server: Ringside binds to loopback only, checks the Host and Origin headers, accepts settlement only by POST (never from a GET), and never takes file paths from the browser.
+
+**Run it.** `pip install -e ".[vision]"` first.
+
+| To | Command |
+|---|---|
+| Replay a fight | `python scripts/ufc_ringside.py --open` |
+| Label footage | `python -m scripts.ufc_ringside --contact --open` |
+| See labeling progress | `python -m scripts.ufc_label_status` |
+| Track one video | `python scripts/ufc_fightvision.py cache <fight id>` |
+| Retrain and score | `python -m scripts.ufc_train_position`, then `ufc_danger`, `ufc_fight_state`, `ufc_reproduce`, `ufc_proof` |
+| Speed check | `python -m scripts.ufc_e2e` |
+
+The full ordered sequence, with footage setup, is in [INPLAY.md](INPLAY.md#fight-vision).
+
+<!-- A second figure, docs/figures/ringside.png (Ringside with KO and submission prices), can go here once that file exists. -->
+
+### Status and limits
+
+- No video gate has passed. The position, control and danger models are untrained, so video does not affect the odds or any ranking.
+- More labels are needed before training means anything. The minimums are 200 contact windows over 5 fights, 100 clear control labels over 4 fights, and 30 submission attempts over 4 fights; `ufc_label_status` shows the live count.
+- Eight fights are in the pilot, so every result is a pilot result, not a performance claim.
+- Contact tracking, the weakest stage, and identity through clinches are open problems (figures above).
+- The market result is unchanged: the model lost to Kalshi on matched fights.
+
+Model card and dataset record: [docs/MODEL_CARD.md](docs/MODEL_CARD.md), [docs/DATASET.md](docs/DATASET.md).
 
 ## Why
 
