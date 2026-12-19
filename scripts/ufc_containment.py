@@ -1,7 +1,7 @@
-"""Measure contact-region containment with continuous 1 Hz tracking, replayed from recorded detections.
+"""Measure contact-region presence with continuous 1 Hz tracking, replayed from recorded detections.
 
     python -m scripts.ufc_containment record DIR     # decode once per fight, store pose detections
-    python -m scripts.ufc_containment score DIR      # replay tracking (seconds, no decode) and score
+    python -m scripts.ufc_containment score DIR      # replay tracking from cached images and score
 
 A cold per-frame replay (fresh tracker on each of the 25 frozen frames) under-reports: production carries
 the contact region from one second to the next, so only continuous replay matches the cached tracks.
@@ -126,7 +126,7 @@ def _tracker(boxes):
 
 
 def score(folder):
-    hits = false = 0
+    present = false = 0
     both = total = 0
     parts = []
     for item in load_index(INDEX):
@@ -145,12 +145,13 @@ def score(folder):
                 f += on
         both += sum(all(s == "tracked" for s in r[1][1]) for r in rows)
         total += len(rows)
-        hits, false = hits + h, false + f
+        present, false = present + h, false + f
         parts.append(f"{fid}:{h}/{len(contact)}({f})")
-    print(f"containment {hits}/93 ({hits / 93:.1%}); region on {false}/107 apart frames")
+    print(f"region presence {present}/93 ({present / 93:.1%}) contact frames; {false}/107 apart frames")
+    print("verified overlap: unknown (contact timestamps have no reference boxes)")
     print(f"both fighters tracked on {both}/{total} live samples")
     print(" ".join(parts))
-    return hits, false
+    return present, false
 
 
 if __name__ == "__main__":
