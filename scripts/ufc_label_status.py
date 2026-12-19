@@ -26,6 +26,9 @@ def pace(path):
             events.append(json.loads(line))
         except ValueError:
             continue
+    events = [
+        r for r in events if isinstance(r, dict) and ("undo" in r or "id" in r)
+    ]  # malformed rows can't be undone
     stamps = [
         float(r["received"]) for r in survivors(events) if r.get("source") == "person" and "received" in r
     ]
