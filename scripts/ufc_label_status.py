@@ -6,6 +6,7 @@ python -m scripts.ufc_label_status [--json] [--labels PATH] [--audit PATH]
 import argparse
 import itertools
 import json
+import math
 import statistics
 from pathlib import Path
 
@@ -29,9 +30,16 @@ def pace(path):
     events = [
         r for r in events if isinstance(r, dict) and ("undo" in r or "id" in r)
     ]  # malformed rows can't be undone
-    stamps = [
-        float(r["received"]) for r in survivors(events) if r.get("source") == "person" and "received" in r
-    ]
+    stamps = []
+    for row in survivors(events):
+        if row.get("source") != "person":
+            continue
+        try:
+            stamp = float(row.get("received"))
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if math.isfinite(stamp):
+            stamps.append(stamp)
     stamps.sort()
     gaps = [b - a for a, b in itertools.pairwise(stamps)]
     within = [g for g in gaps if g <= GAP]
