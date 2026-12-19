@@ -96,7 +96,7 @@ def test_move_delay_uses_only_quotes_seen_so_far():
     )
 
 
-def test_torn_line_does_not_swallow_the_next_trade_and_a_draw_refunds(tmp_path):
+def test_torn_line_does_not_swallow_the_next_trade_and_a_draw_pays_fifty_cents(tmp_path):
     led = paper.Ledger(tmp_path, "s4")
     led.trade("buy", "a", 10, 0.40, R, "c", 1.0)
     led.path.write_text(led.path.read_text() + '{"ts": 1, "cl')
@@ -104,4 +104,39 @@ def test_torn_line_does_not_swallow_the_next_trade_and_a_draw_refunds(tmp_path):
     led.trade("buy", "b", 5, 0.30, R, "c", 2.0)
     assert [t["side"] for t in paper.Ledger(tmp_path, "s4").trades] == ["a", "b"]
     rows = led.settle(None, "c", 3.0, "No contest")
-    assert [(r["side"], r["price"]) for r in rows] == [("a", 0.4), ("b", 0.3)]
+    assert [(r["side"], r["price"]) for r in rows] == [("a", 0.5), ("b", 0.5)]
+
+
+def test_tie_settles_at_fifty_cents_both_sides(tmp_path):
+    led = paper.Ledger(tmp_path, "tie")
+    led.trade("buy", "a", 10, 0.40, R, "R1", 1.0)
+    led.settle(None, "R3", 2.0, "draw")
+    s = led.summary({})
+    assert s["pnl"] == pytest.approx(10 * (0.50 - 0.40) - paper.fee(10, 0.40))
+
+
+def test_cancelled_fight_settles_at_the_price_kalshi_paid(tmp_path):
+    led = paper.Ledger(tmp_path, "fair")
+    led.trade("buy", "a", 10, 0.40, R, "R1", 1.0)
+    led.settle(None, "R1", 2.0, "cancelled", payouts={"a": 0.47, "b": 0.53})
+    s = led.summary({})
+    assert s["pnl"] == pytest.approx(10 * (0.47 - 0.40) - paper.fee(10, 0.40))
+
+
+def test_no_buys_after_settle(tmp_path):
+    led = paper.Ledger(tmp_path, "done")
+    led.trade("buy", "a", 1, 0.40, R, "R1", 1.0)
+    led.settle("a", "R3", 2.0, "win")
+    with pytest.raises(ValueError):
+        led.trade("buy", "a", 1, 0.40, R, "R3", 3.0)
+    assert led.positions() == {}
+
+
+def test_load_skips_torn_and_malformed_rows(tmp_path):
+    good = paper.Ledger(tmp_path, "bad")
+    good.trade("buy", "a", 2, 0.40, R, "R1", 1.0)
+    with good.path.open("a") as f:
+        f.write('{"ts": 1}\n[1]\n{"ts": 1, "action": "buy", "side": "a", "qty": 1, "pri\n')
+    led = paper.Ledger(tmp_path, "bad")
+    assert len(led.trades) == 1
+    assert led.summary({"a": 0.4})["positions"][0]["qty"] == 2

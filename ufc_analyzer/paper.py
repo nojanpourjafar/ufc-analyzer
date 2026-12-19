@@ -46,6 +46,18 @@ def median(values):
     return None if not v else v[n // 2] if n % 2 else (v[n // 2 - 1] + v[n // 2]) / 2
 
 
+def _valid(r):
+    num = (int, float)
+    return (
+        isinstance(r, dict)
+        and r.get("action") in ("buy", "sell", "settle")
+        and r.get("side") in SIDES
+        and type(r.get("qty")) is int
+        and r["qty"] > 0
+        and all(isinstance(r.get(k), num) and math.isfinite(r[k]) for k in ("price", "fee", "ts"))
+    )
+
+
 class Ledger:
     def __init__(self, root, session):
         self.path = Path(root) / (re.sub(r"[^A-Za-z0-9_.-]", "_", session) + ".jsonl")
@@ -55,9 +67,11 @@ class Ledger:
         if self.path.exists():
             for line in self.path.read_text().splitlines():
                 try:
-                    self.trades.append(json.loads(line))
+                    row = json.loads(line)
                 except ValueError:
-                    pass  # shortcut: a line torn by a crash is skipped, not repaired
+                    continue  # shortcut: a line torn by a crash is skipped, not repaired
+                if _valid(row):
+                    self.trades.append(row)
 
     def fork(self):
         """A fresh ledger beside this one for a rewound timeline. This file is left as it is."""
@@ -67,12 +81,13 @@ class Ledger:
             n += 1
         return Ledger(self.path.parent, f"{base}-r{n}")
 
-    def settle(self, winner, clock, now, reason):
-        """Close every open position at 100c (the winning side) or 0c; no winner refunds the cost. No fee."""
+    def settle(self, winner, clock, now, reason, payouts=None):
+        """Close every open position at 100c (the winning side) or 0c. With no winner, pay each side the
+        dollars Kalshi settled at (payouts, e.g. 0.50 for a tie), defaulting to 50c. No fee."""
         rows = []
         with self.lock:
             for side, h in self.positions().items():
-                price = h["avg"] if winner is None else 1.0 if side == winner else 0.0
+                price = (payouts or {}).get(side, 0.5) if winner is None else 1.0 if side == winner else 0.0
                 rows.append(
                     self._append(
                         {
@@ -120,6 +135,8 @@ class Ledger:
         if not isinstance(price, float) or not math.isfinite(price) or not 0 < price < 1:
             raise ValueError("No usable price")
         with self.lock:
+            if any(t["action"] == "settle" for t in self.trades):
+                raise ValueError("Session is settled")
             if action == "sell" and qty > self.positions().get(side, {"qty": 0})["qty"]:
                 raise ValueError("Not enough contracts to sell")
             return self._append(
