@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import csv
 import io
+import os
 import re
 import urllib.request
 from pathlib import Path
@@ -227,8 +228,23 @@ def fetch_all(data_dir: str = "data") -> dict:
     }
     out = Path(data_dir)
     out.mkdir(parents=True, exist_ok=True)
-    for name, df in tables.items():
-        df.to_csv(out / name, index=False)
+    old = out / "fights.csv"
+    if old.exists():
+        before = max(sum(1 for _ in old.open()) - 1, 0)
+        if len(tables["fights.csv"]) < before * 0.99:
+            raise ValueError(
+                f"upstream fights shrank from {before} to {len(tables['fights.csv'])}; nothing was written"
+            )
+    temps = {name: out / (name + ".tmp") for name in tables}
+    try:
+        for name, df in tables.items():
+            df.to_csv(temps[name], index=False)
+    except BaseException:
+        for t in temps.values():
+            t.unlink(missing_ok=True)
+        raise
+    for name, t in temps.items():
+        os.replace(t, out / name)
     return {
         "tables": tables,
         "no_contests": int((results["OUTCOME"].str.strip() == NO_CONTEST).sum()),
