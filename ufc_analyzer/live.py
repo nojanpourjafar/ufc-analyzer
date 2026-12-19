@@ -94,7 +94,7 @@ def make_picks(card: pd.DataFrame, lm: LiveModel, now: pd.Timestamp) -> pd.DataF
         a, b = lm.resolve(f.fighter_1), lm.resolve(f.fighter_2)
         p, p_elo, contrib = lm.matchup(a, b, f.start.tz_convert(None).normalize())
         edge_1, edge_2 = reasons(lm.model, contrib)
-        has_odds = pd.notna(f.ml_1) and pd.notna(f.ml_2)
+        has_odds = pd.notna(f.ml_1) and pd.notna(f.ml_2) and f.ml_1 != 0 and f.ml_2 != 0
         p_market = (
             float(no_vig_prob(american_to_decimal([f.ml_1]), american_to_decimal([f.ml_2]))[0])
             if has_odds
@@ -116,7 +116,7 @@ def make_picks(card: pd.DataFrame, lm: LiveModel, now: pd.Timestamp) -> pd.DataF
 def read_log(path: Path) -> pd.DataFrame:
     if not path.exists():
         return pd.DataFrame(columns=LOG_COLUMNS)
-    log = pd.read_csv(path, dtype={"fight_id": str})
+    log = pd.read_csv(path, dtype={"fight_id": str}, on_bad_lines="warn")
     return log.assign(start=pd.to_datetime(log["start"], utc=True))
 
 
@@ -128,6 +128,9 @@ def append_picks(path: Path, picks: pd.DataFrame) -> tuple[pd.DataFrame, int]:
     new = picks[[k not in seen for k in zip(picks["fight_id"], picks["fighter_1"], picks["fighter_2"])]]
     if len(new):
         path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists() and path.stat().st_size and not path.read_bytes().endswith(b"\n"):
+            with path.open("a") as f:
+                f.write("\n")  # a torn last row must not swallow the first new one
         new.to_csv(path, mode="a", header=not path.exists(), index=False)
     return read_log(path), len(new)
 

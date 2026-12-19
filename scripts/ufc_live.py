@@ -33,7 +33,7 @@ def main() -> None:
     if not args.no_fetch:
         try:
             fetch_all(args.data_dir)
-        except (urllib.error.URLError, TimeoutError) as e:
+        except (urllib.error.URLError, TimeoutError, ValueError, KeyError) as e:
             sys.exit(f"Download failed ({e}); nothing was predicted or rebuilt.")
     tables = load_tables(args.data_dir)
     lm = train_live(tables)
