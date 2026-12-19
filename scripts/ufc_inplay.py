@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import time
+from datetime import date
 from pathlib import Path
 
 import numpy as np
@@ -48,6 +49,9 @@ def main():
         sub.add_parser(name, help=help_text)
     score = sub.add_parser("score", help="score a local input JSON file")
     score.add_argument("input", type=Path)
+    methods = sub.add_parser("methods", help="cache archived method-of-victory price bars")
+    methods.add_argument("--since", type=date.fromisoformat, metavar="YYYY-MM-DD")
+    methods.add_argument("--limit", type=int, metavar="N", help="maximum fights with matched method markets")
     for key in ("espn", "catalog"):
         source = sub.add_parser(key, help="cache public records")
         if key == "espn":
@@ -96,6 +100,10 @@ def main():
             if i:
                 time.sleep(args.interval)
             data.snapshot(args.ticker, args.ids)
+    elif args.action == "methods":
+        if args.limit is not None and args.limit < 0:
+            p.error("--limit must be nonnegative")
+        return markets.methods(args.since, args.limit)
     elif args.action == "replay":
         try:
             results = markets.replay(
@@ -130,4 +138,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
