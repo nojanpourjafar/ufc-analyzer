@@ -206,7 +206,11 @@ def test_frame_route_resets_the_signal_on_a_new_source_or_a_clock_step_back(serv
         ({**h, "Time": "3"}, b"not a jpeg"),
         ({**h, "Time": "3"}, b"x" * 512001),
     ]:
-        status, out = call(s, "/frame", raw=raw, headers=headers)
+        try:
+            status, out = call(s, "/frame", raw=raw, headers=headers)
+        except (BrokenPipeError, ConnectionResetError):
+            assert len(raw) > 512000  # an oversized body is refused unread, so the send may break off
+            continue
         assert status in (400, 500) and "error" in out, headers
     assert len(made[0].times) + len(made[1].times) + len(made[2].times) == calls
 
