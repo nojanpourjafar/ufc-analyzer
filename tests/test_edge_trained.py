@@ -44,9 +44,6 @@ def test_all_unclear_control_trains_no_control_and_survives_save_load(tmp_path):
     assert PositionModel.load(tmp_path).control is None
 
 
-@pytest.mark.xfail(
-    strict=True, reason="position_model.py:133 untrained control answers 'none' at confidence 1.0"
-)
 def test_all_unclear_control_abstains_on_every_contact_window():
     m, pos, _, _ = matrix()
     model = PositionModel().fit(m, pos, [None] * len(pos))
@@ -54,7 +51,6 @@ def test_all_unclear_control_abstains_on_every_contact_window():
     assert all(c is None for p, c in zip(got, ctrl) if p != "apart")
 
 
-@pytest.mark.xfail(strict=True, reason="position_model.py:140 NaN probabilities argmax to 'apart'/'none'")
 @pytest.mark.parametrize("bad", [np.nan, np.inf])
 def test_non_finite_features_never_become_a_confident_label(bad):
     m, pos, ctrl, _ = matrix()
@@ -68,7 +64,6 @@ def test_non_finite_features_never_become_a_confident_label(bad):
     assert got[0] is None and control[0] is None
 
 
-@pytest.mark.xfail(strict=True, reason="position_model.py:97 fit has no finite check; NaN poisons the scaler")
 def test_non_finite_training_features_are_refused():
     m, pos, ctrl, _ = matrix()
     m.shared[3, 2] = np.nan

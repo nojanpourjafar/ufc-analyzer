@@ -96,6 +96,8 @@ class PositionModel:
 
     def fit(self, m: Matrix, position, control):
         """position: labels from POSITIONS; control: labels from CONTROLS or None (unclear / unknown)."""
+        if not all(np.isfinite(v).all() for v in (m.shared, m.a, m.b)):
+            raise ValueError("training features contain NaN or infinity")
         y = np.array([POSITIONS.index(p) for p in position])
         self.shared_cols, self.fighter_cols = m.shared.shape[1], m.a.shape[1]
         x = _position_inputs(m)
@@ -129,18 +131,23 @@ class PositionModel:
 
         Lost identity forces control=None: the fighters in contact cannot be told apart.
         """
-        pos = self.position_probs(m)
-        ctrl = self.control_probs(m) if self.control is not None else np.tile([0.0, 0.0, 1.0], (len(pos), 1))
+        finite = np.isfinite(m.shared).all(1) & np.isfinite(m.a).all(1) & np.isfinite(m.b).all(1)
+        with np.errstate(invalid="ignore", over="ignore"):
+            pos = self.position_probs(m)
+            ctrl = self.control_probs(m) if self.control is not None else None  # no control model: abstain
         identity_ok = (m.shared[:, SHARED_IDENTITY] >= 0.5) | (m.shared[:, SHARED_CONTACT] == 0)
         positions, controls, confidence = [], [], []
         for i in range(len(pos)):
-            if not m.has_data[i]:
+            if not m.has_data[i] or not finite[i]:  # unreadable features never become an answer
                 positions.append(None), controls.append(None), confidence.append(0.0)
                 continue
             p = POSITIONS[int(pos[i].argmax())]
             positions.append(p)
             if p == "apart":
                 controls.append("none"), confidence.append(float(pos[i].max()))
+                continue
+            if ctrl is None:
+                controls.append(None), confidence.append(0.0)
                 continue
             conf = float(ctrl[i].max())
             confidence.append(conf)
