@@ -108,7 +108,7 @@ def test_g1_contact_thresholds():
 
 def test_measured_containment_is_read_from_config_not_gated():
     measured = json.loads(Path(gates.__file__).with_name("containment.json").read_text())
-    assert measured["share"] == 0.828 and "containment" not in gates.THRESHOLDS
+    assert measured["share"] == 0.72 and "containment" not in gates.THRESHOLDS
 
 
 def test_partial_audit_withholds_both_gates():

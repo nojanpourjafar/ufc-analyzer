@@ -1,1 +1,1 @@
-{"share": 0.828, "hits": 77, "of": 93, "false_regions": 5, "of_apart": 107, "note": "measured on the frozen contact timestamps, round 2; reported, not gated"}
+{"share": 0.72, "hits": 67, "of": 93, "false_regions": 7, "of_apart": 107, "note": "measured on the frozen contact timestamps, tracker v8 (live-shot replay, hand-checked region boxes); reported, not gated"}
