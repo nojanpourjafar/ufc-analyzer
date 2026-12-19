@@ -1,10 +1,11 @@
 /* Ringside · Proof. Same tokens as Marquee: ink, chalk, one accent, radius 0, 4/8/12/16/24/32 rhythm. Readable from two metres. */
 *{box-sizing:border-box}
-body{--ink:#101317;--chalk:#fff;--mid:#656a6c;--stone:#bec1be;--accent:#ff6684;--line:#999e9e;--pad:32px;margin:0;background:var(--ink);color:var(--chalk);font:20px/1.5 Arial,sans-serif;font-variant-numeric:tabular-nums}
+body{--ink:#101317;--chalk:#fff;--mid:#656a6c;--stone:#bec1be;--accent:#ff6684;--line:#999e9e;--pad:32px;margin:0;background:var(--ink);color:var(--chalk);font:20px/1.5 Arial,"Helvetica Neue",Helvetica,sans-serif;font-variant-numeric:tabular-nums}
 h1,h2,h3,p,table,figure{margin:0}
-h1,h2,h3,.big{font-family:Arial,sans-serif;line-height:1.05;letter-spacing:-.03em}
+h1,h2,h3,.big{font-family:Arial,"Helvetica Neue",Helvetica,sans-serif;line-height:1.05;letter-spacing:-.03em}
 h1{font-size:39px;font-style:italic}
 h2{font-size:31px;font-style:italic}
+h2{margin-bottom:8px}
 h3{font-size:20px;color:var(--stone);margin:24px 0 8px}
 p{max-width:66ch}
 header{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:16px var(--pad);border-bottom:1px solid var(--line)}
@@ -17,7 +18,7 @@ section{padding:32px 0;border-bottom:1px solid var(--line)}
 .big{font-size:49px;display:block}
 .small{color:var(--stone);font-size:16px}
 .head{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
-.status{font-size:16px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding:4px 12px;border:2px solid var(--chalk)}
+.status{font-size:16px;font-weight:700;padding:4px 12px;border:2px solid var(--chalk)}
 .status:before{margin-right:8px}
 .passed:before{content:"✓"}
 .failed{background:var(--accent);color:var(--ink);border-color:var(--accent)}
@@ -29,6 +30,7 @@ section{padding:32px 0;border-bottom:1px solid var(--line)}
 table{border-collapse:collapse;width:100%;font-size:18px}
 th,td{text-align:left;padding:8px 16px 8px 0;border-bottom:1px solid var(--mid)}
 th:not(:first-child),.num{text-align:right}
+td:first-child.num{text-align:left}
 th{color:var(--stone);font-weight:400;font-size:16px}
 svg{max-width:560px;width:100%;height:auto;display:block;background:var(--ink)}
 svg text{fill:var(--stone);font:12px Arial,sans-serif}
