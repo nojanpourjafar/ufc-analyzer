@@ -92,7 +92,7 @@ function renderMarket(m){
     cell(tr,"td",q?signed(q.change60==null?null:q.change60*100,"¢"):"—");
     for(const kind of ["ko","sub"]){const w=d.method?.[i?"b":"a"]?.[kind];cell(tr,"td",w?.bid!=null?Math.round(w.bid*100)+" / "+Math.round(w.ask*100)+"¢":w?.reason||"not read in live mode");}
     body.append(tr);
-    document.querySelector('[data-market="'+i+'"]').textContent=q?"Kalshi "+cents(q.mid)+" · model "+pct(d.p[i?"b":"a"]):"No Kalshi price · model "+pct(d.p[i?"b":"a"]);
+    document.querySelector('[data-market="'+i+'"]').textContent=q?"Kalshi "+cents(q.mid):"No Kalshi price";
   }
   show("kalshinote",(Object.keys(m).length?"Market data is for comparison only. It never feeds the model.":
     "No Kalshi quotes at this moment (missing, stale or suspended). Everything else keeps running.")+(d.method?.note?" · "+d.method.note:""));
@@ -103,6 +103,7 @@ function renderPaper(){
   const held=a.positions.map(p=>p.qty+" "+d.names[p.side==="a"?0:1]+" at "+cents(p.avg)+(p.bid==null?" (no quote)":" · bid "+cents(p.bid))).join(" · ")||"Flat";
   show("account",held+" · Fees "+money(a.fees)+" · "+(a.settled?"Final session P&L ":"Session ")+money(a.pnl)+" · Ledger "+a.session);
   const body=$("trades");body.replaceChildren();
+  if(!a.trades.length){const tr=document.createElement("tr");cell(tr,"td","");cell(tr,"td","No paper trades yet");cell(tr,"td","Buy from the Kalshi table to open one");body.append(tr);}
   for(const t of a.trades){
     const tr=document.createElement("tr");
     [t.clock,(t.action==="buy"?"Buy ":t.action==="settle"?"Settled ":"Sell ")+t.qty+" "+d.names[t.side==="a"?0:1]+" · "+cents(t.price)+" · fee "+money(t.fee),t.reason.text].forEach(x=>cell(tr,"td",x));
@@ -193,7 +194,7 @@ function render(next){
   // momentum: change in the win split over 60 active seconds, from the same series as the plot
   if(!d.replay)livePoints.push({o:livePoints.length?livePoints.at(-1).o+1:0,s:d.seconds,n:d.n,p:p.a,mid:d.market.a?.mid??null,buy:null});
   const pts=points().filter(q=>q.o<=(d.replay?offset:Infinity)),mo=pts.length?mom(pts,pts.length-1):null;
-  show("ma",mo==null?"— / 60 active s":signed(mo*100,"")+" pp / 60s");show("mb",mo==null?"— / 60 active s":signed(-mo*100,"")+" pp / 60s");
+  show("ma",mo==null?"waiting for 60 s of fight":signed(mo*100,"")+" pp / 60s");show("mb",mo==null?"waiting for 60 s of fight":signed(-mo*100,"")+" pp / 60s");
   for(const [id,sign] of [["mba",1],["mbb",-1]]){const e=$(id),v=mo==null?0:mo*sign;
     e.style.width=Math.min(30,Math.abs(v)*300)+"%";e.style.left=v>=0?"50%":(50-Math.min(30,Math.abs(v)*300))+"%";}
   show("position",vision.available?(vision.position_trained?"Position · "+vision.position+" · "+pct(vision.position_confidence):"Position · not trained yet"):"Vision stages unavailable");
@@ -279,6 +280,7 @@ $("plot").addEventListener("keydown",e=>{
   if(to!==undefined){e.preventDefault();e.stopPropagation();moveCursor(Math.max(0,Math.min(to,d.replay?duration:latest())));}
   else if(e.key==="Enter"){e.preventDefault();e.stopPropagation();if(d.replay&&duration)jump(cur);}
 });
+show("chartnote","Loading the plot…");
 update();setInterval(update,1000);
 
 // Video: local file or camera, only ever read by this page
