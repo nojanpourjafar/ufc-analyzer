@@ -1,9 +1,92 @@
 import pandas as pd
+import pytest
 
-from ufc_analyzer.features import build_features
+from ufc_analyzer.features import FEATURES, LABELS, TOTALS, FighterHistory, build_features
+
+PROFILES = pd.DataFrame(columns=["name", "height_in", "reach_in", "dob"])
+STATS_A = {
+    "sig_landed": 20,
+    "sig_attempted": 30,
+    "td_landed": 2,
+    "td_attempted": 4,
+    "sub_att": 3,
+    "kd": 1,
+    "ctrl_sec": 30,
+}
+STATS_B = {
+    "sig_landed": 10,
+    "sig_attempted": 25,
+    "td_landed": 1,
+    "td_attempted": 3,
+    "sub_att": 1,
+    "kd": 1,
+    "ctrl_sec": 15,
+}
 
 
-def test_flipping_a_result_only_changes_features_after_that_date():
+def test_debut_diff_marks_fighters_without_a_prior_ufc_fight():
+    hist = FighterHistory(PROFILES, k=32)
+    first = pd.Timestamp("2024-01-01")
+    second = first + pd.Timedelta(days=30)
+    assert "debut_diff" in FEATURES
+    assert "debut" in LABELS["debut_diff"].lower()
+    assert hist.side("A", first)["debut"] == 1
+    assert hist.features("A", "B", first)["debut_diff"] == 0
+
+    hist.update("A", "B", 0.0, first, "Decision - Unanimous", 15.0, None, None)
+    assert hist.side("A", second)["debut"] == 0
+    assert hist.features("A", "C", second)["debut_diff"] == -1
+    assert hist.features("C", "A", second)["debut_diff"] == 1
+
+
+def test_one_minute_of_stats_is_shrunk_toward_fifteen_prior_minutes():
+    hist = FighterHistory(PROFILES, k=32)
+    first = pd.Timestamp("2024-01-01")
+    expected = {
+        "sig_landed_pm": (20 + 15 * 4) / 16,
+        "sig_absorbed_pm": (10 + 15 * 4) / 16,
+        "td_per15": (2 * 15 + 15 * 1.5) / 16,
+        "kd_per15": (1 * 15 + 15 * 0.3) / 16,
+        "sub_att_per15": (3 * 15 + 15 * 0.5) / 16,
+        "ctrl_share": (30 / 60 + 15 * 0.2) / 16,
+    }
+    priors = {
+        "sig_landed_pm": 4,
+        "sig_absorbed_pm": 4,
+        "td_per15": 1.5,
+        "kd_per15": 0.3,
+        "sub_att_per15": 0.5,
+        "ctrl_share": 0.2,
+    }
+    debut = hist.side("A", first)
+    assert {key: debut[key] for key in priors} == pytest.approx(priors)
+
+    hist.update("A", "B", 1.0, first, "KO/TKO", 1.0, STATS_A, STATS_B)
+    side = hist.side("A", first + pd.Timedelta(days=1))
+    assert {key: side[key] for key in expected} == pytest.approx(expected)
+
+
+def test_update_decays_every_stat_total_and_keeps_career_record():
+    hist = FighterHistory(PROFILES, k=32)
+    first = pd.Timestamp("2020-01-01")
+    second = first + pd.Timedelta(days=730)
+    third = second + pd.Timedelta(days=365)
+    hist.update("A", "B", 1.0, first, "KO/TKO", 1.0, STATS_A, STATS_B)
+    original = hist.totals["A"].copy()
+    assert all(original[key] > 0 for key in TOTALS)
+    hist.side("A", second)
+    assert hist.totals["A"] == original
+
+    hist.update("A", "B", 0.0, second, "KO/TKO", 1.0, STATS_A, STATS_B)
+    assert hist.totals["A"] == pytest.approx({key: 1.5 * original[key] for key in TOTALS})
+
+    hist.update("A", "B", 0.5, third, "Decision - Majority", 15.0, None, None)
+    assert hist.totals["A"] == pytest.approx({key: 1.5 * 2 ** (-365 / 730) * original[key] for key in TOTALS})
+    assert hist.record["A"] == {"fights": 3, "wins": 1.5, "finish_wins": 1, "finished": 1}
+
+
+@pytest.mark.parametrize("change_stats", [False, True])
+def test_perturbing_a_fight_only_changes_features_after_that_date(change_stats):
     # A fights twice on the same date so a sequential update would leak within the card.
     fights = pd.DataFrame(
         [
@@ -15,17 +98,27 @@ def test_flipping_a_result_only_changes_features_after_that_date():
         columns=["date", "event", "bout", "fighter_a", "fighter_b", "result"],
     ).assign(method="Decision - Unanimous", minutes=15.0)
     fights["date"] = pd.to_datetime(fights["date"])
-    stats = pd.DataFrame(columns=["event", "bout", "fighter"])
-    fighters = pd.DataFrame(columns=["name", "height_in", "reach_in", "dob"])
-    baseline, _ = build_features(fights, stats, fighters, k=32)
+    stats = pd.DataFrame(
+        [
+            dict(event=fight.event, bout=fight.bout, fighter=fighter, **totals)
+            for fight in fights.itertuples()
+            for fighter, totals in ((fight.fighter_a, STATS_A), (fight.fighter_b, STATS_B))
+        ]
+    )
+    baseline, _ = build_features(fights, stats, PROFILES, k=32)
 
-    for fight in fights[fights["result"].isin([0, 1])].itertuples():
+    for fight in fights.itertuples():
         changed = fights.copy()
-        changed.loc[fight.Index, "result"] = 1 - fight.result
-        rebuilt, _ = build_features(changed, stats, fighters, k=32)
+        changed_stats = stats.copy()
+        if change_stats:
+            changed_stats.loc[stats["bout"] == fight.bout, "sig_landed"] += 5
+        else:
+            changed.loc[fight.Index, "result"] = float(fight.result != 1)
+        rebuilt, _ = build_features(changed, changed_stats, PROFILES, k=32)
 
         through_date = fights["date"] <= fight.date
         pd.testing.assert_frame_equal(
             baseline.loc[through_date], rebuilt.loc[through_date], check_exact=True, obj=fight.bout
         )
-        assert not baseline.loc[~through_date].equals(rebuilt.loc[~through_date]), fight.bout
+        if not through_date.all():
+            assert not baseline.loc[~through_date].equals(rebuilt.loc[~through_date]), fight.bout
