@@ -5,6 +5,7 @@ keeps four apart seconds inside contact. `contact_seconds_corrected` removes the
 entry needs three samples, so a short exchange that never reaches three can still be missed.
 """
 
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -87,7 +88,8 @@ def census(item, tracker, samples):
     }
 
 
-def main():
+def main(argv=None):
+    argparse.ArgumentParser(description=__doc__).parse_args(argv)  # no options; gives --help
     results = []
     for item in load_index(INDEX):
         result = census(item, PoseTracker(item["boxes"], DEFAULT_MODEL), frames(item))
