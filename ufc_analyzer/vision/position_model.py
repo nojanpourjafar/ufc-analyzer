@@ -12,7 +12,9 @@ from pathlib import Path
 import numpy as np
 from scipy.optimize import minimize
 
-POSITIONS = ("apart", "clinch", "ground", "back", "scramble")
+from ufc_analyzer.vision import labels
+
+POSITIONS = labels.POSITIONS
 CONTROLS = ("A", "B", "none")  # unclear is a label to leave out of training, not a class
 FORMAT = 1
 
@@ -218,18 +220,6 @@ def data_hash(matrix: Matrix, rows):
 
 def read_labels(path):
     """Active founder labels: undone rows removed, blind repeats left out, person source only."""
-    path = Path(path)
-    if not path.exists():
-        return []
-    live = []
-    for line in path.read_text().splitlines():
-        try:
-            row = json.loads(line)
-        except ValueError:
-            continue
-        if "undo" in row:
-            live = [r for r in live if r["id"] != row["undo"]]
-        elif row.get("source") == "person" and row.get("position") in POSITIONS:
-            live.append(row)
-    active = {r["key"]: r for r in live}  # an undone relabel falls back to the earlier label
-    return [r for r in active.values() if not r.get("blind") and not str(r["key"]).startswith("r:")]
+    live = [r for r in labels.live(path) if r["source"] == "person"]
+    active = labels.latest(live)  # an undone relabel falls back to the earlier label
+    return [r for r in active.values() if not labels.is_blind(r)]

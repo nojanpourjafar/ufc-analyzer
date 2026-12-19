@@ -4,28 +4,18 @@ A repeat is paired with its original by window id, never by order. A label names
 not a screen side, and is stored per window, so a repeat cannot flip sides and needs no normalising.
 """
 
-import json
 import random
-from pathlib import Path
+
+from ufc_analyzer.vision import labels
 
 MIN_PAIRS = 10
-POSITIONS = ("apart", "clinch", "ground", "back", "scramble")
+POSITIONS = labels.POSITIONS
 CONTROLS = ("A", "B", "none")
 
 
 def read_rows(path):
     """Every live person label in a label file (blind repeats included), undone rows removed."""
-    live = []
-    for line in Path(path).read_text().splitlines() if Path(path).exists() else []:
-        try:
-            row = json.loads(line)
-        except ValueError:
-            continue
-        if "undo" in row:
-            live = [r for r in live if r["id"] != row["undo"]]
-        elif row.get("source") == "person":
-            live.append(row)
-    return list({r["key"]: r for r in live}.values())
+    return list(labels.latest(r for r in labels.live(path) if r["source"] == "person").values())
 
 
 def pairs(rows):

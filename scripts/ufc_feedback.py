@@ -28,6 +28,7 @@ from scripts.ufc_vision import mobilenet_features
 from ufc_analyzer.inplay import ROOT
 from ufc_analyzer.inplay_data import timeline
 from ufc_analyzer.vision import gates
+from ufc_analyzer.vision import labels as label_log
 from ufc_analyzer.vision.dataset import _write as save
 
 ATTEMPTS = dict(zip("12345", ("rear naked choke", "guillotine", "armbar", "triangle", "other")))
@@ -308,7 +309,7 @@ def queue(fight, video, *, sha256=None, repeat=False):
 
 WINDOW = 3.0
 SEED = 20261218
-CONTACT_POSITIONS = ("apart", "clinch", "ground", "back", "scramble")
+CONTACT_POSITIONS = label_log.POSITIONS
 CONTACT_CONTROLS = ("A", "B", "none", "unclear")
 CONTACT_FIELDS = ("fight", "sha256", "t0", "t1", "origin")
 SUBMISSION_TYPES = ("choke", "arm lock", "leg lock", "other")
@@ -456,39 +457,17 @@ def contact_events():
 
 def _contact_events(stream):
     stream.seek(0)
-    for number, line in enumerate(stream, 1):
-        try:
-            row = json.loads(line)
-            if not isinstance(row["id"], str) or not (
-                isinstance(row["undo"], str)
-                if "undo" in row
-                else isinstance(row["key"], str) and row["position"] in CONTACT_POSITIONS and row["source"]
-            ):
-                raise ValueError
-        except (ValueError, KeyError, TypeError, RecursionError):
-            logging.getLogger(__name__).warning("Skipping corrupt contact label at line %d", number)
-            continue
-        yield row
+    return label_log.parse(stream)
 
 
 def contact_live():
     """Label events in order with every undone one removed (an undo removes exactly its target)."""
-    return _contact_live(contact_events())
-
-
-def _contact_live(events):
-    live = []
-    for row in events:
-        if "undo" in row:
-            live = [r for r in live if r["id"] != row["undo"]]
-        else:
-            live.append(row)
-    return live
+    return label_log.survivors(contact_events())
 
 
 def contact_active():
     """key -> its latest surviving label, so undoing a relabel restores the earlier one."""
-    return {r["key"]: r for r in contact_live()}
+    return label_log.latest(contact_live())
 
 
 def contact_next(plan):
@@ -584,7 +563,7 @@ def _contact_append(row, request_id):
                 raise ValueError("request ID already used for a different label")
             return {"saved": True}
         if row is None:
-            live = _contact_live(events)
+            live = label_log.survivors(events)
             if not live:
                 raise ValueError("nothing to undo")
             row = {"id": request_id, "undo": live[-1]["id"], "received": time.time()}

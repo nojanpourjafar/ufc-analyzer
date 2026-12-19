@@ -187,7 +187,7 @@ def test_outer_holdout_cannot_supply_position_labels_for_training_fights():
 def test_audit_marks_are_never_training_events(tmp_path):
     path = tmp_path / "marks.jsonl"
     mark = {"source": "person", "fight": "1", "position": "ground", "submission": True, "t0": 488, "t1": 491}
-    path.write_text("\n".join(json.dumps(mark | {"origin": o, "key": o}) for o in ("proposal", "audit")))
+    path.write_text("\n".join(json.dumps(mark | {"origin": o, "key": o, "id": o}) for o in ("proposal", "audit")))
     assert len(dg.founder_events(path)) == 1
 
 
