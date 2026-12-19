@@ -8,7 +8,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 # Packages from the optional extras in pyproject.toml; the base test install has none of them.
-OPTIONAL = {"matplotlib", "cv2", "onnxruntime", "tokenizers", "torch", "xgboost", "catboost", "lightgbm"}
+OPTIONAL = {"PIL", "matplotlib", "cv2", "onnxruntime", "tokenizers", "torch", "xgboost", "catboost", "lightgbm"}
 SCRIPTS = sorted(path.stem for path in (ROOT / "scripts").glob("ufc_*.py"))
 
 
