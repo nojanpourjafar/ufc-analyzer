@@ -1,6 +1,6 @@
 """Local accuracy page built only from saved report files.
 
-    python -m scripts.ufc_proof              # serve on 127.0.0.1:8765
+    python -m scripts.ufc_proof              # serve on 127.0.0.1:8770
     python -m scripts.ufc_proof --static     # write a copy to data/proof/
 
 Every number comes from a report JSON under data/. A missing report is "not run yet", never zero.
@@ -324,7 +324,7 @@ def g4(report):
     blocks = [
         table(
             f"Unseen fights: {report['split']['test_fights']} test fights",
-            ["Model", "Rows", "Brier (lower is better)", "Accuracy"],
+            ["Model", "Forecasts (rounds, not fights)", "Brier (lower is better)", "Accuracy"],
             rows,
         ),
         calib("Calibration: fight state", state),
@@ -438,9 +438,13 @@ def handler(data):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--static", action="store_true", help="write data/proof/ instead of serving")
+    ap.add_argument(
+        "--static",
+        action="store_true",
+        help="write data/proof/ (always that folder; --data only picks the reports it reads) instead of serving",
+    )
     ap.add_argument("--data", type=Path, default=DATA)
-    ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--port", type=int, default=8770)
     args = ap.parse_args(argv)
     if args.static:
         print(f"wrote {write_static(DATA / 'proof', args.data)}")
