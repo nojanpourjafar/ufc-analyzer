@@ -93,8 +93,8 @@ These are speed and robustness checks on untrained stages; the trading quotes in
 
 | To | Command |
 |---|---|
-| Replay a fight | `python scripts/ufc_ringside.py --open` |
-| Label footage | `python -m scripts.ufc_ringside --contact --open` |
+| Replay a fight (needs the ESPN archive and trained round models first: `python scripts/ufc_inplay.py espn 2026`, then see [INPLAY.md](INPLAY.md#website-and-training)) | `python scripts/ufc_ringside.py --open` |
+| Label footage (needs your own footage indexed in `data/videos/index.json`) | `python -m scripts.ufc_ringside --contact --open` |
 | See labeling progress | `python -m scripts.ufc_label_status` |
 | Track one video | `python scripts/ufc_fightvision.py cache <fight id>` |
 | Retrain and score | `python -m scripts.ufc_train_position`, then `ufc_danger`, `ufc_fight_state`, `ufc_reproduce`, `ufc_proof` |
@@ -194,7 +194,7 @@ python scripts/ufc_backtest.py       # the full walk-forward backtest (a few sec
 
 To predict the next card and rebuild the site locally: `python scripts/ufc_live.py` (then open `docs/index.html`).
 To redraw the charts in `docs/figures/`: `pip install -e ".[charts]"`, then `python scripts/ufc_charts.py`.
-For the video tools (pose tracking, Ringside, labeling): `pip install -e ".[vision]"`. Run `UFC_FULL=1 python -m pytest -q` to make a missing video decoder fail the tests instead of skipping them.
+For the video tools (pose tracking, Ringside, labeling): `pip install -e ".[vision]"` (the pose model files in `data/models/` are not in the repo; see [docs/LICENSES.md](docs/LICENSES.md)). Run `UFC_FULL=1 python -m pytest -q` to make a missing video decoder fail the tests instead of skipping them.
 
 ## Predict a fight
 
