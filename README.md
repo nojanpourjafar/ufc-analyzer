@@ -99,6 +99,7 @@ These are speed and robustness checks on untrained stages; the trading quotes in
 | Track one video | `python scripts/ufc_fightvision.py cache <fight id>` |
 | Retrain and score | `python -m scripts.ufc_train_position`, then `ufc_danger`, `ufc_fight_state`, `ufc_reproduce`, `ufc_proof` |
 | Speed check | `python -m scripts.ufc_e2e` |
+| Check everything works (read-only, under 20 s) | `python -m scripts.ufc_doctor` |
 
 The full ordered sequence, with footage setup, is in [INPLAY.md](INPLAY.md#fight-vision).
 

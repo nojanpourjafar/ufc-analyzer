@@ -1,0 +1,63 @@
+import json
+import sqlite3
+
+import numpy as np
+
+from scripts import ufc_doctor
+from ufc_analyzer.vision.pipeline import TRACKER_VERSION
+
+BOXES, LIVE = [[1, 2, 3, 4], [5, 6, 7, 8]], [[0, 10]]
+
+
+def tree(tmp_path, version=TRACKER_VERSION):
+    (tmp_path / "videos").mkdir()
+    (tmp_path / "pose").mkdir()
+    (tmp_path / "labels").mkdir()
+    (tmp_path / "videos" / "index.json").write_text(
+        json.dumps([{"fight_id": "f1", "boxes": BOXES, "live": LIVE}])
+    )
+    key = json.dumps([version, "v", "p", None, [[float(v) for v in b] for b in BOXES], LIVE, None])
+    np.savez(tmp_path / "pose" / "a.npz", key=key, rows=np.zeros(1))
+    with sqlite3.connect(tmp_path / "archive.sqlite") as db:
+        db.execute("create table markets(ticker text primary key,archive integer,metadata text)")
+        db.executemany(
+            "insert into markets values(?,?,?)", [("KXUFCFIGHT-X-A", 1, "{}"), ("KXUFCMOV-X-A", 1, "{}")]
+        )
+    (tmp_path / "labels" / "audit.json").write_text("{}")
+    (tmp_path / "labels" / "contact.jsonl").write_text(
+        json.dumps({"id": "1", "key": "g:1", "position": "apart", "source": "s"}) + "\nnot json\n"
+    )
+
+
+def by(rows, name):
+    return next(r for r in rows if r["check"] == name)
+
+
+def test_current_cache_and_counts(tmp_path):
+    tree(tmp_path)
+    rows = ufc_doctor.run(tmp_path)
+    assert by(rows, "pose f1")["status"] == "OK"
+    assert by(rows, "archive winner")["status"] == "OK"
+    assert by(rows, "labels")["status"] == "WARN" and "1 corrupt" in by(rows, "labels")["detail"]
+    assert by(rows, "audit.json")["status"] == "OK"
+    assert by(rows, "score-bug templates")["status"] == "WARN"
+    assert not any(r["status"] == "FAIL" for r in rows if r["check"] in ("labels", "audit.json", "pose f1"))
+
+
+def test_stale_cache_warns_with_fix(tmp_path):
+    tree(tmp_path, TRACKER_VERSION - 1)
+    row = by(ufc_doctor.run(tmp_path), "pose f1")
+    assert row["status"] == "WARN" and "ufc_fightvision.py cache f1" in row["fix"]
+
+
+def test_empty_tree_fails_and_exit_code(tmp_path, capsys):
+    assert ufc_doctor.main(["--data", str(tmp_path), "--json"]) == 1
+    rows = json.loads(capsys.readouterr().out)
+    assert by(rows, "archive")["status"] == "FAIL"
+
+
+def test_exit_zero_without_fail(tmp_path, capsys, monkeypatch):
+    tree(tmp_path)
+    monkeypatch.setattr(ufc_doctor, "check_models", lambda data: iter(()))
+    assert ufc_doctor.main(["--data", str(tmp_path)]) == 0
+    assert "OK" in capsys.readouterr().out

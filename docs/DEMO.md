@@ -1,5 +1,7 @@
 # Founder demo (5 minutes)
 
+First run `python -m scripts.ufc_doctor`: one line per check (OK/WARN/FAIL) with the fix, including which fights still need a pose rebuild.
+
 Run every command from the project root. Nothing here uses real money, odds never reach the model, and the video stays on this Mac. Each step below was run on 2026-12-19; "Seen" is what the screen showed.
 
 **Before you start (2 minutes, off camera)**
