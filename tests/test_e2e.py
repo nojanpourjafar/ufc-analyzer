@@ -56,3 +56,18 @@ def test_network_off_restores_sockets():
     with ufc_e2e.network_off() as attempts, pytest.raises(OSError):
         socket.create_connection(("192.0.2.1", 9), timeout=1)
     assert attempts and socket.socket.connect is connect
+
+
+def test_headline_names_the_key_numbers():
+    base = {
+        "counts": {"frames": 9},
+        "end_to_end_seconds": {"service_median": 0.1, "service_p95": 0.2},
+        "effective_fps": 8.0,
+        "video_seconds_per_wall_second": 8.5,
+        "peak_rss_mb": 300.0,
+    }
+    off = {"network_blocked": True, "connection_attempts_by_pipeline": 0}
+    text = ufc_e2e.headline(
+        {"exceptions": 0, "identical_model_output": True, "passes": {"baseline": base, "network_off": off}}
+    )
+    assert "Frames 9" in text and "0.100 s median" in text and "Network blocked: True, 0" in text
