@@ -33,7 +33,7 @@ Momentum is the change in win chance over 60 active seconds, never a made-up sco
 - **G2:** each supported class beats the best baseline (majority, geometry rule, logistic regression) by at least 0.05 F1 on paired held-out predictions, fight-level 95% interval; a lower bound at or below zero is inconclusive. Status: not run.
 - **G3 danger:** horizon 30 s, at least 30 attempts over 4 or more fights; F1 above constant-rate and position-only baselines with bootstrap lower bound above 0 under both holdouts; also precision, recall, false alarms per round, median warning seconds. Status: not run.
 - **G4 win and method:** calibrated, and better than the round model on the same unseen fights. Status: not run.
-- **G5:** every configured report must match a clean-checkout rerun by a named person other than the commit author. Status: not run.
+- **G5:** every configured report must match a clean-checkout rerun by a named person other than the commit author. Status: inconclusive. The last run matched the fight-state report (236 of 236 forecasts); the other reports need trained models, and no independent person has rerun it.
 
 Containment is measured separately from the gates. The region covered 77 of 93 contact timestamps (82.8%) and appeared on 5 of 107 apart timestamps (`ufc_analyzer/vision/containment.json`).
 
