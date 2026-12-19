@@ -235,6 +235,8 @@ Video reading is experimental and untrained. Nothing here passes a gate yet; see
 .venv/bin/python -m scripts.ufc_ringside --contact --open
 ```
 
+Saves go to `data/labels/contact.jsonl`, the real label file. To try the labeler (a demo, say) without touching it, point it at a scratch file: `UFC_CONTACT_LABELS=/tmp/demo-contact.jsonl .venv/bin/python -m scripts.ufc_ringside --contact --open`.
+
 Keys: position **A** apart, **C** clinch, **G** ground, **B** back, **S** scramble. Control **1** fighter A, **2** fighter B, **3** none, **4** unclear. A and B are the fighters as first seen, left and right. **X** marks a submission as possible, **F** a false alarm; after X, **Q**/**W** pick the attacker and **5** choke, **6** arm lock, **7** leg lock, **8** other. **Enter** saves, **Space** plays, **R** replays, **U** undoes the last save. Labels go to `data/labels/contact.jsonl`.
 
 Windows are ordered by likely contact across all fights, the next clip is preloaded, and a progress line shows the distance to the pilot minimums. **L** repeats the previous label. About 10% of windows return blind so the labeler's own consistency can be measured. Every write is locked and validated. Check progress and what to label next at any time, read-only:
@@ -259,7 +261,7 @@ done
 .venv/bin/python -m scripts.ufc_danger                       # submission danger + G3 report
 .venv/bin/python -m scripts.ufc_fight_state                  # win chances + G4 report
 .venv/bin/python -m scripts.ufc_reproduce --ran-by "Your Name" # G5: rerun every configured report
-.venv/bin/python -m scripts.ufc_proof                        # local accuracy page from the saved reports
+.venv/bin/python -m scripts.ufc_proof                        # local accuracy page from the saved reports (serves on port 8770)
 ```
 
 Gate verdicts require the pilot minimums and complete held-out scoring: a verdict is withheld if any held-out window is unscored, audit labels never train, scores are out-of-fold only, and windows with unreadable or non-finite features abstain. G5 requires a named runner other than the commit author. Add `UFC_FULL=1` to the test command to make a missing video decoder a failure.
