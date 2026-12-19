@@ -35,12 +35,22 @@ def db():
     return c
 
 
+def empty_plays(url, payload):
+    """A plays page cached before a card finished is empty and must be fetched again."""
+    if "/plays" not in url:
+        return False
+    try:
+        return not json.loads(payload).get("items")
+    except (ValueError, AttributeError):
+        return True
+
+
 def get(c, url, refresh=False, **params):
     if params:
         url += "?" + urlencode(params)
     if not refresh:
         cached = c.execute("select payload from responses where url=?", (url,)).fetchone()
-        if cached:
+        if cached and not empty_plays(url, cached[0]):
             return cached[0]
     for attempt in range(6):
         if shutil.disk_usage(ROOT).free < 13 * 1024**3:
@@ -65,10 +75,13 @@ def get(c, url, refresh=False, **params):
                 if error.code not in (408, 429, 500, 502, 503, 504):
                     raise
                 wait = error.headers.get("Retry-After", "0")
-                seconds = (
-                    int(wait) if wait.isdigit() else parsedate_to_datetime(wait).timestamp() - time.time()
-                )
-                backoff = max(backoff, seconds)
+                try:
+                    seconds = (
+                        int(wait) if wait.isdigit() else parsedate_to_datetime(wait).timestamp() - time.time()
+                    )
+                except (TypeError, ValueError):
+                    seconds = 0
+                backoff = min(max(backoff, seconds), 120)
             time.sleep(backoff)
 
 
