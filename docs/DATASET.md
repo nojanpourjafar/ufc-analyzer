@@ -1,6 +1,6 @@
 # Dataset record: fight vision
 
-State on 2026-12-18. **No founder labels exist yet** (`data/labels/` holds only `audit.json`), so nothing has been trained or scored.
+State on 2026-12-18. Founder labels are in progress and the pilot minimums are unmet.
 
 ## Footage
 
@@ -10,7 +10,7 @@ State on 2026-12-18. **No founder labels exist yet** (`data/labels/` holds only 
 
 ## Labels
 
-Judged by the founder from the video, on 3-second time windows, independent of how the model crops. Classes:
+Judged by the founder from the video, in 3-second time windows.
 
 - position: apart, clinch, ground, back, scramble.
 - control: the fighter in the dominant spot (top on the ground, the one behind on the back), or none. "Unclear" is its own answer and is left out of training. Lost identity forces control to none.
@@ -20,16 +20,17 @@ Source trust, highest first:
 
 1. The founder's confirmed marks (`data/labels/contact.jsonl`, person source only; undone rows and blind repeats are not training rows).
 2. Official round stats and results (150 submission finishes).
-3. ESPN play-by-play attempts (503): weak, no attacker, no video time; they only propose moments to review.
+3. ESPN play-by-play supplies 503 weak attempt labels for G3, with round clock times and no attacker or video timestamp.
 
 A sample is labeled twice, blind, to measure consistency. Every row records its source.
 
 ## Splits and audit
 
 - Whole fights only: no fight, re-upload or clip on both sides. Two protocols: leave-one-fight-out, and hold out every fight sharing a test fighter.
-- Thresholds are tuned inside training folds only.
-- The audit set is a frozen, random, non-overlapping 30% of windows, stratified by fight and time, never taken from the review queue.
-- Pilot minimums: 200 audit contacts over at least 5 fights; 100 clear control labels over at least 4 fights; 30 per scored class over at least 3 fights; danger needs 30 attempts over at least 4 fights. Per-fight scores are always shown and no fight is dropped.
+- Thresholds are tuned on training folds. Reported scores use out-of-fold predictions. The danger feed uses out-of-fold model outputs, with position and control probabilities rebuilt inside each outer split for G3.
+- The audit set is a frozen, random, non-overlapping 30% of windows, stratified by fight and time and drawn outside the proposal queue. Audit labels never train the position, control, possible or attempt heads.
+- Position and control pilot minimums count audit windows only. At least 200 contacts across 5 fights, 100 clear contact control labels (A, B or none) across 4 fights, and 30 windows per scored class across 3 fights. G3 needs 30 attempts across at least 4 fights.
+- Withhold the verdict unless every held-out audit window or attempt, as applicable, is scored in every outer fold. Recheck the minimums on the scored data and report scores by fight.
 
 ## Provenance and seeds
 
@@ -38,7 +39,7 @@ A sample is labeled twice, blind, to measure consistency. Every row records its 
 
 ## Retraining
 
-Both commands exist and are tested on fixtures; they run on real data after the tracking fix lands and labels exist.
+Use tracker v7 caches and enough labeled windows to meet the pilot minimums.
 
 ```sh
 .venv/bin/python -m scripts.ufc_train_position

@@ -248,11 +248,10 @@ done
 .venv/bin/python -m scripts.ufc_windows --model data/models/position/<version>
 .venv/bin/python -m scripts.ufc_danger                       # submission danger + G3 report
 .venv/bin/python -m scripts.ufc_fight_state                  # win chances + G4 report
-.venv/bin/python -m scripts.ufc_reproduce                    # G5: rerun every report from a clean checkout
+.venv/bin/python -m scripts.ufc_reproduce --ran-by "Your Name" # G5: rerun every configured report
 .venv/bin/python -m scripts.ufc_proof                        # local accuracy page from the saved reports
 ```
 
-Training withholds gate results until the pilot minimums are labeled and says what is missing.
-Each writes a versioned folder with its report. Add `UFC_FULL=1` to the test command to make a missing video decoder a failure.
+Gate verdicts require the pilot minimums and complete held-out scoring. G5 requires a named runner other than the commit author. Add `UFC_FULL=1` to the test command to make a missing video decoder a failure.
 
 **Docs.** `docs/MODEL_CARD.md` (inputs, gates, status), `docs/DATASET.md` (footage, labels, splits, seeds), `docs/LICENSES.md` (pose models, packages, footage).
