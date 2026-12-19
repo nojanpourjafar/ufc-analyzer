@@ -203,3 +203,13 @@ def test_load_checks_columns_not_the_declared_feature_list(tmp_path):
     (tmp_path / "model.json").write_text(json.dumps(blob))
     with pytest.raises(ValueError, match="columns"):
         PositionModel.load(tmp_path)
+
+
+def test_exported_model_uses_only_proposals(monkeypatch, tmp_path):
+    labels, tracks = fixture(fights=6, per_fight=150)
+    athletes = {f: [f, f + "b"] for f in tracks}
+    assert run(monkeypatch, tmp_path, labels, tracks, athletes) == 0
+    (folder,) = (tmp_path / "out").glob("lr-*")
+    model = PositionModel.load(folder)
+    proposals = [r for r in labels if r["origin"] == "proposal"]
+    assert np.allclose(model.px_mean[: len(cf.SHARED)], matrix(proposals, tracks).shared.mean(0))

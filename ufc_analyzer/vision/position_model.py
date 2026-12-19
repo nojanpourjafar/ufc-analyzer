@@ -26,6 +26,10 @@ class Matrix:
     b: np.ndarray
     has_data: np.ndarray
 
+    @classmethod
+    def from_rows(cls, rows):
+        return cls(*(np.array([r[k] for r in rows]) for k in ("shared", "a", "b", "has_data")))
+
     def take(self, index):
         return Matrix(self.shared[index], self.a[index], self.b[index], self.has_data[index])
 
@@ -208,7 +212,7 @@ def data_hash(matrix: Matrix, rows):
     h = hashlib.sha256()
     for part in (matrix.shared, matrix.a, matrix.b):
         h.update(np.ascontiguousarray(part).tobytes())
-    h.update(json.dumps([[r["key"], r["position"], r["control"]] for r in rows]).encode())
+    h.update(json.dumps([[r["key"], r["origin"], r["position"], r["control"]] for r in rows]).encode())
     return h.hexdigest()
 
 

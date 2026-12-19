@@ -1,6 +1,7 @@
 """Re-run every report writer from a clean checkout of HEAD and compare with the saved reports.
 
-    python -m scripts.ufc_reproduce [--only fight_state] [--out data/reproduction.json]
+    python -m scripts.ufc_reproduce [--out data/reproduction.json]
+    python -m scripts.ufc_reproduce --only fight_state  # writes data/reproduction.fight_state.json
 
 A temporary git worktree of HEAD gets a data/ folder of symlinks to the real inputs (folders a writer
 overwrites are copied). Real data/ is never written except the record itself. Floats must agree to 1e-9
@@ -137,11 +138,13 @@ def run_one(name, spec, real_data, work, sha, py, ran_by):
     return base | {"command": command, "status": status, "tolerance": TOL, "saved": str(saved_path), **result}
 
 
-def verdict(reports):
-    states = [r["status"] for r in reports.values()]
+def verdict(reports, specs=REPORTS):
+    if not isinstance(reports, dict) or not reports:
+        return "inconclusive"
+    states = [r.get("status") if isinstance(r, dict) else None for r in reports.values()]
     if any(s in ("mismatch", "rerun failed") for s in states):
         return "fail"
-    return "pass" if states and all(s == "match" for s in states) else "inconclusive"
+    return "pass" if reports.keys() == specs.keys() and all(s == "match" for s in states) else "inconclusive"
 
 
 def author(repo):
@@ -173,7 +176,7 @@ def reproduce(repo=REPO, data=None, only=None, py=sys.executable, specs=REPORTS,
             ["git", "worktree", "remove", "--force", str(tree)], cwd=repo, capture_output=True, check=False
         )
         shutil.rmtree(work, ignore_errors=True)
-    v = verdict(reports)
+    v = verdict(reports, specs)
     # a pass needs a named runner who is not the commit author
     if v == "pass" and (not ran_by or ran_by.strip().lower() == author(repo).lower()):
         v = "inconclusive"
@@ -195,10 +198,16 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--ran-by", help="name of the person who ran this; must differ from the commit author")
     ap.add_argument("--only", choices=list(REPORTS))
-    ap.add_argument("--out", type=Path, default=REPO / "data" / "reproduction.json")
+    ap.add_argument("--out", type=Path)
     args = ap.parse_args(argv)
+    global_path = REPO / "data" / "reproduction.json"
+    out = args.out or global_path
+    if args.only:
+        out = args.out or global_path.with_name(f"reproduction.{args.only}.json")
+        if out.resolve() == global_path.resolve():
+            ap.error("--only cannot overwrite the global reproduction record")
     record = reproduce(only=args.only, ran_by=args.ran_by)
-    args.out.write_text(json.dumps(record, indent=1, default=str) + "\n")
+    out.write_text(json.dumps(record, indent=1, default=str) + "\n")
     print(record["verdict"], "-", record["note"])
     return 0 if record["verdict"] != "fail" else 1
 

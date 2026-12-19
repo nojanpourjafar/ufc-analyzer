@@ -14,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.ufc_reproduce import verdict
 from ufc_analyzer.vision import gates
 from ufc_analyzer.vision.danger import MINIMUMS as DANGER
 from ufc_analyzer.vision.gates import IDENTITY, MINIMUMS, THRESHOLDS
@@ -42,7 +43,10 @@ def read(path):
 
 def newest_position(data):
     found = sorted(Path(data).glob("models/position/*/report.json"), key=lambda p: p.stat().st_mtime)
-    return read(found[-1]) if found else None
+    pilot = Path(data) / "models" / "position" / "pilot.json"
+    if not found or (pilot.exists() and pilot.stat().st_mtime >= found[-1].stat().st_mtime):
+        return None
+    return read(found[-1])
 
 
 def gate(id_, title, status, why, blocks=()):
@@ -64,6 +68,12 @@ def worst(verdicts):
     if None in verdicts or "inconclusive" in verdicts:
         return "inconclusive"
     return "passed"
+
+
+def holdout_status(protocols, verdicts):
+    if not {"fight", "fighter"} <= protocols.keys():
+        verdicts.append(None)
+    return worst(verdicts)
 
 
 def holdout_blocks(report):
@@ -195,7 +205,7 @@ def g1(report, data=DATA):
         subgroup_block(report),
         *extras(report, data),
     ]
-    status = worst(verdicts)
+    status = holdout_status(report["protocols"], verdicts)
     return gate(
         "G1",
         "Tracking and position in contact",
@@ -228,7 +238,7 @@ def g2(report):
     return gate(
         "G2",
         "Each position beats a simple baseline",
-        worst(verdicts),
+        holdout_status(report["protocols"], verdicts),
         f"Supported classes: {', '.join(report.get('supported_classes', [])) or 'none'}.",
         [block],
     )
@@ -272,7 +282,7 @@ def g3(report):
                 [[b, v["delta_f1"], ci(v["ci"]), v["verdict"]] for b, v in r["vs"].items()],
             )
         )
-    status = worst(verdicts)
+    status = holdout_status(g, verdicts)
     return gate(
         "G3",
         title,
@@ -330,6 +340,8 @@ def g5(data):
     if not r:
         return gate("G5", "Numbers reproduced by someone else", "not yet", "No reproduction record.")
     v = r.get("verdict")
+    if v == "pass":
+        v = verdict(r.get("reports"))
     return gate(
         "G5",
         "Numbers reproduced by someone else",

@@ -2,8 +2,8 @@
 
     python -m scripts.ufc_danger [--windows data/danger/windows.jsonl] [--out data/danger]
 
-windows.jsonl holds one row per window from the perception stage: fight, t (video seconds), round,
-clock (active seconds in the round), position_probs, control_probs. G3 is only reported at the minimum
+windows.jsonl holds the raw window features and proposal labels from scripts.ufc_windows.
+Position and control probabilities are refit inside the holdouts. G3 is only reported at the minimum
 sample size; below it the report lists what is missing.
 """
 
@@ -61,14 +61,15 @@ def load_windows(path, covered, lengths):
         r["active"] = dg.active(r["round"], r["clock"], lengths[r["fight"]])
         rows.append(r)
     rows.sort(key=lambda r: (r["fight"], r["active"]))
-    return dg.add_dwell(rows), dropped
+    return rows, dropped
 
 
 def fit_gated_heads(rows, founder, g3):
     """Heads are saved only past their gate: attempt after G3 passes under both holdouts, possible after enough founder windows."""
+    rows = [r for r in rows if r.get("origin") != "audit"]
     x = [dg.row_features(r) for r in rows]
     heads = {"attempt": None, "possible": None, "finish": None}
-    if g3 and all(v.get("verdict") == "pass" for v in g3.values()):
+    if g3 and all(g3.get(p, {}).get("verdict") == "pass" for p in ("fight", "fighter")):
         heads["attempt"] = dg.fit_head(x, [r["y"] for r in rows])
     labeled = [(xi, dg.possible_label(r, founder), r["fight"]) for xi, r in zip(x, rows)]
     labeled = [t for t in labeled if t[1] is not None]
@@ -110,12 +111,15 @@ def main(argv=None):
         athletes = (
             {e["fight_id"]: e["athlete_ids"] for e in json.loads(index.read_text())} if index.exists() else {}
         )
-        athletes = {f: athletes.get(f, [f]) for f in {r["fight"] for r in rows}}
         report["g3"] = {
             proto: dg.g3(rows, events, athletes, proto, args.horizon, args.draws)
             for proto in ("fight", "fighter")
         }
-        heads = fit_gated_heads(rows, [e for e in events if e["source"] == "person"], report["g3"])
+        training = [r for r in rows if r.get("origin") != "audit"]
+        fitted = dg.position_rows(training, dg.gates.holdout_sets(athletes), set())
+        if fitted is None:
+            report["status"] = "incomplete position folds or missing raw features; regenerate windows"
+        heads = fit_gated_heads(fitted or [], [e for e in events if e["source"] == "person"], report["g3"])
         dg.DangerStage(heads, horizon=args.horizon).save(args.out)
         report["trained_heads"] = [k for k, h in heads.items() if h]
     (args.out / "report.json").write_text(json.dumps(report, indent=1))

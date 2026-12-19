@@ -16,7 +16,7 @@ import numpy as np
 from scipy.optimize import minimize
 
 from ufc_analyzer.vision import gates
-from ufc_analyzer.vision.position_model import POSITIONS, read_labels
+from ufc_analyzer.vision.position_model import CONTROLS, POSITIONS, Matrix, PositionModel, read_labels
 from ufc_analyzer.vision.types import Danger, Perception, Tracks
 
 HORIZON = 30.0
@@ -76,6 +76,8 @@ def founder_events(path):
     """Founder marks as events on video time. Unmarked windows are kept as 'clear' so they can be negatives."""
     out = []
     for r in read_labels(path):
+        if r.get("origin") != "proposal":
+            continue
         kind = "possible" if r.get("submission") else "false_alarm" if r.get("false_alarm") else "clear"
         out.append(
             {
@@ -142,9 +144,9 @@ def finish_target(a, finish, horizon=HORIZON):
 
 
 def possible_label(row, founder):
-    """True/False when a founder window holds this row, else None (unlabeled: never a negative)."""
+    """Match the exact labeled interval. Unlabeled windows are never negatives."""
     for e in founder:
-        if e["fight"] == row["fight"] and e["t0"] <= row["t"] < e["t1"]:
+        if (e["fight"], e["t0"], e["t1"]) == (row["fight"], row.get("t0"), row.get("t1")):
             return e["kind"] == "possible"
     return None
 
@@ -327,6 +329,32 @@ def pool(parts):
     }
 
 
+def position_rows(rows, sharing, excluded):
+    """Refit inside the outer split. Each target fight also excludes its own fighters."""
+    if any(not r.get("has_data") or not sharing.get(r["fight"]) for r in rows):
+        return None
+    m = Matrix.from_rows(rows)
+    proposals = [
+        i for i, r in enumerate(rows) if r.get("origin") == "proposal" and r["fight"] not in excluded
+    ]
+    out = [r.copy() for r in rows]
+    for fight in sorted({r["fight"] for r in rows}):
+        train = [i for i in proposals if rows[i]["fight"] not in sharing[fight]]
+        positions = [rows[i]["position"] for i in train]
+        if len(set(positions)) < 2:
+            return None
+        control = [rows[i]["control"] if rows[i].get("control") in CONTROLS else None for i in train]
+        model = PositionModel().fit(m.take(train), positions, control)
+        if model.control is None:
+            return None
+        test = [i for i, r in enumerate(rows) if r["fight"] == fight]
+        target = m.take(test)
+        for i, pp, cp in zip(test, model.position_probs(target), model.control_probs(target)):
+            out[i]["position_probs"] = dict(zip(POSITIONS, pp))
+            out[i]["control_probs"] = cp
+    return add_dwell(out)
+
+
 def g3(rows, events, athletes, protocol="fight", horizon=HORIZON, draws=1000, seed=0, c=1.0):
     """Whole-fight held-out scoring of the model and two baselines. rows: sorted dicts with fight, round, active, t, features.
 
@@ -348,14 +376,26 @@ def g3(rows, events, athletes, protocol="fight", horizon=HORIZON, draws=1000, se
     sharing = gates.holdout_sets(athletes)
     parts = {name: {} for name in ("model", "constant", "position")}
     for fight in fights:
-        gone = sharing.get(fight, {fight}) if protocol == "fighter" else {fight}
-        train = [r for r in rows if r["fight"] not in gone]
-        test = [r for r in rows if r["fight"] == fight]
-        if not test or len({r["y"] for r in train}) < 2:
-            continue
+        excluded = sharing.get(fight, set())
+        gone = excluded if protocol == "fighter" else {fight}
+        fold = position_rows(
+            [
+                r
+                for r in rows
+                if r["fight"] == fight or (r["fight"] not in gone and r.get("origin") != "audit")
+            ],
+            sharing,
+            excluded,
+        )
+        if fold is None:
+            return {"verdict": "insufficient", "missing": [f"{fight}: incomplete position/control fold"]}
+        train = [r for r in fold if r["fight"] != fight]
+        test = [r for r in fold if r["fight"] == fight]
+        if any(not any(r["active"] < t <= r["active"] + horizon for r in test) for t in times[fight]):
+            return {"verdict": "insufficient", "missing": [f"{fight}: attempt without a prediction window"]}
         head = fit_head(np.array([row_features(r) for r in train]), [r["y"] for r in train], c)
         if head is None:
-            continue
+            return {"verdict": "insufficient", "missing": [f"{fight}: untrainable attempt fold"]}
         scorers = {
             "model": (
                 head.predict(np.array([row_features(r) for r in train])),
@@ -368,8 +408,13 @@ def g3(rows, events, athletes, protocol="fight", horizon=HORIZON, draws=1000, se
             tau = tune_tau(s_train, [r["y"] for r in train])
             parts[name][fight] = score_fight(test, s_test, tau, times[fight], horizon)
     scored = sorted(parts["model"])
-    if len(scored) < 2:
-        return {"verdict": "insufficient", "missing": ["fewer than 2 scorable held-out fights"]}
+    attempts = [p["attempts"] for p in parts["model"].values()]
+    if (
+        scored != fights
+        or sum(attempts) < MINIMUMS["attempts"]
+        or sum(bool(n) for n in attempts) < MINIMUMS["fights"]
+    ):
+        return {"verdict": "insufficient", "missing": ["incomplete held-out attempt coverage"]}
     result = {"protocol": protocol, "horizon": horizon, "fights": len(scored)}
     for name, p in parts.items():
         result[name] = pool([p[f] for f in scored]) | {"per_fight": {f: p[f] for f in scored}}

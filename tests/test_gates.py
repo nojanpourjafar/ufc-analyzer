@@ -30,7 +30,7 @@ def test_apart_windows_cannot_inflate_control_or_joint_with_real_label_shares():
     # real audit shares: 19 apart (46%) and 22 contact windows; a model that gets every apart window right
     # and almost no contact window right used to reach joint 20/41 = .49 >= .48 and pass.
     spec = [("f1", "apart", "none")] * 19 + [("f2", "clinch", "A")] * 11 + [("f3", "ground", "B")] * 11
-    rows = [{"fight": f, "position": p, "control": c} for f, p, c in spec]
+    rows = [{"fight": f, "origin": "audit", "position": p, "control": c} for f, p, c in spec]
     wrong = {"model": ["apart"] * 19 + ["clinch"] * 22, "control": ["none"] * 19 + ["B"] * 11 + ["A"] * 11}
     wrong["model"][19] = "clinch"
     wrong["control"][19] = "A"  # one right contact window
@@ -42,7 +42,8 @@ def test_apart_windows_cannot_inflate_control_or_joint_with_real_label_shares():
     score = gates.score_protocol(rows, pred, [], draws=20)
     assert score["control"]["n"] == 22 and score["control"]["joint"] == pytest.approx(1 / 22)
     assert score["control"]["accuracy"] == pytest.approx(1 / 22)
-    assert gates.g1_contact(score)["joint"] is False
+    assert gates.g1_contact(score)["joint"] is None
+    assert score["control"]["joint"] < gates.THRESHOLDS["joint"]
     assert gates.THRESHOLDS["joint"] > 20 / 41 - 0.02  # the old pass came from apart alone
 
 
@@ -90,10 +91,14 @@ def test_bootstrap_resamples_whole_fights():
 
 
 def test_identity_gate():
-    assert gates.g1_identity(["ok"] * 50)["verdict"] == "unresolved"
-    assert gates.g1_identity(["ok"] * 98 + ["swap"] * 2)["verdict"] == "pass"
-    assert gates.g1_identity(["ok"] * 96 + ["swap"] * 3 + ["lost"])["verdict"] == "fail"
-    assert gates.g1_identity(["ok"] * 60 + ["lost"] * 40)["verdict"] == "fail"
+    def check(outcomes):
+        exits = [{"fight": str(i // 50), "exit_id": i % 50, "outcome": o} for i, o in enumerate(outcomes)]
+        return gates.g1_identity(exits)["verdict"]
+
+    assert check(["ok"] * 50) == "unresolved"
+    assert check(["ok"] * 98 + ["swap"] * 2) == "pass"
+    assert check(["ok"] * 96 + ["swap"] * 3 + ["lost"]) == "fail"
+    assert check(["ok"] * 60 + ["lost"] * 40) == "fail"
 
 
 def test_g1_contact_thresholds():
@@ -104,3 +109,33 @@ def test_g1_contact_thresholds():
 def test_measured_containment_is_read_from_config_not_gated():
     measured = json.loads(Path(gates.__file__).with_name("containment.json").read_text())
     assert measured["share"] == 0.828 and "containment" not in gates.THRESHOLDS
+
+
+def test_partial_audit_withholds_both_gates():
+    audit = rows([(str(i // 40), "audit", "ground" if i % 2 else "clinch", "A") for i in range(200)])
+    missing, supported = gates.pilot_minimums(audit)
+    assert not missing
+    pred = {name: ["apart"] * 160 for name in gates.BASELINES}
+    pred.update(index=list(range(160)), model=[r["position"] for r in audit[:160]], control=["A"] * 160)
+    score = gates.score_protocol(audit, pred, supported, draws=10)
+    assert all(v is None for v in gates.g1_contact(score).values())
+    assert all(score["g2"][p]["verdict"] == "inconclusive" for p in supported)
+    assert "160 over 4 fights" in " ".join(score["missing"])
+
+
+def test_identity_rejects_unknown_and_repeated_exits():
+    assert gates.g1_identity(["unknown"] * 100)["verdict"] == "unresolved"
+    exit_row = {"fight": "a", "exit_id": 1, "outcome": "ok"}
+    assert gates.g1_identity([exit_row] * 100)["verdict"] == "unresolved"
+    invalid = [exit_row | {"exit_id": i, "outcome": "unknown"} for i in range(100)]
+    assert gates.g1_identity(invalid)["verdict"] == "unresolved"
+
+
+def test_incomplete_audit_even_above_minimum_or_with_no_predictions():
+    audit = rows([(str(i // 40), "audit", "ground", "A") for i in range(240)])
+    for n in (200, 0):
+        pred = {name: ["apart"] * n for name in gates.BASELINES}
+        pred.update(index=list(range(n)), model=["ground"] * n, control=["A"] * n)
+        score = gates.score_protocol(audit, pred, ["ground"], draws=10)
+        assert score["g2"]["ground"]["verdict"] == "inconclusive"
+        assert gates.g1_contact(score)["joint"] is None

@@ -13,8 +13,6 @@ import argparse
 import json
 from pathlib import Path
 
-import numpy as np
-
 from scripts.ufc_feedback import grid
 from ufc_analyzer.vision import contact_features as cf
 from ufc_analyzer.vision import pipeline
@@ -68,7 +66,7 @@ def clock_of(live, length=ROUND_SECONDS):
 def fight_rows(item, tracks, labels=(), model=None):
     """One row per window of the 3 s grid. Windows without cached samples keep has_data False."""
     at = clock_of(item["live"])
-    by_start = {(r["fight"], r["t0"]): r for r in labels}
+    by_window = {(r["fight"], r["t0"], r["t1"]): r for r in labels}
     rows = []
     for w in grid([item]):
         shared, a, b, has = cf.window_features(tracks, w["t1"])
@@ -85,12 +83,16 @@ def fight_rows(item, tracks, labels=(), model=None):
             "a": a.tolist(),
             "b": b.tolist(),
         }
-        if lab := by_start.get((w["fight"], w["t0"])):
-            row |= {"key": lab["key"], "position": lab["position"], "control": lab.get("control")}
+        if lab := by_window.get((w["fight"], w["t0"], w["t1"])):
+            row |= {
+                "key": lab["key"],
+                "position": lab["position"],
+                "control": lab.get("control"),
+                "origin": lab["origin"],
+            }
         rows.append(row)
     if model is not None and rows:
-        cols = zip(*((r["shared"], r["a"], r["b"], r["has_data"]) for r in rows))
-        m = Matrix(*(np.array(x) for x in cols))
+        m = Matrix.from_rows(rows)
         pp, cp = model.position_probs(m), model.control_probs(m) if model.control is not None else None
         for i, r in enumerate(rows):
             if r["has_data"]:
@@ -123,16 +125,18 @@ def main(argv=None):
         model = None
         if folds is not None:  # only a model that never saw this fight or its fighters may read it
             if not (folds / fight / "model.json").exists():
-                print(f"no out-of-fold model for {fight}: danger feed skips it")
+                print(f"no out-of-fold model for {fight}: exporting raw features")
             else:
                 model = PositionModel.load(folds / fight)
         rows = fight_rows(item, tracks, [r for r in labels if r["fight"] == fight], model)
         (args.out / "windows" / f"{fight}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
-        danger += [
-            {k: r[k] for k in ("fight", "round", "clock", "position_probs", "control_probs")} | {"t": r["t1"]}
-            for r in rows
-            if "position_probs" in r and r["round"] is not None
-        ]
+        if folds is not None:
+            for r in rows:
+                if r["round"] is not None:
+                    window = r | {"t": r["t1"]}
+                    if r.get("origin") == "audit":
+                        del window["position"], window["control"]
+                    danger.append(window)
         print(f"{fight}: {len(rows)} windows, {sum(r['has_data'] for r in rows)} with samples")
     if folds is not None:
         (args.out / "danger").mkdir(exist_ok=True)
