@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 SRC = (Path(__file__).resolve().parents[1] / "dashboard" / "ringside.js").read_text()
-LOGIC = SRC[SRC.index("function fighterOf") : SRC.index("let undoing")]
+LOGIC = SRC[SRC.index("let chain=") : SRC.index("function save(")]
 pytestmark = pytest.mark.skipif(not shutil.which("node"), reason="node missing")
 
 
@@ -17,16 +17,17 @@ def run(body):
     script = (
         LOGIC
         + """
-const posts=[];let labels=[],fail=null;
+const posts=[];let labels=[],fail=null,n=0;
+const find=b=>labels.find(x=>x.id===b.id);
 const post=async(market,b)=>{
   posts.push({market,...b});
   if(fail==="throw")throw new Error("down");
   if(fail)return{error:fail};
-  if(b.key==="u"||b.label==="undo")labels=labels.filter(x=>x.video!==b.video||x!==labels.filter(y=>y.video===b.video).at(-1));
-  else if(b.key==="a"||b.key==="b")labels.filter(x=>x.video===b.video).at(-1).fighter=b.key.toUpperCase();
+  if(b.key==="u")labels=labels.filter(x=>x.id!==b.id);
+  else if(find(b)){const x=find(b),prev=x.fighter;x.fighter=b.key==="n"?null:b.key.toUpperCase();return{...x,prev};}
   return{};
 };
-const entry=(o)=>({text:"",market:false,o:0,saved:true,video:"A.mp4",fight:"s",t:5,edit:false,...o});
+const entry=(o)=>({id:"L",text:"",market:false,o:0,saved:true,video:"A.mp4",fight:"s",t:5,edit:false,...o});
 const out={};
 (async()=>{"""
         + body
@@ -37,41 +38,64 @@ console.log(JSON.stringify({out,posts,labels}));})();"""
     return json.loads(r.stdout)
 
 
-def test_undo_posts_against_the_saved_video():
+def test_undo_posts_the_saved_id_against_the_saved_video():
     r = run(
         """
-const stack=[entry({video:"A.mp4",t:7})];
-labels=[{video:"A.mp4"},{video:"B.mp4"}];
+const stack=[entry({id:"x",video:"A.mp4",t:7})];
+labels=[{id:"x",video:"A.mp4"},{id:"y",video:"A.mp4"}];
 out.msg=await undoTop(stack,post,"s");
 out.left=stack.length;"""
     )
-    assert r["posts"] == [{"market": False, "key": "u", "t": 7, "video": "A.mp4"}]
-    assert r["labels"] == [{"video": "B.mp4"}]
+    assert r["posts"] == [{"market": False, "key": "u", "id": "x", "t": 7, "video": "A.mp4"}]
+    assert r["labels"] == [{"id": "y", "video": "A.mp4"}]
     assert r["out"]["left"] == 0
 
 
-def test_fighter_edit_restores_previous_and_keeps_label():
+def test_market_undo_names_its_mark():
     r = run(
         """
-const stack=[entry({t:1})];
-labels=[{video:"A.mp4",fighter:null}];
-stack.push(entry({t:1,edit:true,key:"a",prev:fighterOf(stack,"A.mp4")}));
-labels[0].fighter="A";
-stack.push(entry({t:1,edit:true,key:"b",prev:fighterOf(stack,"A.mp4")}));
+const stack=[entry({id:"m1",market:true,o:40})];
+await undoTop(stack,post,"s");"""
+    )
+    assert r["posts"] == [{"market": True, "label": "undo", "undo": "m1", "o": 40, "t": 5, "video": "A.mp4"}]
+
+
+def test_fighter_edits_restore_exactly_including_unset():
+    r = run(
+        """
+labels=[{id:"L",video:"A.mp4",fighter:null}];
+const stack=[entry({})];
+// U, 1, (a market mark in between), 2, then two undos
+stack.push(entry({edit:true,key:"a",prev:null}));
+stack.push(entry({market:true,id:"M"}));
+stack.push(entry({edit:true,key:"b",prev:"A"}));
 labels[0].fighter="B";
-out.prev=stack.at(-1).prev;
-out.m1=await undoTop(stack,post,"s");
+await undoTop(stack,post,"s");
 out.f1=labels[0].fighter;
-out.m2=await undoTop(stack,post,"s");
+await undoTop(stack,post,"s");
+await undoTop(stack,post,"s");
 out.f2=labels[0].fighter;
 out.left=stack.length;"""
     )
-    assert r["out"]["prev"] == "a"
     assert r["out"]["f1"] == "A"
-    # first fighter edit had no fighter before: nothing to restore, label stays
-    assert r["out"]["f2"] == "A" and len(r["labels"]) == 1
+    assert r["out"]["f2"] is None
+    assert [p.get("key") for p in r["posts"]] == ["a", None, "n"]
     assert r["out"]["left"] == 1
-    assert [p["key"] for p in r["posts"]] == ["a"]
+
+
+def test_save_finishing_during_an_undo_keeps_its_stack_entry():
+    r = run(
+        """
+const stack=[entry({id:"old"})];
+labels=[{id:"old",video:"A.mp4"}];
+let release;const gate=new Promise(res=>release=res);
+const slow=async(m,b)=>{await gate;return post(m,b);};
+const undo=inOrder(()=>undoTop(stack,slow,"s"));
+const saved=inOrder(async()=>{stack.push(entry({id:"new"}));});
+release();await undo;await saved;
+out.ids=stack.map(e=>e.id);"""
+    )
+    assert r["out"]["ids"] == ["new"]
 
 
 @pytest.mark.parametrize("fail", ["throw", "mark a moment first"])
