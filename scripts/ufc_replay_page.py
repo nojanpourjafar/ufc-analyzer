@@ -1,9 +1,9 @@
 """Publish a fixed historical sample. Never include labels, quotes, video or settlement data."""
 
+import argparse
 import json
 from pathlib import Path
 
-from scripts.ufc_ringside import replay_fight
 from ufc_analyzer.layout import page
 from ufc_analyzer.ringside_page import BODY, SCRIPTS
 
@@ -11,6 +11,8 @@ BOUTS = ("600057024/401836543", "600057025/401836550", "600058745/401863176")
 
 
 def snapshot(key):
+    from scripts.ufc_ringside import replay_fight
+
     fight = replay_fight(key.replace("/", "/competitions/"))
     if not fight.pbp:
         raise ValueError("Run train-all with archived ESPN plays before exporting")
@@ -72,6 +74,7 @@ monitor and review the experiment</a></p></section>"""
 
 
 if __name__ == "__main__":
+    argparse.ArgumentParser(description=__doc__).parse_args()
     data = json.dumps([snapshot(key) for key in BOUTS], separators=(",", ":"), allow_nan=False)
     payload = '<script type="application/json" id="fight-data">' + data.replace("<", "\\u003c") + "</script>"
     html = page(
