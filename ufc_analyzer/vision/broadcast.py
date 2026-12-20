@@ -177,7 +177,7 @@ def pip_round(gray, bug):
         return None
     lit = 0
     for i in range(5):
-        pip = gray[y + 38 : y + 42, x - 17 + 35 * i : x + 10 + 35 * i]
+        pip = gray[y + 38 : y + 42, max(x - 17 + 35 * i, 0) : x + 10 + 35 * i]
         if pip.size and pip.mean() > 160:
             lit += 1
         else:
