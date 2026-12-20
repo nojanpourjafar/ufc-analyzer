@@ -232,6 +232,18 @@ def _read_csv(path: Path) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=[*header, "_width"]).replace("", np.nan)
 
 
+def _numbers(column: pd.Series) -> pd.Series:
+    """Parse logged text with float(), which round-trips exactly; older pandas' to_numeric can be off by one ulp."""
+
+    def parse(value):
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return np.nan
+
+    return column.map(parse).astype(float)
+
+
 def read_log(path: Path) -> pd.DataFrame:
     if not path.exists() or path.stat().st_size == 0:
         return pd.DataFrame(columns=LOG_COLUMNS + LINE_COLUMNS)
@@ -241,14 +253,14 @@ def read_log(path: Path) -> pd.DataFrame:
     complete = log.pop("_width").isin([len(LEGACY_COLUMNS), len(LOG_COLUMNS)])
     log = log.reindex(columns=LOG_COLUMNS)
     for column in ("ml_1", "ml_2", "p_market_1"):
-        log[column] = pd.to_numeric(log[column], errors="coerce")
+        log[column] = _numbers(log[column])
     start = pd.to_datetime(log["start"], format="mixed", utc=True, errors="coerce")
     predicted_at = pd.to_datetime(
         log["predicted_at"], format="%Y-%m-%dT%H:%M:%S%z", utc=True, errors="coerce"
     )
-    p_1 = pd.to_numeric(log["p_1"], errors="coerce")
-    p_elo_1 = pd.to_numeric(log["p_elo_1"], errors="coerce")
-    order = pd.to_numeric(log["bout_order"], errors="coerce")
+    p_1 = _numbers(log["p_1"])
+    p_elo_1 = _numbers(log["p_elo_1"])
+    order = _numbers(log["bout_order"])
     flags = {"True": True, "False": False}
     valid = (
         complete
@@ -280,7 +292,7 @@ def read_log(path: Path) -> pd.DataFrame:
         return log.reindex(columns=LOG_COLUMNS + LINE_COLUMNS)
     lines = _read_csv(lines_path).drop(columns="_width")
     for column in LINE_COLUMNS[:3]:
-        lines[column] = pd.to_numeric(lines[column], errors="coerce")
+        lines[column] = _numbers(lines[column])
     lines = lines.dropna()
     timestamps = pd.to_datetime(lines["later_logged_at"], format=UTC_FORMAT, errors="coerce")
     lines = lines[timestamps.notna()].drop_duplicates(BOUT_COLUMNS)
