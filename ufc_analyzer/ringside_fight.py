@@ -5,7 +5,7 @@ import math
 import time
 from threading import Lock
 from types import SimpleNamespace
-from typing import Any, Literal, NotRequired, TypedDict
+from typing import Any, Literal, TypedDict
 
 import numpy as np
 
@@ -20,7 +20,12 @@ MOVE = 0.02  # a mid-to-mid price move this big (dollars) counts as the market r
 METHODS = {"Submission": "sub", "KO/TKO/DQ": "ko"}
 
 
-class Quote(TypedDict):
+class _QuoteOptional(TypedDict, total=False):  # optional keys this way still work on Python 3.10
+    close: float
+    ticker: str | None
+
+
+class Quote(_QuoteOptional):
     """One stored or live two-sided price; the dict shape the HTTP layer sends unchanged."""
 
     ts: float
@@ -28,16 +33,17 @@ class Quote(TypedDict):
     ask: float
     size: float
     status: str
-    close: NotRequired[float]
-    ticker: NotRequired[str | None]
 
 
-class Reason(TypedDict):
+class _ReasonOptional(TypedDict, total=False):
+    edge: float
+
+
+class Reason(_ReasonOptional):
     list: str | None
     model_p: float
     price: float
     text: str
-    edge: NotRequired[float]
 
 
 class Trade(TypedDict):
