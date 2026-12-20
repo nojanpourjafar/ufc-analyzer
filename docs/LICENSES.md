@@ -36,7 +36,7 @@ What the files themselves show: each folder holds `deploy.json`, `detail.json`, 
 | clip | tokenizers | not installed | not checked |
 | bench | torch, xgboost, catboost, lightgbm | not installed | not checked |
 | dev | pytest | 9.2.0 | MIT |
-| dev | ruff | 0.17.7 | MIT |
+| dev | ruff | 0.17.8 | MIT |
 
 Installed transitive packages: python-dateutil 4.0.0 (BSD-3-Clause), tzdata 2026.6 (Apache-2.0), contourpy 1.4.0 (BSD-3-Clause), cycler 0.12.1 (BSD, matplotlib project), fonttools 4.69.1 (MIT), kiwisolver 1.5.1 (BSD), pillow 13.0.0 (MIT-CMU), pyparsing 3.3.3 (MIT), packaging 26.4 (Apache-2.0 OR BSD-2-Clause), flatbuffers 26.12.11 (Apache-2.0), protobuf 7.37.0 (BSD-3-Clause), joblib 1.6.0 and threadpoolctl 3.8.0 (BSD-3-Clause), cloudpickle 3.1.3 (BSD-3-Clause), narwhals 2.31.0 (MIT), iniconfig 2.3.1 and pluggy 1.7.0 (MIT), Pygments 2.21.0 (BSD-2-Clause), pip 26.0.1 (MIT).
 
