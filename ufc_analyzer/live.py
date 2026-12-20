@@ -15,7 +15,8 @@ import pandas as pd
 
 from ufc_analyzer.backtest import FIRST_YEAR, live_k
 from ufc_analyzer.features import FEATURES, FighterHistory, build_features
-from ufc_analyzer.market import american_to_decimal, name_key, no_vig_prob
+from ufc_analyzer.market import american_to_decimal, no_vig_prob
+from ufc_analyzer.market import name_key as ascii_key
 from ufc_analyzer.model import LogisticModel, fit, predict
 
 LOG_COLUMNS = ["fight_id", "event", "start", "weight_class", "bout_order", "fighter_1", "fighter_2", "p_1",
@@ -39,6 +40,16 @@ REASONS = {
 }  # fmt: skip
 
 
+# NFKD alone leaves these letters intact, so the ASCII conversion would drop them.
+_EXTRA_LETTERS = str.maketrans(
+    {"ł": "l", "ø": "o", "đ": "d", "ð": "d", "þ": "th", "æ": "ae", "œ": "oe", "ı": "i", "ħ": "h", "ŋ": "n"}
+)
+
+
+def name_key(name: str) -> str:
+    return ascii_key(name.casefold().translate(_EXTRA_LETTERS))
+
+
 @dataclass
 class LiveModel:
     hist: FighterHistory
@@ -46,11 +57,17 @@ class LiveModel:
     k: float
     trained_through: pd.Timestamp
     n_fights: int
-    by_key: dict[str, str]  # name_key -> name as ufcstats spells it
+    by_key: dict[str, str]  # normalized name -> unambiguous history key
 
-    def resolve(self, name: str) -> str:
-        """The ufcstats spelling of a name from another source (accents, spacing), or the name as given."""
-        return self.by_key.get(name_key(name), name)
+    def resolve(self, name: str, athlete_id: str | None = None) -> str:
+        """Prefer a known athlete ID and never guess between namesakes."""
+        key = self.by_key.get(name_key(name), name)
+        if athlete_id is not None:
+            athlete_id = str(athlete_id)
+            # A name match must never override a conflicting ID, even on a namesake's debut.
+            if athlete_id in self.hist.names or self.hist.names.get(key, key) != key:
+                return athlete_id
+        return key
 
     def known(self, name: str) -> bool:
         return self.hist.record[name]["fights"] > 0 if name in self.hist.record else False
@@ -74,7 +91,14 @@ def train_live(tables: dict[str, pd.DataFrame], first_year: int = FIRST_YEAR) ->
     model = fit(X[FEATURES].to_numpy(float)[decisive], fights["result"].to_numpy()[decisive])
     # profiles first, so a name with UFC fights wins any clash; debutants often only have a profile
     by_key = {name_key(n): n for n in tables["fighters"]["name"]}
-    by_key.update({name_key(n): n for n in set(fights["fighter_a"]) | set(fights["fighter_b"])})
+    candidates = {}
+    for key, name in hist.names.items():
+        candidates.setdefault(name_key(name), set()).add(key)
+    for name, keys in candidates.items():
+        if len(keys) == 1:
+            by_key[name] = next(iter(keys))
+        else:
+            by_key.pop(name, None)
     return LiveModel(hist, model, k, fights["date"].max(), int(decisive.sum()), by_key)
 
 
@@ -92,13 +116,20 @@ def bout_day(start: pd.Timestamp) -> pd.Timestamp:
     return start.tz_convert("America/New_York").tz_localize(None).normalize()
 
 
+def open_bouts(card: pd.DataFrame, now: pd.Timestamp) -> pd.Series:
+    event = card["event_id"] if "event_id" in card else card["event"]
+    eligible = card["state"].eq("pre") & (card["start"] > now + pd.Timedelta(minutes=5))
+    return eligible.groupby(event).transform("all")
+
+
 def make_picks(card: pd.DataFrame, lm: LiveModel, now: pd.Timestamp) -> pd.DataFrame:
-    """Predictions for the card's fights that haven't started (start more than 5 minutes away)."""
+    """Only predict events still more than five minutes from their opening bout."""
     rows = []
-    for f in card.itertuples():
-        if f.state != "pre" or f.start <= now + pd.Timedelta(minutes=5):
-            continue
-        a, b = lm.resolve(f.fighter_1), lm.resolve(f.fighter_2)
+    for f in card.loc[open_bouts(card, now)].itertuples():
+        if hasattr(f, "id_1"):
+            a, b = lm.resolve(f.fighter_1, f.id_1), lm.resolve(f.fighter_2, f.id_2)
+        else:
+            a, b = lm.resolve(f.fighter_1), lm.resolve(f.fighter_2)
         p, p_elo, contrib = lm.matchup(a, b, bout_day(f.start))
         edge_1, edge_2 = reasons(lm.model, contrib)
         has_odds = pd.notna(f.ml_1) and pd.notna(f.ml_2) and f.ml_1 != 0 and f.ml_2 != 0
@@ -111,8 +142,8 @@ def make_picks(card: pd.DataFrame, lm: LiveModel, now: pd.Timestamp) -> pd.DataF
             {
                 "fight_id": f.fight_id, "event": f.event, "start": f.start, "weight_class": f.weight_class,
                 "bout_order": f.bout_order, "fighter_1": f.fighter_1, "fighter_2": f.fighter_2,
-                "p_1": round(p, 4), "p_elo_1": round(p_elo, 4),
-                "p_market_1": round(p_market, 4) if has_odds else np.nan, "ml_1": f.ml_1, "ml_2": f.ml_2,
+                "p_1": p, "p_elo_1": p_elo,
+                "p_market_1": p_market, "ml_1": f.ml_1, "ml_2": f.ml_2,
                 "known_1": lm.known(a), "known_2": lm.known(b), "edge_1": edge_1, "edge_2": edge_2,
                 "predicted_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
             }
@@ -193,12 +224,17 @@ def grade(log: pd.DataFrame, fights: pd.DataFrame, now: pd.Timestamp) -> pd.Data
         ka=fights["fighter_a"].map(name_key), kb=fights["fighter_b"].map(name_key), day=fights["date"]
     )
     results, status = [], []
+    graded = set()
     for p in log.itertuples():
         k1, k2 = name_key(p.fighter_1), name_key(p.fighter_2)
         day = p.start.tz_convert(None).normalize()
         near = keyed[(keyed["day"] - day).abs() <= pd.Timedelta(days=2)]
         hit = near[((near["ka"] == k1) & (near["kb"] == k2)) | ((near["ka"] == k2) & (near["kb"] == k1))]
-        if len(hit):
+        if len(hit) and hit.index[0] in graded:
+            results.append(np.nan)
+            status.append("no result")
+        elif len(hit):
+            graded.add(hit.index[0])
             h = hit.iloc[0]
             r = h["result"] if h["ka"] == k1 else 1 - h["result"]
             results.append(r)
