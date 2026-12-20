@@ -6,17 +6,18 @@ have started are skipped, and the commit that adds a row is the public proof it 
 
 from __future__ import annotations
 
+import csv
 import subprocess
 from dataclasses import dataclass
 from hashlib import sha256
-from importlib.metadata import version
+from importlib.metadata import PackageNotFoundError, version
+from io import BytesIO
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 import numpy as np
 import pandas as pd
 
-from ufc_analyzer import model
 from ufc_analyzer.backtest import FIRST_YEAR, live_k
 from ufc_analyzer.features import FEATURES, FighterHistory, build_features
 from ufc_analyzer.market import american_to_decimal, no_vig_prob
@@ -143,8 +144,15 @@ def _model_version() -> str:
             text=True,
         ).strip()
     except (OSError, subprocess.CalledProcessError):
-        digest = sha256(Path(model.__file__).read_bytes()).hexdigest()
-        return f"{version('ufc-analyzer')}+{digest}"
+        digest = sha256()
+        for source in ("backtest", "data", "elo", "espn", "evaluate", "features", "live", "market", "model"):
+            digest.update(source.encode())
+            digest.update(sha256(Path(__file__).with_name(f"{source}.py").read_bytes()).digest())
+        try:
+            release = version("ufc-analyzer")
+        except PackageNotFoundError:
+            release = "unknown"
+        return f"{release}+{digest.hexdigest()}"
 
 
 def make_picks(card: pd.DataFrame, lm: LiveModel, now: pd.Timestamp) -> pd.DataFrame:
@@ -199,12 +207,41 @@ def _replace_bytes(path: Path, data: bytes) -> None:
             tmp.unlink(missing_ok=True)
 
 
+def _read_csv(path: Path) -> pd.DataFrame:
+    raw = path.read_bytes()
+    stream = BytesIO(raw)
+    records = csv.reader((line.decode() for line in stream), strict=True)
+    header = next(records)
+    rows = []
+    # Track logical records, including quoted fields that span physical lines.
+    while True:
+        start = stream.tell()
+        try:
+            row = next(records, None)
+            if row is None:
+                break
+            if row and len(row) <= len(header):
+                rows.append(dict(zip(header, row)) | {"_width": len(row)})
+        except (UnicodeDecodeError, csv.Error):
+            if stream.tell() != len(raw):
+                raise
+            tail = raw[start:]
+            _replace_bytes(path.with_suffix(f".quarantine-{sha256(tail).hexdigest()}.bin"), tail)
+            _replace_bytes(path, raw[:start])
+            break
+    return pd.DataFrame(rows, columns=[*header, "_width"]).replace("", np.nan)
+
+
 def read_log(path: Path) -> pd.DataFrame:
     if not path.exists() or path.stat().st_size == 0:
         return pd.DataFrame(columns=LOG_COLUMNS + LINE_COLUMNS)
     text_columns = ["fight_id", "event", "fighter_1", "fighter_2"]
-    log = pd.read_csv(path, dtype=dict.fromkeys(text_columns + VERSION_COLUMNS, str), on_bad_lines="warn")
+    log = _read_csv(path)
+    # Old writers also emitted full-width rows with four empty version fields.
+    complete = log.pop("_width").isin([len(LEGACY_COLUMNS), len(LOG_COLUMNS)])
     log = log.reindex(columns=LOG_COLUMNS)
+    for column in ("ml_1", "ml_2", "p_market_1"):
+        log[column] = pd.to_numeric(log[column], errors="coerce")
     start = pd.to_datetime(log["start"], format="mixed", utc=True, errors="coerce")
     predicted_at = pd.to_datetime(
         log["predicted_at"], format="%Y-%m-%dT%H:%M:%S%z", utc=True, errors="coerce"
@@ -212,9 +249,11 @@ def read_log(path: Path) -> pd.DataFrame:
     p_1 = pd.to_numeric(log["p_1"], errors="coerce")
     p_elo_1 = pd.to_numeric(log["p_elo_1"], errors="coerce")
     order = pd.to_numeric(log["bout_order"], errors="coerce")
+    flags = {"True": True, "False": False}
     valid = (
-        log[text_columns].apply(lambda col: col.str.strip().fillna("").ne("")).all(axis=1)
-        & log[["known_1", "known_2"]].notna().all(axis=1)
+        complete
+        & log[text_columns].apply(lambda col: col.astype("string").str.strip().fillna("").ne("")).all(axis=1)
+        & log[["known_1", "known_2"]].isin(flags.keys()).all(axis=1)
         & start.notna()
         & predicted_at.notna()
         & p_1.between(0, 1)
@@ -232,12 +271,17 @@ def read_log(path: Path) -> pd.DataFrame:
         # Keep the original bytes in the append-only log, and snapshot rejected rows once per sidecar.
         _replace_bytes(path.with_suffix(".quarantine.csv"), log.loc[~valid].to_csv(index=False).encode())
     log = log.assign(start=start, p_1=p_1, p_elo_1=p_elo_1, bout_order=order).loc[valid]
+    for column in ("known_1", "known_2"):
+        log[column] = log[column].map(flags)
     # a bout an old file holds twice (fighters flipped) counts once, the first pick; the file is untouched
     log = log.loc[~pd.Series(_bout_keys(log), index=log.index).duplicated()]
     lines_path = path.with_suffix(".lines.csv")
     if not lines_path.exists() or not lines_path.stat().st_size:
         return log.reindex(columns=LOG_COLUMNS + LINE_COLUMNS)
-    lines = pd.read_csv(lines_path, dtype=dict.fromkeys(BOUT_COLUMNS, str)).dropna()
+    lines = _read_csv(lines_path).drop(columns="_width")
+    for column in LINE_COLUMNS[:3]:
+        lines[column] = pd.to_numeric(lines[column], errors="coerce")
+    lines = lines.dropna()
     timestamps = pd.to_datetime(lines["later_logged_at"], format=UTC_FORMAT, errors="coerce")
     lines = lines[timestamps.notna()].drop_duplicates(BOUT_COLUMNS)
     return log.merge(lines, how="left", on=BOUT_COLUMNS)
@@ -250,13 +294,12 @@ def _append_csv(path: Path, batch: pd.DataFrame) -> None:
         columns = header.rstrip(b"\r").decode().split(",")
         if columns == LEGACY_COLUMNS and list(batch.columns) == LOG_COLUMNS:
             # Extend only the header. Short legacy records read as missing trailing fields.
-            _replace_bytes(path, ",".join(LOG_COLUMNS).encode() + b"\n" + rows)
+            original = ",".join(LOG_COLUMNS).encode() + b"\n" + rows
         elif columns != list(batch.columns):
             raise ValueError(f"Unexpected CSV header in {path}")
         if not original.endswith(b"\n"):
-            with path.open("a") as f:
-                f.write("\n")  # a torn last row must not swallow the first new one
-    batch.to_csv(path, mode="a", header=not original, index=False)
+            original += b"\n"
+    _replace_bytes(path, original + batch.to_csv(header=not original, index=False).encode())
 
 
 def _append_lines(path: Path, log: pd.DataFrame, picks: pd.DataFrame) -> bool:
@@ -336,3 +379,16 @@ def grade(log: pd.DataFrame, fights: pd.DataFrame, now: pd.Timestamp) -> pd.Data
             pending = stale or now - p.start < pd.Timedelta(days=3)
             status.append("pending" if pending else "no result")
     return log.assign(result_1=results, status=status)
+
+
+def grade_log(path: Path, log: pd.DataFrame, fights: pd.DataFrame, now: pd.Timestamp) -> pd.DataFrame:
+    """Carry settlements between builds without rewriting the original forecasts."""
+    settlements = path.with_suffix(".settlements.csv")
+    if settlements.exists():
+        prior = pd.read_csv(settlements, dtype=dict.fromkeys(BOUT_COLUMNS, str))
+        log = log.merge(prior, how="left", on=BOUT_COLUMNS, validate="one_to_one")
+    graded = grade(log, fights, now)
+    settled = graded.loc[graded.status.isin(["won", "lost", "draw"]), BOUT_COLUMNS + ["status", "result_1"]]
+    if not settled.empty or settlements.exists():
+        _replace_bytes(settlements, settled.to_csv(index=False).encode())
+    return graded

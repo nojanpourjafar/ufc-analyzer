@@ -18,7 +18,15 @@ from ufc_analyzer import site
 from ufc_analyzer.backtest import run_backtest
 from ufc_analyzer.data import fetch_all, load_tables
 from ufc_analyzer.espn import fetch_card
-from ufc_analyzer.live import LOG_COLUMNS, append_picks, bout_day, grade, make_picks, open_bouts, train_live
+from ufc_analyzer.live import (
+    LOG_COLUMNS,
+    append_picks,
+    bout_day,
+    grade_log,
+    make_picks,
+    open_bouts,
+    train_live,
+)
 
 
 def main() -> None:
@@ -54,7 +62,7 @@ def main() -> None:
             )
         picks = make_picks(card.loc[upcoming & ~too_old], lm, now)
     log, added = append_picks(Path(args.log), picks)
-    graded = grade(log, tables["fights"], now)
+    graded = grade_log(Path(args.log), log, tables["fights"], now)
 
     bt = run_backtest(tables)
     written = site.build(Path(args.site), tables, bt, lm, graded, now, roster=card)

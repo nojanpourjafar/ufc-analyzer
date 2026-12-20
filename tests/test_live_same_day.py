@@ -71,3 +71,34 @@ def test_rebuild_skips_same_day_bout_and_grades_remaining_picks(tmp_path, monkey
         "Skipping F000 vs. F001: bout date is on or before the training cutoff."
     ]
     assert json.loads((site / "api" / "next.json").read_text())["fights"][0]["status"] == "pending"
+
+
+def test_live_job_keeps_win_when_next_download_is_stale(tmp_path, monkeypatch, capsys):
+    tables = _tables()
+    for name in ("fights", "odds"):
+        tables[name]["date"] += pd.DateOffset(years=1)
+    tables["fights"].loc[tables["fights"].index[-1], "date"] += pd.Timedelta(days=7)
+    last = tables["fights"].iloc[-1]
+    log, site = tmp_path / "picks.csv", tmp_path / "site"
+    pick = parse_card(SCOREBOARD).assign(
+        start=last.date.tz_localize("UTC") + pd.Timedelta(hours=23),
+        fighter_1=last.fighter_a,
+        fighter_2=last.fighter_b,
+        predicted_at="2010-01-01T00:00:00Z",
+        known_1=True,
+        known_2=True,
+        p_1=0.7 if last.result else 0.3,
+        p_elo_1=0.5,
+    )
+    pick.reindex(columns=ufc_live.LOG_COLUMNS).to_csv(log, index=False)
+    original = log.read_bytes()
+    monkeypatch.setattr(ufc_live, "load_tables", lambda _: tables)
+    monkeypatch.setattr(ufc_live, "fetch_card", lambda: None)
+    monkeypatch.setattr(sys, "argv", ["ufc_live.py", "--no-fetch", "--log", str(log), "--site", str(site)])
+
+    ufc_live.main()
+    assert "{'won': 1}" in capsys.readouterr().out
+    tables["fights"] = tables["fights"].loc[tables["fights"].date < last.date]
+    ufc_live.main()
+    assert "{'won': 1}" in capsys.readouterr().out
+    assert log.read_bytes() == original

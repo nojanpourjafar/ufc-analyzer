@@ -1,9 +1,12 @@
 import re
+from importlib.metadata import PackageNotFoundError
+from pathlib import Path
 
 import pandas as pd
 import pytest
 from test_live_site import SCOREBOARD, _tables
 
+from ufc_analyzer import live
 from ufc_analyzer.espn import parse_card
 from ufc_analyzer.live import append_picks, make_picks, read_log, train_live
 
@@ -71,3 +74,25 @@ def test_torn_later_line_can_be_retried_for_a_legacy_pick(tmp_path):
     assert added == 0 and path.read_bytes() == original
     assert log.loc[0, VERSION].isna().all()
     assert log.later_logged_at.tolist() == ["2030-01-05T20:00:00Z"]
+
+
+def test_fallback_tracks_changes_outside_model(monkeypatch):
+    monkeypatch.setenv("PATH", "")
+    monkeypatch.setattr(live, "version", lambda _: "0.1.0")
+    original = live._model_version()
+    read = Path.read_bytes
+
+    def changed(path):
+        return read(path) + (b"# changed shrinkage" if path.name == "features.py" else b"")
+
+    monkeypatch.setattr(Path, "read_bytes", changed)
+    assert live._model_version() != original
+
+
+def test_fallback_without_installed_metadata(monkeypatch):
+    def missing(name):
+        raise PackageNotFoundError(name)
+
+    monkeypatch.setenv("PATH", "")
+    monkeypatch.setattr(live, "version", missing)
+    assert re.fullmatch(r"unknown\+[0-9a-f]{64}", live._model_version())
