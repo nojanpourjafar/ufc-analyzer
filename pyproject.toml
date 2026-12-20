@@ -19,7 +19,7 @@ charts = ["matplotlib>=3.7"]
 vision = ["opencv-python-headless>=4.8,<5", "onnxruntime>=1.17", "pillow>=10"]  # 5.x ships no wheels yet
 clip = ["ufc-analyzer[vision]", "tokenizers>=0.15"]
 bench = ["torch>=2.1", "xgboost>=2", "catboost>=1.2", "lightgbm>=4"]
-dev = ["pytest>=7.0", "ruff"]
+dev = ["pytest>=7.0", "ruff==0.17.8"]  # pinned: a new ruff release must not turn CI red
 
 [tool.setuptools.packages.find]
 include = ["ufc_analyzer*"]
