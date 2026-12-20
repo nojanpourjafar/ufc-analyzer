@@ -177,9 +177,11 @@ def load_tables(data_dir: str = "data") -> dict[str, pd.DataFrame]:
             f"missing {', '.join(missing)} in {d}/; run python scripts/ufc_fetch.py first"
         )
     return {
-        "fights": pd.read_csv(d / "fights.csv", parse_dates=["date"]),
+        "fights": pd.read_csv(
+            d / "fights.csv", parse_dates=["date"], dtype={"fighter_a_id": str, "fighter_b_id": str}
+        ),
         "fight_stats": pd.read_csv(d / "fight_stats.csv"),
-        "fighters": pd.read_csv(d / "fighters.csv", parse_dates=["dob"]),
+        "fighters": pd.read_csv(d / "fighters.csv", parse_dates=["dob"], dtype={"fighter_id": str}),
         "odds": pd.read_csv(d / "odds.csv", parse_dates=["date"]),
     }
 
@@ -212,6 +214,7 @@ def fetch_all(data_dir: str = "data") -> dict:
     """Download every source, write the four tables to data_dir and return a summary for printing.
 
     Raises urllib.error.URLError (or TimeoutError) when a download fails; nothing is written then.
+    Raises ValueError before writing if any table is empty or loses more than 1% of its rows.
     """
     results = download_csv(RESULTS_URL)
     events = download_csv(EVENTS_URL)
@@ -227,14 +230,18 @@ def fetch_all(data_dir: str = "data") -> dict:
         "odds.csv": parse_odds_arff(odds_text),
     }
     out = Path(data_dir)
+    for name, df in tables.items():
+        if df.empty:
+            raise ValueError(f"upstream {name} is empty; nothing was written")
+        old = out / name
+        if old.exists():
+            with old.open(encoding="utf-8", newline="") as previous:
+                rows = csv.reader(previous)
+                next(rows, None)
+                before = sum(1 for _ in rows)
+            if len(df) * 100 < before * 99:
+                raise ValueError(f"upstream {name} shrank from {before} to {len(df)}; nothing was written")
     out.mkdir(parents=True, exist_ok=True)
-    old = out / "fights.csv"
-    if old.exists():
-        before = max(sum(1 for _ in old.open()) - 1, 0)
-        if len(tables["fights.csv"]) < before * 0.99:
-            raise ValueError(
-                f"upstream fights shrank from {before} to {len(tables['fights.csv'])}; nothing was written"
-            )
     temps = {name: out / (name + ".tmp") for name in tables}
     try:
         for name, df in tables.items():

@@ -9,7 +9,7 @@ import pandas as pd
 
 from ufc_analyzer.elo import run_elo
 from ufc_analyzer.evaluate import log_loss
-from ufc_analyzer.features import FEATURES, build_features
+from ufc_analyzer.features import FEATURES, build_features, keyed_fights
 from ufc_analyzer.market import attach_odds, paper_bets
 from ufc_analyzer.model import walk_forward_model
 
@@ -25,7 +25,8 @@ def walk_forward(fights: pd.DataFrame, ks=K_GRID, first_year: int = FIRST_YEAR) 
     stopped at the end of Y-1; choosing K never sees year Y or anything later. Draws update ratings
     but are left out of scoring.
     """
-    probs = {k: run_elo(fights, k)[0] for k in ks}
+    keyed = keyed_fights(fights)
+    probs = {k: run_elo(keyed, k)[0] for k in ks}
     year = fights["date"].dt.year.to_numpy()
     y = fights["result"].to_numpy(dtype=float)
     decisive = y != 0.5
@@ -45,7 +46,7 @@ def walk_forward(fights: pd.DataFrame, ks=K_GRID, first_year: int = FIRST_YEAR) 
 
 def best_k(fights: pd.DataFrame, before_year: int, ks=K_GRID) -> float:
     """The Elo K with the lowest log loss on decisive fights dated before before_year."""
-    history = fights[fights["date"].dt.year < before_year]
+    history = keyed_fights(fights[fights["date"].dt.year < before_year])
     y = history["result"].to_numpy(dtype=float)
     decisive = y != 0.5
     if not decisive.any():

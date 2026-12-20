@@ -87,10 +87,35 @@ def _rate(total: float, minutes: float, prior: float) -> float:
     return (total + 15 * prior) / (minutes + 15)
 
 
+def keyed_fights(fights: pd.DataFrame) -> pd.DataFrame:
+    """Use athlete IDs internally, leaving the source names available for stats and display."""
+    keyed = fights.copy()
+    for side in ("fighter_a", "fighter_b"):
+        names = fights[side]
+        ids = fights.get(side + "_id", pd.Series(index=fights.index, dtype=str)).astype("string")
+        # The legacy results CSV omits athlete IDs. ESPN confirms these two distinct careers.
+        if "weight_class" in fights:
+            silva = names.eq("Bruno Silva") & ids.isna()
+            ids.loc[silva] = fights.loc[silva, "weight_class"].map(
+                {"Flyweight Bout": "3895544", "Middleweight Bout": "4333158"}
+            )
+        keyed[side] = ids.fillna(names)
+    return keyed
+
+
 class FighterHistory:
     def __init__(self, fighters: pd.DataFrame, k: float):
         self.elo = EloModel(k=k)
-        self.profile = fighters.set_index("name")[["height_in", "reach_in", "dob"]].to_dict("index")
+        keys = (
+            fighters["fighter_id"].astype("string").fillna(fighters["name"])
+            if "fighter_id" in fighters
+            else fighters["name"]
+        )
+        profiles = fighters.set_index(keys)
+        self.profile = profiles[~profiles.index.duplicated(keep=False)][
+            ["height_in", "reach_in", "dob"]
+        ].to_dict("index")
+        self.names: dict[str, str] = {}
         self.totals: dict[str, dict[str, float]] = defaultdict(lambda: dict.fromkeys(TOTALS, 0.0))
         self.record: dict[str, dict[str, float]] = defaultdict(
             lambda: {"fights": 0, "wins": 0.0, "finish_wins": 0, "finished": 0}
@@ -189,8 +214,12 @@ def build_features(
         raise ValueError("fights must be sorted by date")
     stats = fight_stats.set_index(["event", "bout", "fighter"]).to_dict("index")
     hist = FighterHistory(fighters, k)
+    keyed = keyed_fights(fights)
+    for side in ("fighter_a", "fighter_b"):
+        hist.names.update(zip(keyed[side], fights[side]))
+        keyed[side + "_name"] = fights[side]
     rows: list[dict] = []
-    for _, day in fights.groupby("date", sort=True):
+    for _, day in keyed.groupby("date", sort=True):
         rows.extend(hist.features(f.fighter_a, f.fighter_b, f.date) for f in day.itertuples())
         for f in day.itertuples():
             hist.update(
@@ -200,7 +229,7 @@ def build_features(
                 f.date,
                 f.method,
                 f.minutes,
-                stats.get((f.event, f.bout, f.fighter_a)),
-                stats.get((f.event, f.bout, f.fighter_b)),
+                stats.get((f.event, f.bout, f.fighter_a_name)),
+                stats.get((f.event, f.bout, f.fighter_b_name)),
             )
     return pd.DataFrame(rows, index=fights.index, columns=FEATURES), hist
