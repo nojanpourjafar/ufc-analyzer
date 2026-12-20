@@ -75,8 +75,12 @@ def test_raw_tail_is_saved_and_replaced(tmp_path, sidecar, tail):
     before = target.read_bytes()
     target.write_bytes(before + tail)
     log, added = append_picks(path, retry)
-    assert target.read_bytes().startswith(before + b"102,")
-    assert tail not in target.read_bytes()
+    if sidecar:
+        assert target.read_bytes().startswith(before + b"102,")
+        assert tail not in target.read_bytes()
+    else:  # the public log is append-only: the torn bytes stay, closed off, and the retry is appended after them
+        assert target.read_bytes().startswith(before + tail)
+        assert log.fight_id.tolist().count("102") == 1 and len(log) == len(picks) + 1
     assert any(p.read_bytes() == tail for p in tmp_path.glob(f"{target.stem}.quarantine*"))
     assert added == int(not sidecar)
     assert list(log.fight_id) == ["101", "102"]
