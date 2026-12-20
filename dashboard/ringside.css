@@ -107,6 +107,7 @@ nav button{padding:4px}
 @media(max-width:960px){
 header,nav,.identity,.row,.legend{flex-wrap:wrap}
 .details{display:block}
+.details>div+div{margin-top:24px}
 .stage{height:auto;padding-top:360px;display:grid;grid-template-columns:1fr 1fr;gap:8px 0}
 .stage video,.empty{height:360px;bottom:auto}
 .tag,.position{position:static;transform:none;min-width:0;max-width:none}
