@@ -568,7 +568,9 @@ def test_identity_known_at_exactly_half_still_answers_and_no_contact_needs_no_id
         shared = m.shared.copy()
         shared[:, IDENT], shared[:, CONTACT] = identity, contact
         got_pos, got, _ = model.predict(Matrix(shared, m.a, m.b, m.has_data))
-        return [c is not None for p, c in zip(got_pos, got) if p != "apart"]
+        answers = [c is not None for p, c in zip(got_pos, got) if p != "apart"]
+        assert answers
+        return answers
 
     assert all(answered(0.5, 1.0))
     assert not any(answered(0.49, 1.0))
@@ -669,7 +671,9 @@ def test_fight_without_an_out_of_fold_model_exports_raw_features_only(tmp_path, 
     w, argv = _windows_setup(tmp_path, monkeypatch, with_fold=False)
     assert w.main(argv) == 0
     assert "no out-of-fold model for f" in capsys.readouterr().out
-    assert all("position_probs" not in r for r in _feed(tmp_path).values())
+    feed = _feed(tmp_path)
+    assert set(feed) == set(range(10, 40, 3))
+    assert all("position_probs" not in r for r in feed.values())
 
 
 def test_label_status_reports_no_hours_left_only_when_both_minimums_are_reached(tmp_path, monkeypatch):

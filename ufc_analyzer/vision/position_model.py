@@ -145,17 +145,14 @@ class PositionModel:
             p = POSITIONS[int(pos[i].argmax())]
             positions.append(p)
             if p == "apart":
-                conf = float(pos[i].max())
-                controls.append("none" if conf >= self.threshold else None), confidence.append(conf)
-                continue
-            if ctrl is None:
+                control, conf = "none", float(pos[i].max())
+            elif ctrl is None:
                 controls.append(None), confidence.append(0.0)
                 continue
-            conf = float(ctrl[i].max())
+            else:
+                control, conf = CONTROLS[int(ctrl[i].argmax())], float(ctrl[i].max())
             confidence.append(conf)
-            controls.append(
-                CONTROLS[int(ctrl[i].argmax())] if identity_ok[i] and conf >= self.threshold else None
-            )
+            controls.append(control if identity_ok[i] and conf >= self.threshold else None)
         return positions, controls, np.array(confidence)
 
     def save(self, folder, config, data_hash):

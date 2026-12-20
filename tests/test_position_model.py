@@ -7,6 +7,7 @@ import pytest
 
 from scripts import ufc_train_position as train
 from ufc_analyzer.vision import contact_features as cf
+from ufc_analyzer.vision import gates
 from ufc_analyzer.vision.position_model import Matrix, PositionModel, read_labels
 from ufc_analyzer.vision.types import Body, ContactRegion, Tracks
 
@@ -124,6 +125,43 @@ def test_lost_identity_forces_no_control_and_missing_data_no_position():
     assert pos[0] is None and ctrl[0] is None
     contact_windows = [c for p, c, s in zip(pos, ctrl, shared) if p not in (None, "apart") and s[0] > 0]
     assert contact_windows and all(c is None for c in contact_windows)
+
+
+def test_confident_apart_prediction_abstains_on_lost_contact():
+    m = Matrix(*(np.array([v]) for v in cf.window_features(window("apart", 0, 20), 20)))
+    model = PositionModel().fit(m, ["apart"], ["none"])
+    model.threshold = 0.9
+    assert model.predict(m)[1] == ["none"]
+    m.shared[0, cf.SHARED.index("contact_frac")] = 0.25
+    assert m.shared[0, cf.SHARED.index("identity_known_frac")] == 0
+    pos, ctrl, conf = model.predict(m)
+    assert pos == ["apart"] and conf[0] >= model.threshold
+    assert ctrl == [None]
+
+
+@pytest.mark.parametrize("protocol", ["fight", "fighter"])
+def test_lost_contacts_predicted_apart_cannot_pass_g1(protocol):
+    apart, a, b = [
+        cf.window_features(window(p, top, 20), 20) for p, top in (("apart", 0), ("ground", 0), ("ground", 1))
+    ]
+    lost = (apart[0].copy(), *apart[1:])
+    lost[0][cf.SHARED.index("contact_frac")] = 0.25
+    examples = [("apart", "none", apart), ("ground", "A", a), ("ground", "B", b)]
+    # Each fight has 20 clear tops, 20 lost contacts and enough true apart windows to pass position F1.
+    audit = examples[:1] * 60 + examples[1:] * 10 + [("ground", "none", lost)] * 20
+    athletes = {f: [f, f + "b"] for f in ("f0", "f1", "f2", "f3", "f4")}
+    rows, features = [], []
+    for fight in athletes:
+        for origin, cases in (("proposal", examples), ("audit", audit)):
+            for position, control, feature in cases:
+                rows.append({"fight": fight, "origin": origin, "position": position, "control": control})
+                features.append(feature)
+    m = Matrix(*(np.array(x) for x in zip(*features)))
+    pred = gates.cross_predict(rows, m, athletes, protocol)
+    assert pred["model"].count("apart") == 400
+    score = gates.score_protocol(rows, pred, gates.pilot_minimums(rows)[1], draws=5)
+    assert gates.g1_contact(score) == {"position_macro_f1": True, "control_accuracy": False, "joint": True}
+    assert score["control"] == {"n": 200, "accuracy": 1.0, "coverage": 0.5, "joint": 1.0}
 
 
 def test_read_labels_applies_undo_and_drops_blind_repeats(tmp_path):

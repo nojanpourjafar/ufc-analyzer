@@ -266,6 +266,7 @@ def test_training_skips_draws(tables, lm):
 
 def test_contributions_add_up_to_the_log_odds_even_for_unknown_fighters(lm):
     p, _, contrib = lm.matchup("Nobody One", "Nobody Two", pd.Timestamp("2030-01-06"))
+    assert contrib.index.tolist() == FEATURES
     assert np.isfinite(contrib).all()
     assert contrib.sum() == pytest.approx(np.log(p / (1 - p)))
 
