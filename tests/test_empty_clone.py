@@ -5,6 +5,7 @@ import importlib.util
 import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -40,22 +41,37 @@ CASES = [
 NEEDS = {"ufc_vision.py": "cv2", "ufc_clip_demo.py": "cv2", "ufc_charts.py": "matplotlib"}
 
 
-@pytest.mark.parametrize(("argv", "fix"), CASES, ids=[c[0][0] for c in CASES])
-def test_missing_data_is_one_line(tmp_path, argv, fix):
-    extra = NEEDS.get(argv[0])
-    if extra and importlib.util.find_spec(extra) is None:
-        pytest.skip(f"needs the optional {extra} package")
-    (tmp_path / "data").mkdir()
+def _run_empty(argv, cwd):
+    (cwd / "data").mkdir()
     env = {**os.environ, "PYTHONPATH": str(REPO)}
-    p = subprocess.run(
+    return subprocess.run(
         [sys.executable, str(REPO / "scripts" / argv[0]), *argv[1:]],
         check=False,
-        cwd=tmp_path,
+        cwd=cwd,
         env=env,
         capture_output=True,
         text=True,
         timeout=120,
     )
+
+
+@pytest.fixture(scope="module")
+def runs(tmp_path_factory):
+    """Every runnable script starts at once in its own empty directory; each test collects its own."""
+    with ThreadPoolExecutor() as pool:
+        yield {
+            argv[0]: pool.submit(_run_empty, argv, tmp_path_factory.mktemp(argv[0]))
+            for argv, _ in CASES
+            if not (NEEDS.get(argv[0]) and importlib.util.find_spec(NEEDS[argv[0]]) is None)
+        }
+
+
+@pytest.mark.parametrize(("argv", "fix"), CASES, ids=[c[0][0] for c in CASES])
+def test_missing_data_is_one_line(argv, fix, runs):
+    extra = NEEDS.get(argv[0])
+    if extra and importlib.util.find_spec(extra) is None:
+        pytest.skip(f"needs the optional {extra} package")
+    p = runs[argv[0]].result()
     assert p.returncode != 0
     assert "Traceback" not in p.stderr
     assert fix in p.stderr
