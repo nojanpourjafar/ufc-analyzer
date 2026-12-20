@@ -128,6 +128,20 @@ def test_alerts_and_attempts_match_one_to_one():
     assert paired["warning"] == [30, 30]
 
 
+def test_duplicate_pbp_attempts_cannot_credit_two_alerts():
+    events = [
+        {"fight": "synthetic", "axis": "active", "source": "pbp", "kind": "attempt", "t": t}
+        for t in (133, 133, 135, 170, 170, 204, 245)
+    ]
+    times = dg.attempt_times(events, "synthetic")
+    rows = [{"active": t, "round": 1} for t in (103, 105, 108)]
+    score = dg.score_fight(rows, [1, 0, 1], 0.5, times)
+    assert score["alerts"] == 2
+    assert score["true_alerts"] == score["warned"] == 1
+    assert score["warning"] == [30]
+    assert times == [133, 170, 204, 245]
+
+
 def test_invalid_inputs_do_not_change_live_dwell():
     head = dg.Logit().fit(np.random.default_rng(0).random((20, len(dg.FEATURES))), [0, 1] * 10)
     clocks = iter([(1, np.nan), (1, 1), (2, 2), (1, 3)])
@@ -174,3 +188,22 @@ def test_empty_rerun_replaces_trained_model_and_failure_keeps_run(tmp_path, monk
     with pytest.raises(OSError, match="interrupted"):
         ufc_danger.main([*args, "--horizon", "10"])
     assert [path.read_bytes() for path in files] == before
+
+
+def test_publication_keeps_current_and_previous_generations(tmp_path):
+    from scripts import ufc_danger
+
+    current = tmp_path / ".danger-current"
+    (tmp_path / "report.json").write_text("legacy")
+    stage = dg.DangerStage()
+    previous = None
+    for report in ("first", "second", "third"):
+        ufc_danger.publish(tmp_path, [], stage, report)
+        latest = tmp_path / current.readlink()
+        assert (tmp_path / "report.json").read_text() == report
+        generations = {p for p in tmp_path.glob(".danger-*") if p.is_dir() and not p.is_symlink()}
+        if previous is None:
+            (previous,) = generations - {latest}
+            assert (previous / "report.json").read_text() == "legacy"
+        assert generations == {latest, previous}
+        previous = latest

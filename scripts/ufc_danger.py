@@ -96,14 +96,15 @@ def fit_gated_heads(rows, founder, g3, *, horizon=dg.HORIZON):
 def publish(out, events, stage, report):
     """Keep the public filenames stable and switch all three with one rename."""
     out.mkdir(parents=True, exist_ok=True)
-    run = Path(tempfile.mkdtemp(dir=out, prefix=".danger-"))
     current = out / ".danger-current"
-    try:
-        (run / "labels.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
-        stage.save(run)
-        (run / "report.json").write_text(report)
-        with (out / ".danger.lock").open("a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+    with (out / ".danger.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        # Stage under the same lock so pruning cannot remove another writer's run.
+        run = Path(tempfile.mkdtemp(dir=out, prefix=".danger-"))
+        try:
+            (run / "labels.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+            stage.save(run)
+            (run / "report.json").write_text(report)
             paths = [out / name for name in ("labels.jsonl", "danger.json", "report.json")]
             # Preserve legacy flat files while installing the links, even if interrupted.
             if not current.is_symlink() and any(p.exists() for p in paths):
@@ -112,6 +113,7 @@ def publish(out, events, stage, report):
                     if path.exists():
                         (old / path.name).hardlink_to(path)
                 current.symlink_to(old.name)
+            previous = current.readlink().name if current.is_symlink() else None
             link = run / "link"
             for path in paths:
                 target = Path(current.name) / path.name
@@ -120,9 +122,16 @@ def publish(out, events, stage, report):
                     os.replace(link, path)
             link.symlink_to(run.name)
             os.replace(link, current)
-    except Exception:
-        shutil.rmtree(run)
-        raise
+        except Exception:
+            shutil.rmtree(run)
+            raise
+        for generation in out.glob(".danger-*"):
+            if (
+                generation.name not in (run.name, previous)
+                and not generation.is_symlink()
+                and generation.is_dir()
+            ):
+                shutil.rmtree(generation)
 
 
 def main(argv=None):
