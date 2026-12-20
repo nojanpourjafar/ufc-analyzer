@@ -117,7 +117,7 @@ def serve():
         server.source = None
         server.video_lock = Lock()
         servers.append(server)
-        Thread(target=server.serve_forever, daemon=True).start()
+        Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         return server
 
     yield start

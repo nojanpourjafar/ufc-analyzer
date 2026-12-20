@@ -41,7 +41,7 @@ def test_sixty_concurrent_posts_all_succeed(tmp_path, monkeypatch):
     server = screen.Server(("127.0.0.1", 0), screen.Handler)
     server.host = "127.0.0.1:" + str(server.server_port)
     server.fight = SimpleNamespace(key="f", start=0, names=["a", "b"])
-    Thread(target=server.serve_forever, daemon=True).start()
+    Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
     body = json.dumps({"video": "a.mp4", "t": 1, "label": "moment"})
 
     def post(_):
