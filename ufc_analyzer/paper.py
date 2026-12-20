@@ -20,7 +20,7 @@ def fee(qty, price):
     return float((Decimal("0.07") * qty * p * (1 - p)).quantize(Decimal("0.01"), rounding=ROUND_CEILING))
 
 
-def reason_text(side_name, model_p, price, edge, source):
+def reason_text(model_p, price, edge, source):
     where = {"likely": "most-likely list", "value": "best-value list"}.get(source, "manual")
     return f"Model {100 * model_p:.1f}% vs ask {round(100 * price)}¢ · net {100 * edge:+.1f} pts after fees · {where}"
 

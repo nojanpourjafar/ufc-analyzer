@@ -404,7 +404,6 @@ class Fight:
             raise ValueError("No quote to trade against")
         n, sec = s["n"], s["seconds"]
         clock = f"R{n} {int(max(0, n * 300 - sec)) // 60}:{int(max(0, n * 300 - sec)) % 60:02d}"
-        name = self.names[side == "b"]
         if action == "buy":
             row = (
                 next((r for r in s.get(source, []) if r["side"] == side), None)
@@ -420,7 +419,7 @@ class Fight:
                 "model_p": row["p"],
                 "price": price,
                 "edge": round(edge, 6),
-                "text": paper.reason_text(name, row["p"], price, edge, source),
+                "text": paper.reason_text(row["p"], price, edge, source),
             }
         else:
             price = q["bid"]

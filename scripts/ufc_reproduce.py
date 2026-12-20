@@ -113,7 +113,7 @@ def link_data(real, tree, copied):
             link_data(p, tree / p.name, [c[len(p.name) + 1 :] for c in keep])
 
 
-def run_one(name, spec, real_data, work, sha, py, ran_by):
+def run_one(spec, real_data, work, sha, py, ran_by):
     base = {"commit": sha, "seed": spec["seed"], "ran_by": ran_by}
     command = "python " + " ".join(a.replace("{tmp}", "<tmp>") for a in spec["cmd"])
     missing = [i for i in spec["inputs"] if find(real_data, i) is None]
@@ -168,7 +168,7 @@ def reproduce(repo=REPO, data=None, only=None, py=sys.executable, specs=REPORTS,
     )
     try:
         reports = {
-            n: run_one(n, s, real_data, work, sha, py, ran_by or "unattested")
+            n: run_one(s, real_data, work, sha, py, ran_by or "unattested")
             for n, s in specs.items()
             if only in (None, n)
         }
