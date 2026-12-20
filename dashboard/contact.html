@@ -245,10 +245,11 @@ async function submit() {
     fail("Save", error, submit);
   } finally { clearTimeout(slow); saving = false; $("enter").removeAttribute("aria-disabled"); }
 }
+let undoId;  // kept across retries so a timed-out undo that did land is not applied twice
 async function undo() {
   if (saving) return;
   saving = true;
-  try { sessionStorage.removeItem("draft"); show(await post("/undo", {request_id: id()})); status("Undone"); }
+  try { sessionStorage.removeItem("draft"); undoId ||= id(); show(await post("/undo", {request_id: undoId})); undoId = null; status("Undone"); }
   catch (error) { fail("Undo", error, undo); }
   finally { saving = false; }
 }
