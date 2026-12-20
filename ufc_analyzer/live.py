@@ -229,7 +229,8 @@ def _read_csv(path: Path) -> pd.DataFrame:
             _replace_bytes(path.with_suffix(f".quarantine-{sha256(tail).hexdigest()}.bin"), tail)
             _replace_bytes(path, raw[:start])
             break
-    return pd.DataFrame(rows, columns=[*header, "_width"]).replace("", np.nan)
+    frame = pd.DataFrame(rows, columns=[*header, "_width"])
+    return frame.mask(frame == "")
 
 
 def _numbers(column: pd.Series) -> pd.Series:

@@ -162,7 +162,7 @@ def to_fighters(tott: pd.DataFrame) -> pd.DataFrame:
             "name": t["FIGHTER"],
             "height_in": _inches(t["HEIGHT"]),
             "reach_in": _inches(t["REACH"]),
-            "stance": t["STANCE"].replace({"nan": np.nan, "": np.nan}),
+            "stance": t["STANCE"].mask(t["STANCE"].isin(["nan", ""])),
             "dob": pd.to_datetime(t["DOB"], format="%b %d, %Y", errors="coerce"),
         }
     ).reset_index(drop=True)
