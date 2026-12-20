@@ -67,8 +67,19 @@ def snapshot(tmp_path):
     return json.loads(json.dumps(out, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o)))
 
 
+def rounded(x):
+    """Compare floats to 9 significant digits: libm differs between macOS and Linux in the last bits."""
+    if isinstance(x, float):
+        return float(f"{x:.9g}")
+    if isinstance(x, dict):
+        return {k: rounded(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [rounded(v) for v in x]
+    return x
+
+
 def test_recorded_timeline_matches_frozen_outputs(tmp_path, monkeypatch):
     monkeypatch.setattr(inplay, "ROOT", tmp_path)  # local data/pbp_weights.json must not change the result
     got = snapshot(tmp_path)
     want = json.loads(GOLDEN.read_text())
-    assert json.loads(json.dumps(got, sort_keys=True)) == want
+    assert rounded(json.loads(json.dumps(got, sort_keys=True))) == rounded(want)
