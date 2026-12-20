@@ -156,3 +156,18 @@ def test_record_lists_started_picks_still_awaiting_results(pick_log):
     assert "awaiting result" in html and "Alex Smith vs Sam Jones" in html
     assert "Riley Lee" not in html and "No fights graded yet" not in html
     assert "Alex Smith vs Sam Jones" not in record_page(log, bt)
+
+
+def test_record_accepts_a_naive_clock_as_utc(pick_log):
+    log = pick_log.assign(status="pending", start=[NOW - pd.Timedelta(days=7), NOW + pd.Timedelta(days=7)])
+    scored = pd.DataFrame(
+        {
+            "date": pd.to_datetime(["2028-01-05", "2029-01-05"]),
+            "result": [1, 0],
+            "p_elo": [0.6, 0.4],
+            "p_model": [0.7, 0.6],
+        }
+    )
+    bt = Backtest(scored, scored.assign(p_market=[0.6, 0.5]), pd.DataFrame(), 32)
+    naive = NOW.tz_convert("UTC").tz_localize(None)
+    assert record_page(log, bt, naive) == record_page(log, bt, NOW)

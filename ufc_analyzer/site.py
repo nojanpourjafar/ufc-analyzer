@@ -414,6 +414,8 @@ def record_page(log: pd.DataFrame, bt: Backtest, now: pd.Timestamp | None = None
         )
 
     # A fight that has started but is not graded yet (stale results) stays listed instead of vanishing.
+    if now is not None and now.tzinfo is None:
+        now = now.tz_localize("UTC")
     started = log["start"] <= now if now is not None else False
     shown = log[(log["status"] != "pending") | started].sort_values("start", ascending=False)
     table = (
