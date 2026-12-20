@@ -94,7 +94,7 @@ def buy_ask(p: float) -> int | None:
     """Highest ask in cents that still clears the five-point net margin, or None."""
     for cents in range(98, 0, -1):
         limit = (cents + 1) / 100
-        if limit < 1 and p - limit - fee(limit) >= 0.05:
+        if limit < 1 and round(p - limit - fee(limit), 6) >= 0.05:
             return cents
     return None
 
