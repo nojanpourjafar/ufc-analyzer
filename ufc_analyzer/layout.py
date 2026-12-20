@@ -127,7 +127,9 @@ h3.sub-h { font-size: 15px; font-weight: 600; margin: 20px 0 8px; }
 .cmp { display: grid; grid-template-columns: 72px 1fr 48px; align-items: center; gap: 12px; font-size: 14px; max-width: 560px; }
 .cmp-l { color: var(--text-secondary); }
 .cmp-v { text-align: right; font-variant-numeric: tabular-nums; }
-.cmp .track { height: 8px; }
+.cmp .track { height: 8px; background: var(--grid); }
+.cmp-cap { margin: 8px 0 6px; }
+.lineup-cap { margin: -4px 0 8px; }
 .fill.mkt { background: var(--text-primary); }
 .fill.elo { background: var(--axis); }
 .cmp-none { margin: 0; }
@@ -347,7 +349,7 @@ def page(
 <header class="topbar"><div class="topbar-inner">
 <a class="brand" href="index.html" aria-label="UFC fight predictions, home"><span class="brand-dot"></span><span class="brand-text">UFC fight predictions</span></a>
 <nav class="nav" aria-label="Site">{links}</nav>
-<button class="theme-toggle" type="button" id="theme-toggle" aria-label="Switch between light and dark">Theme</button>
+<button class="theme-toggle" type="button" id="theme-toggle">Theme</button>
 </div></header>
 <main>
 {body}

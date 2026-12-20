@@ -147,6 +147,7 @@ def main_event(r) -> str:
     return f"""<article class="focal"><h2 class="focal-h">Main event <span>{escape(str(r.weight_class))}</span></h2>
 <div class="matchup">{escape(r.fighter_1)}<span class="vs">vs</span>{escape(r.fighter_2)}</div>
 <div class="focal-pick"><span class="big">{pct(p)}</span><span>Model picks <b>{escape(pick)}</b> to beat {escape(other)}</span></div>
+<p class="note cmp-cap">Chance {escape(pick)} wins</p>
 {_bar("Model", p)}{mkt}{_bar("Elo only", p_elo, "elo")}
 {_result_mark(r)}</article>"""
 
@@ -197,6 +198,7 @@ def index_page(
         market = bool(card["p_market_1"].notna().any())  # drop the Market column until a line exists
         body = main_event(first) + (
             '<h2 class="lineup-h">Rest of the card</h2>'
+            '<p class="note lineup-cap">Each percentage is the chance the bold fighter wins.</p>'
             f'<div class="lineup-head{"" if market else " no-mkt"}" aria-hidden="true"><span>Fight</span>'
             f"<span>Model</span>{'<span>Market</span>' if market else ''}</div>"
             f'<ol class="lineup{"" if market else " no-mkt"}">'
