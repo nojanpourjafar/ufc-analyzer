@@ -751,21 +751,24 @@ time.</p>
 # ---------------------------------------------------------------- build
 
 
+def _utc_z(t: pd.Timestamp) -> str:
+    t = pd.Timestamp(t)
+    return (t.tz_localize("UTC") if t.tzinfo is None else t.tz_convert("UTC")).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def next_json(log: pd.DataFrame, now: pd.Timestamp, roster: pd.DataFrame | None = None) -> str:
     card = current_card(log, now, roster)
     fights = [
         {
             "fighter_1": r.fighter_1, "fighter_2": r.fighter_2, "weight_class": r.weight_class,
-            "start": r.start.strftime("%Y-%m-%dT%H:%M:%SZ"), "p_1": r.p_1, "p_elo_1": r.p_elo_1,
+            "start": _utc_z(r.start), "p_1": r.p_1, "p_elo_1": r.p_elo_1,
             "p_market_1": None if pd.isna(r.p_market_1) else r.p_market_1, "predicted_at": r.predicted_at,
             "status": r.status,
         }
         for r in card.itertuples()
     ]  # fmt: skip
     event = card["event"].iloc[0] if len(card) else None
-    return json.dumps(
-        {"generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "event": event, "fights": fights}, indent=1
-    )
+    return json.dumps({"generated_at": _utc_z(now), "event": event, "fights": fights}, indent=1)
 
 
 def build(

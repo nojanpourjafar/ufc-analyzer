@@ -37,3 +37,10 @@ def test_card_keeps_every_fight_when_the_event_is_renamed_between_runs():
     card = site.current_card(pd.concat([old, new]), NOW, roster)
     assert sorted(card["fight_id"]) == ["1", "2"]
     assert set(card["event"]) == {"UFC 400: New"}
+
+
+def test_feed_times_are_utc_whatever_zone_they_arrive_in():
+    from ufc_analyzer.site import _utc_z
+
+    assert _utc_z(pd.Timestamp("2027-01-01 18:00", tz="America/New_York")) == "2027-01-01T23:00:00Z"
+    assert _utc_z(pd.Timestamp("2027-01-01 23:00")) == "2027-01-01T23:00:00Z"
