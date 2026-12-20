@@ -153,11 +153,108 @@ def test_chained_move_uses_current_id(tmp_path, monkeypatch, model):
     assert log.start.min() == START + pd.Timedelta(days=12)
 
 
-def test_null_athlete_ids_fall_back_to_names(tmp_path, monkeypatch, model):
+@pytest.mark.parametrize("missing", [None, "", "  "])
+def test_null_athlete_ids_fall_back_to_names(tmp_path, monkeypatch, model, missing):
     sb = board()
     for bout in bouts(sb):
         for fighter in bout["competitors"]:
-            fighter["id"] = None
+            fighter["id"] = missing
     log = run(tmp_path, monkeypatch, model, sb)
     assert log.fight_id.tolist() == ["7001", "7002"]
     assert espn.parse_card(sb)[["id_1", "id_2"]].isna().all().all()
+
+
+def test_grade_reserves_exact_rematch_before_nearby_forecast(tmp_path, monkeypatch, model):
+    run(tmp_path, monkeypatch, model, board())
+    log = run(tmp_path, monkeypatch, model, moved(2), now="2099-03-15T12:00Z")
+    path = tmp_path / "predictions/picks.csv"
+    graded = live.grade_log(path, log, results(16), START + pd.Timedelta(days=6))
+    assert graded.result_1.isna().tolist() == [True, True, False, False]
+    assert graded.result_1.iloc[2:].tolist() == [1.0, 0.5]
+    fights = pd.concat([results(16), results(13).assign(result=1.0)])
+    assert live.grade_log(path, log, fights, START + pd.Timedelta(days=6)).result_1.tolist() == [
+        0.0,
+        1.0,
+        1.0,
+        0.5,
+    ]
+
+
+@pytest.mark.parametrize("missing", [None, "", "  ", "absent"])
+def test_missing_competition_id_cannot_move_a_settled_pick(tmp_path, monkeypatch, model, missing):
+    for days in (0, 7):
+        sb = moved(days) if days else board()
+        event = sb["events"][0]
+        sb["events"].append(event | {"id": "702", "competitions": [bouts(sb).pop()]})
+        if missing == "absent":
+            del bouts(sb)[0]["id"]
+        else:
+            bouts(sb)[0]["id"] = missing
+        if days:
+            fights = pd.concat([results(14), results(21).assign(result=1.0)], ignore_index=True)
+            log = run(tmp_path, monkeypatch, ({"fights": fights}, model[1]), sb, now="2099-03-15T12:00Z")
+        else:
+            log = run(tmp_path, monkeypatch, model, sb)
+    assert "Joao Alpha" not in espn.parse_card(sb).fighter_1.tolist()
+    assert log.fight_id.tolist() == ["7002", "7102"]
+
+
+@pytest.mark.parametrize("chained", [False, True])
+def test_renamed_athlete_keeps_original_or_current_competition(tmp_path, monkeypatch, model, chained):
+    run(tmp_path, monkeypatch, model, board())
+    path = tmp_path / "predictions/picks.csv"
+    original = path.read_bytes()
+    if chained:
+        run(tmp_path, monkeypatch, model, moved(4))
+        sb = moved(12)
+    else:
+        sb = board()
+        bouts(sb).insert(0, bouts(sb)[0] | {"id": "7003"})
+    bouts(sb)[0]["competitors"][0]["athlete"]["displayName"] += " Jr."
+    log = run(tmp_path, monkeypatch, model, sb)
+    assert path.read_bytes() == original
+    assert log.current_id.tolist() == (["7101", "7102"] if chained else ["7001", "7002"])
+    if chained:
+        assert log.start.min() == START + pd.Timedelta(days=12)
+
+
+@pytest.mark.parametrize("end", [b"cut", b""])
+def test_torn_multiline_event_does_not_swallow_next_batch(tmp_path, monkeypatch, model, end):
+    run(tmp_path, monkeypatch, model, board())
+    schedule = tmp_path / "predictions/picks.schedule.csv"
+    torn = schedule.read_bytes() + b'7001,Joao Alpha,Ben Beta,7201,2099-03-20T22:00Z,"UFC\n' + end
+    schedule.write_bytes(torn)
+    sb = moved(4)
+    if not end:
+        sb["events"][0]["name"] = "UFC 901\nMoved"
+    log = run(tmp_path, monkeypatch, model, sb)
+    assert schedule.read_bytes().startswith(torn)
+    assert log.current_id.tolist() == ["7101", "7102"]
+    assert log.event.tolist() == [sb["events"][0]["name"]] * 2
+
+
+@pytest.mark.parametrize("reversed_move", [False, True])
+def test_later_odds_follow_ids_after_name_correction(tmp_path, monkeypatch, model, reversed_move):
+    moved_log = run(tmp_path, monkeypatch, model, board())
+    if reversed_move:
+        reverse = moved(4)
+        for fighter in bouts(reverse)[0]["competitors"]:
+            fighter["order"] = 3 - fighter["order"]
+        moved_log = run(tmp_path, monkeypatch, model, reverse)
+    sb = moved(4)
+    bouts(sb)[0]["competitors"][0]["athlete"]["displayName"] = "John Alpha"
+    log = run(tmp_path, monkeypatch, model, sb, {"7101": both_odds()["7001"]}, now="2099-03-11T12:00Z")
+    assert (log.later_ml_1[0], log.later_ml_2[0]) == (-150, 130)
+    assert log.later_p_market_1[0] == pytest.approx(69 / 119)
+    assert (moved_log.id_1[0], moved_log.id_2[0]) == ("11", "12")
+
+
+def test_blank_ids_do_not_match_unrelated_bouts_in_a_batch():
+    card = espn.parse_card(board()).assign(id_1=" ", id_2="")
+    assert not live._is_repeat(card).any()
+
+
+def test_missing_competition_id_does_not_hide_event_start(tmp_path, monkeypatch, model):
+    sb = board()
+    bouts(sb)[1]["id"] = None
+    assert run(tmp_path, monkeypatch, model, sb, now="2099-03-14T22:30Z").empty

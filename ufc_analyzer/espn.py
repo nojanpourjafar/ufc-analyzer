@@ -28,18 +28,22 @@ def parse_card(scoreboard: dict) -> pd.DataFrame:
     rows = []
     for event in scoreboard.get("events") or []:
         event_id = event.get("id")
-        for order, comp in enumerate(event.get("competitions", [])):
+        competitions = event.get("competitions", [])
+        # Dropping just the opening bout could make an event in progress look safe to predict.
+        if any(not str(c.get("id") or "").strip() for c in competitions):
+            continue
+        for order, comp in enumerate(competitions):
             fighters = sorted(comp.get("competitors", []), key=lambda c: c.get("order", 0))
             if len(fighters) != 2:
                 continue
             if event_id is None:
                 raise ValueError("ESPN event is missing its ID")
-            ids = [str(c["id"]) if c.get("id") is not None else None for c in fighters]
+            ids = [str(c.get("id") or "").strip() or None for c in fighters]
             rows.append(
                 {
                     "event_id": str(event_id),
                     "event": event.get("name", ""),
-                    "fight_id": str(comp["id"]),
+                    "fight_id": str(comp["id"]).strip(),
                     "start": comp.get("date") or event.get("date"),
                     "weight_class": comp.get("type", {}).get("abbreviation", ""),
                     "fighter_1": fighters[0]["athlete"]["displayName"],

@@ -205,15 +205,17 @@ def _person(name: str) -> str:
     return name_key(re.sub(r"[\s,]+(jr|sr|ii|iii|iv)\.?\s*$", "", plain.strip(), flags=re.IGNORECASE))
 
 
-def _athletes(row) -> frozenset[str] | None:
+def _athletes(row) -> tuple[str, str] | None:
     ids = (getattr(row, "id_1", None), getattr(row, "id_2", None))
-    return frozenset(map(str, ids)) if all(pd.notna(i) for i in ids) else None
+    if any(pd.isna(i) or not str(i).strip() for i in ids):
+        return None
+    return str(ids[0]).strip(), str(ids[1]).strip()
 
 
 def _same_pair(a, b) -> bool:
     left, right = _athletes(a), _athletes(b)
     if left and right:
-        return left == right
+        return left == right or left == right[::-1]
     return {_person(a.fighter_1), _person(a.fighter_2)} == {_person(b.fighter_1), _person(b.fighter_2)}
 
 
@@ -262,14 +264,29 @@ def _replace_bytes(path: Path, data: bytes) -> None:
             tmp.unlink(missing_ok=True)
 
 
+def _schedule_lines(stream: BytesIO):
+    # A torn quoted event can span lines. Discard the entire record at its seal.
+    pending = []
+    quoted = False
+    for line in stream:
+        if line.endswith(TORN_SCHEDULE_END):
+            pending.clear()
+            quoted = False
+        elif line.endswith(b"\n"):
+            pending.append(line)
+            # Escaped quotes are doubled, so only an odd count changes state.
+            if line.count(b'"') % 2:
+                quoted = not quoted
+            if not quoted:
+                yield from pending
+                pending.clear()
+
+
 def _read_csv(path: Path, *, repair: bool) -> pd.DataFrame:
     raw = path.read_bytes()
     stream = BytesIO(raw)
     header = next(csv.reader([stream.readline().decode()], strict=True))
-    lines = stream
-    if header == SCHEDULE_HEADER:
-        # Ignore torn bytes before decoding, including tails sealed by a subsequent append.
-        lines = (line for line in stream if line.endswith(b"\n") and not line.endswith(TORN_SCHEDULE_END))
+    lines = _schedule_lines(stream) if header == SCHEDULE_HEADER else stream
     records = csv.reader((line.decode() for line in lines), strict=True)
     rows = []
     # Track logical records, including quoted fields that span physical lines.
@@ -394,9 +411,12 @@ def _append_csv(path: Path, batch: pd.DataFrame) -> None:
             original = ",".join(LOG_COLUMNS).encode() + b"\n" + rows
         elif columns != list(batch.columns):
             raise ValueError(f"Unexpected CSV header in {path}")
-        if not original.endswith(b"\n"):
-            # Keep a torn move over-width so the new newline cannot make it valid.
-            original += TORN_SCHEDULE_END if columns == SCHEDULE_HEADER and rows else b"\n"
+        if columns == SCHEDULE_HEADER and rows:
+            tail = rows.rpartition(TORN_SCHEDULE_END)[2]
+            if tail and (not tail.endswith(b"\n") or tail.count(b'"') % 2):
+                original += TORN_SCHEDULE_END
+        elif not original.endswith(b"\n"):
+            original += b"\n"
     _replace_bytes(path, original + batch.to_csv(header=not original, index=False).encode())
 
 
@@ -412,7 +432,12 @@ def _append_lines(path: Path, waiting: dict, picks: pd.DataFrame) -> bool:
             continue
         # Save the first complete line in the original pick's orientation.
         ml1, ml2, market = pick.ml_1, pick.ml_2, float(pick.p_market_1)
-        if _person(first.fighter_1) != _person(pick.fighter_1):
+        first_ids, ids = _athletes(first), _athletes(pick)
+        if first_ids and ids:
+            flipped = first_ids == ids[::-1]
+        else:
+            flipped = _person(first.fighter_1) != _person(pick.fighter_1)
+        if flipped:
             ml1, ml2, market = ml2, ml1, 1 - market
         rows.append((first.fight_id, first.fighter_1, first.fighter_2, ml1, ml2, market, observed))
         del waiting[key]
@@ -429,11 +454,16 @@ def append_picks(
     if picks.empty:
         return log, 0
     picks = picks.assign(start=pd.to_datetime(picks["start"], utc=True)).dropna(subset=["start"])
-    exact = dict(zip(_bout_keys(log), log.itertuples()))
-    if "current_id" in log:
-        exact.update(zip(_bout_keys(log.assign(fight_id=log.current_id)), log.itertuples()))
+    by_id = {}
+    for row in log.itertuples():
+        for fight_id in {row.fight_id, getattr(row, "current_id", row.fight_id)}:
+            by_id.setdefault(fight_id, []).append(row)
+
+    def exact(pick):
+        return next((row for row in by_id.get(pick.fight_id, ()) if _same_pair(pick, row)), None)
+
     # Let a logged member represent its duplicate group even if the feed changes order.
-    known = np.array([key in exact for key in _bout_keys(picks)], dtype=bool)
+    known = np.array([exact(pick) is not None for pick in picks.itertuples()], dtype=bool)
     ordered = pd.concat([picks[known], picks[~known]])
     batch = ordered.loc[~_is_repeat(ordered)]
     prior = with_settlements(path, log)
@@ -446,17 +476,20 @@ def append_picks(
     rows = list(prior.itertuples())
     additions, updates, waiting = [], [], {}
     for key, pick in zip(_bout_keys(batch), batch.itertuples()):
-        first = exact.get(key) or _prior(pick, rows)
+        first = exact(pick) or _prior(pick, rows)
         additions.append(first is None)
         if first and pd.isna(first.p_market_1) and pd.isna(first.later_logged_at):
             waiting[key] = first, pick.start
         original = first or pick
         old = (getattr(original, "current_id", original.fight_id), original.start, original.event)
         current = (pick.fight_id, pick.start, pick.event)
-        if old != current or (_athletes(pick) and not _athletes(first)):
-            source = pick if _athletes(pick) else original
-            ids = (getattr(source, "id_1", None), getattr(source, "id_2", None))
-            updates.append((original.fight_id, original.fighter_1, original.fighter_2, *current, *ids))
+        ids, incoming = _athletes(first), _athletes(pick)
+        if old != current or (incoming and not ids):
+            if incoming and not ids:
+                ids = incoming if _person(original.fighter_1) == _person(pick.fighter_1) else incoming[::-1]
+            updates.append(
+                (original.fight_id, original.fighter_1, original.fighter_2, *current, *(ids or (None, None)))
+            )
     new = batch.loc[additions]
     updated = _append_lines(path, waiting, picks)
     if len(new):
@@ -474,26 +507,32 @@ def grade(log: pd.DataFrame, fights: pd.DataFrame, now: pd.Timestamp) -> pd.Data
     An unmatched bout needs both three days of grace and source coverage through its New York date
     before it can be marked "no result".
     """
-    keyed = fights.assign(
-        ka=fights["fighter_a"].map(name_key),
-        kb=fights["fighter_b"].map(name_key),
-        day=pd.to_datetime(fights["date"]),
-    )
-    latest = keyed["day"].max()
+    days = pd.to_datetime(fights["date"]).dt.normalize()
+    latest = days.max()
+    available = {}
+    for day, fight in zip(days, fights.itertuples()):
+        a, b = name_key(fight.fighter_a), name_key(fight.fighter_b)
+        available.setdefault((day, frozenset((a, b))), []).append((a, fight.result))
+
+    # Reserve every exact match before either neighbour can claim it.
+    picks = list(log.itertuples())
+    keys = []
+    for p in picks:
+        a, b = name_key(p.fighter_1), name_key(p.fighter_2)
+        keys.append((p.start.tz_convert(None).normalize(), frozenset((a, b)), a))
+    matched = {}
+    for offset in (0, -1, 1, -2, 2):
+        delta = pd.Timedelta(days=offset)
+        for i, (day, pair, first) in enumerate(keys):
+            hits = available.get((day + delta, pair))
+            if hits and i not in matched:
+                a, result = hits.pop(0)
+                matched[i] = result if first == a else 1 - result
+
     results, status = [], []
-    graded = set()
-    for p in log.itertuples():
-        k1, k2 = name_key(p.fighter_1), name_key(p.fighter_2)
-        day = p.start.tz_convert(None).normalize()
-        near = keyed[(keyed["day"] - day).abs() <= pd.Timedelta(days=2)]
-        hit = near[((near["ka"] == k1) & (near["kb"] == k2)) | ((near["ka"] == k2) & (near["kb"] == k1))]
-        if len(hit) and hit.index[0] in graded:
-            results.append(np.nan)
-            status.append("no result")
-        elif len(hit):
-            graded.add(hit.index[0])
-            h = hit.iloc[0]
-            r = h["result"] if h["ka"] == k1 else 1 - h["result"]
+    for i, p in enumerate(picks):
+        if i in matched:
+            r = matched[i]
             results.append(r)
             status.append("draw" if r == 0.5 else ("won" if (r == 1) == (p.p_1 >= 0.5) else "lost"))
         else:
