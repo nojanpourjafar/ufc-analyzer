@@ -203,8 +203,12 @@ def read_round(gray, bug, templates=None):
 class Bug:
     seen: bool
     round: int | None = None
-    clock_left: float | None = None  # seconds left in the round
+    clock_left: float | None = None  # seconds LEFT in the round
     names: tuple[str | None, str | None] = (None, None)  # matched display names, left and right
+
+    def elapsed(self, round_seconds=300):
+        """Seconds elapsed in the round (what Frame.clock holds), or None when the clock is unread."""
+        return None if self.clock_left is None else round_seconds - self.clock_left
 
 
 def read_bug(image, fighters=(), templates=None):

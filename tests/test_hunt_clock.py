@@ -34,3 +34,9 @@ def test_bug_clock_is_left_and_the_route_reports_it_as_left(monkeypatch, tmp_pat
     monkeypatch.setattr(bc, "audio_present", lambda p: True)
     # the route (and the page that shows it as a countdown) stays in seconds left
     assert ufc_ringside.bug_for("v.mp4", 1.0)["clock"] == 245.0
+
+
+def test_bug_elapsed_converts_seconds_left():
+    assert bc.Bug(True, 1, 245.0).elapsed() == 55.0
+    assert bc.Bug(True, 1, 0.0).elapsed() == 300
+    assert bc.Bug(True, 1, None).elapsed() is None
