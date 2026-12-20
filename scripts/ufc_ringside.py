@@ -863,6 +863,11 @@ def contact_session():
     from scripts import ufc_feedback as feedback
     from ufc_analyzer.vision.dataset import INDEX, load_index
 
+    if not INDEX.exists():
+        raise SystemExit(
+            f"{INDEX} is missing: it indexes your own footage, which the repo does not ship "
+            '(add it with python -m scripts.ufc_fightvision add; see INPLAY.md "Fight vision")'
+        )
     entries = load_index(INDEX)
     for e in entries:
         e["live"] = e.get("live") or []
