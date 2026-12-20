@@ -1,7 +1,9 @@
 import pandas as pd
 import pytest
+from test_live_site import _tables
+from test_live_versioning import CARD, NOW
 
-from ufc_analyzer.live import LOG_COLUMNS, append_picks, read_log
+from ufc_analyzer.live import LOG_COLUMNS, append_picks, make_picks, read_log, train_live
 
 
 @pytest.mark.parametrize("cut_after", ["bout_order", "fighter_2", "edge_2", "predicted_at"])
@@ -42,3 +44,14 @@ def test_torn_pick_is_quarantined_without_blocking_its_replacement(tmp_path, cut
         assert quarantined["predicted_at"].tolist() == ["2030-01-05T20:"]
     else:
         assert quarantined["predicted_at"].isna().all()
+
+
+def test_torn_versioned_pick_does_not_block_complete_forecast(tmp_path):
+    path = tmp_path / "picks.csv"
+    picks = make_picks(CARD, train_live(_tables()), NOW)
+    torn = picks.to_csv(index=False).rstrip()[:-5]
+    path.write_text(torn)
+    log, added = append_picks(path, picks)
+    assert added == 1
+    assert log.logged_at.tolist() == ["2030-01-05T19:00:00Z"]
+    assert path.read_text().startswith(torn + "\n")

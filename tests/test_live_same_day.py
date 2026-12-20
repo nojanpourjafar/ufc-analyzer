@@ -2,11 +2,43 @@ import json
 import sys
 
 import pandas as pd
+import pytest
 from test_live_site import SCOREBOARD, _tables
 
 from scripts import ufc_live
 from ufc_analyzer.espn import parse_card
-from ufc_analyzer.live import read_log
+from ufc_analyzer.live import grade, read_log
+
+
+@pytest.mark.parametrize(
+    "dates, expected",
+    [([], "pending"), (["2030-01-04"], "pending"), (["2030-01-05"], "no result")],
+)
+def test_grade_unmatched_waits_for_new_york_bout_day_on_stale_snapshot(dates, expected):
+    start = pd.Timestamp("2030-01-06T03:00Z")  # Jan 5 in New York
+    log = parse_card(SCOREBOARD).assign(start=start, p_1=0.7)
+    fights = pd.DataFrame({"date": pd.to_datetime(dates)}).assign(fighter_a="X", fighter_b="Y", result=1.0)
+
+    graded = grade(log, fights, start + pd.Timedelta(days=4))
+
+    assert graded["status"].tolist() == [expected]
+    assert graded["result_1"].isna().all()
+
+
+@pytest.mark.parametrize("result, status", [(1.0, "won"), (0.0, "lost"), (0.5, "draw")])
+def test_grade_preserves_settled_picks_on_stale_snapshot(result, status):
+    log = parse_card(SCOREBOARD).assign(p_1=0.7)
+    now = log["start"].iloc[0] + pd.Timedelta(days=4)
+    fights = pd.DataFrame(
+        [{"date": pd.Timestamp("2030-01-05"), "fighter_a": "F000", "fighter_b": "F001", "result": result}]
+    )
+    graded = grade(log, fights, now)
+    stale = fights.assign(date=pd.Timestamp("2029-12-29"), fighter_a="X", fighter_b="Y")
+
+    regraded = grade(graded, stale, now)
+
+    assert regraded["status"].tolist() == [status]
+    assert regraded["result_1"].tolist() == [result]
 
 
 def test_rebuild_skips_same_day_bout_and_grades_remaining_picks(tmp_path, monkeypatch, capsys):

@@ -6,22 +6,31 @@ have started are skipped, and the commit that adds a row is the public proof it 
 
 from __future__ import annotations
 
+import subprocess
 from dataclasses import dataclass
+from hashlib import sha256
+from importlib.metadata import version
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 import numpy as np
 import pandas as pd
 
+from ufc_analyzer import model
 from ufc_analyzer.backtest import FIRST_YEAR, live_k
 from ufc_analyzer.features import FEATURES, FighterHistory, build_features
 from ufc_analyzer.market import american_to_decimal, no_vig_prob
 from ufc_analyzer.market import name_key as ascii_key
 from ufc_analyzer.model import LogisticModel, fit, predict
 
-LOG_COLUMNS = ["fight_id", "event", "start", "weight_class", "bout_order", "fighter_1", "fighter_2", "p_1",
+LEGACY_COLUMNS = ["fight_id", "event", "start", "weight_class", "bout_order", "fighter_1", "fighter_2", "p_1",
                "p_elo_1", "p_market_1", "ml_1", "ml_2", "known_1", "known_2", "edge_1", "edge_2",
                "predicted_at"]  # fmt: skip
+VERSION_COLUMNS = ["model_version", "train_cutoff", "inputs_sha", "logged_at"]
+LOG_COLUMNS = LEGACY_COLUMNS + VERSION_COLUMNS
+UTC_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+BOUT_COLUMNS = ["fight_id", "fighter_1", "fighter_2"]
+LINE_COLUMNS = ["later_ml_1", "later_ml_2", "later_p_market_1", "later_logged_at"]
 
 # Reasons shown with a pick: (expected sign, wording for the fighter it favours). A feature is only
 # quoted when the fitted weight has the expected sign; weights that only make sense jointly with Elo
@@ -79,6 +88,9 @@ class LiveModel:
         row = self.hist.features(a, b, when)
         x = np.array([[row[f] for f in FEATURES]], dtype=float)
         contrib = pd.Series(self.model.coef * np.nan_to_num(x[0]) / self.model.scale, index=FEATURES)
+        # Hash the raw feature row in FEATURES order, before missing values are filled.
+        contrib.attrs["inputs_sha"] = sha256(x.astype("<f8", copy=False).tobytes()).hexdigest()
+        contrib.attrs["train_cutoff"] = self.trained_through.date().isoformat()
         return float(predict(self.model, x)[0]), self.hist.elo.win_prob(a, b), contrib
 
 
@@ -122,9 +134,24 @@ def open_bouts(card: pd.DataFrame, now: pd.Timestamp) -> pd.Series:
     return eligible.groupby(event).transform("all")
 
 
+def _model_version() -> str:
+    try:
+        return subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=Path(__file__).parent,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        ).strip()
+    except (OSError, subprocess.CalledProcessError):
+        digest = sha256(Path(model.__file__).read_bytes()).hexdigest()
+        return f"{version('ufc-analyzer')}+{digest}"
+
+
 def make_picks(card: pd.DataFrame, lm: LiveModel, now: pd.Timestamp) -> pd.DataFrame:
     """Only predict events still more than five minutes from their opening bout."""
     rows = []
+    revision = _model_version()
+    timestamp = now.tz_convert("UTC").strftime(UTC_FORMAT)
     for f in card.loc[open_bouts(card, now)].itertuples():
         if hasattr(f, "id_1"):
             a, b = lm.resolve(f.fighter_1, f.id_1), lm.resolve(f.fighter_2, f.id_2)
@@ -145,7 +172,8 @@ def make_picks(card: pd.DataFrame, lm: LiveModel, now: pd.Timestamp) -> pd.DataF
                 "p_1": p, "p_elo_1": p_elo,
                 "p_market_1": p_market, "ml_1": f.ml_1, "ml_2": f.ml_2,
                 "known_1": lm.known(a), "known_2": lm.known(b), "edge_1": edge_1, "edge_2": edge_2,
-                "predicted_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "predicted_at": timestamp, "logged_at": timestamp, "model_version": revision,
+                **getattr(contrib, "attrs", {}),
             }
         )  # fmt: skip
     return pd.DataFrame(rows, columns=LOG_COLUMNS)
@@ -159,11 +187,24 @@ def _bout_keys(log: pd.DataFrame) -> list[tuple]:
     ]
 
 
+def _replace_bytes(path: Path, data: bytes) -> None:
+    tmp = None
+    try:
+        with NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+            tmp = Path(stream.name)
+            stream.write(data)
+        tmp.replace(path)
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
+
+
 def read_log(path: Path) -> pd.DataFrame:
     if not path.exists() or path.stat().st_size == 0:
-        return pd.DataFrame(columns=LOG_COLUMNS)
+        return pd.DataFrame(columns=LOG_COLUMNS + LINE_COLUMNS)
     text_columns = ["fight_id", "event", "fighter_1", "fighter_2"]
-    log = pd.read_csv(path, dtype=dict.fromkeys(text_columns, str), on_bad_lines="warn")
+    log = pd.read_csv(path, dtype=dict.fromkeys(text_columns + VERSION_COLUMNS, str), on_bad_lines="warn")
+    log = log.reindex(columns=LOG_COLUMNS)
     start = pd.to_datetime(log["start"], format="mixed", utc=True, errors="coerce")
     predicted_at = pd.to_datetime(
         log["predicted_at"], format="%Y-%m-%dT%H:%M:%S%z", utc=True, errors="coerce"
@@ -180,20 +221,65 @@ def read_log(path: Path) -> pd.DataFrame:
         & p_elo_1.between(0, 1)
         & order.notna()
     )
+    # A legacy row has no version fields. A partially written forecast must not claim the bout.
+    valid &= log[VERSION_COLUMNS].isna().all(axis=1) | (
+        log["model_version"].notna()
+        & pd.to_datetime(log["train_cutoff"], format="%Y-%m-%d", errors="coerce").notna()
+        & log["inputs_sha"].astype("string").str.fullmatch("[0-9a-f]{64}", na=False)
+        & pd.to_datetime(log["logged_at"], format=UTC_FORMAT, errors="coerce").notna()
+    )
     if not valid.all():
         # Keep the original bytes in the append-only log, and snapshot rejected rows once per sidecar.
-        tmp = None
-        try:
-            with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as stream:
-                tmp = Path(stream.name)
-                log.loc[~valid].to_csv(stream, index=False)
-            tmp.replace(path.with_suffix(".quarantine.csv"))
-        finally:
-            if tmp is not None:
-                tmp.unlink(missing_ok=True)
+        _replace_bytes(path.with_suffix(".quarantine.csv"), log.loc[~valid].to_csv(index=False).encode())
     log = log.assign(start=start, p_1=p_1, p_elo_1=p_elo_1, bout_order=order).loc[valid]
     # a bout an old file holds twice (fighters flipped) counts once, the first pick; the file is untouched
-    return log.loc[~pd.Series(_bout_keys(log), index=log.index).duplicated()]
+    log = log.loc[~pd.Series(_bout_keys(log), index=log.index).duplicated()]
+    lines_path = path.with_suffix(".lines.csv")
+    if not lines_path.exists() or not lines_path.stat().st_size:
+        return log.reindex(columns=LOG_COLUMNS + LINE_COLUMNS)
+    lines = pd.read_csv(lines_path, dtype=dict.fromkeys(BOUT_COLUMNS, str)).dropna()
+    timestamps = pd.to_datetime(lines["later_logged_at"], format=UTC_FORMAT, errors="coerce")
+    lines = lines[timestamps.notna()].drop_duplicates(BOUT_COLUMNS)
+    return log.merge(lines, how="left", on=BOUT_COLUMNS)
+
+
+def _append_csv(path: Path, batch: pd.DataFrame) -> None:
+    original = path.read_bytes() if path.exists() else b""
+    if original:
+        header, _, rows = original.partition(b"\n")
+        columns = header.rstrip(b"\r").decode().split(",")
+        if columns == LEGACY_COLUMNS and list(batch.columns) == LOG_COLUMNS:
+            # Extend only the header. Short legacy records read as missing trailing fields.
+            _replace_bytes(path, ",".join(LOG_COLUMNS).encode() + b"\n" + rows)
+        elif columns != list(batch.columns):
+            raise ValueError(f"Unexpected CSV header in {path}")
+        if not original.endswith(b"\n"):
+            with path.open("a") as f:
+                f.write("\n")  # a torn last row must not swallow the first new one
+    batch.to_csv(path, mode="a", header=not original, index=False)
+
+
+def _append_lines(path: Path, log: pd.DataFrame, picks: pd.DataFrame) -> bool:
+    missing = log[log["p_market_1"].isna() & log["later_logged_at"].isna()]
+    waiting = dict(zip(_bout_keys(missing), missing.itertuples()))
+    rows = []
+    priced = picks[pd.to_numeric(picks["p_market_1"], errors="coerce").between(0, 1)]
+    for key, pick in zip(_bout_keys(priced), priced.itertuples()):
+        if key not in waiting:
+            continue
+        first = waiting[key]
+        observed = getattr(pick, "logged_at", pick.predicted_at)
+        if not pd.Timestamp(first.predicted_at) < pd.Timestamp(observed) < first.start:
+            continue
+        # Save the first complete line in the original pick's orientation.
+        ml1, ml2, market = pick.ml_1, pick.ml_2, float(pick.p_market_1)
+        if name_key(first.fighter_1) != name_key(pick.fighter_1):
+            ml1, ml2, market = ml2, ml1, 1 - market
+        rows.append((first.fight_id, first.fighter_1, first.fighter_2, ml1, ml2, market, observed))
+        del waiting[key]
+    if rows:
+        _append_csv(path.with_suffix(".lines.csv"), pd.DataFrame(rows, columns=BOUT_COLUMNS + LINE_COLUMNS))
+    return bool(rows)
 
 
 def append_picks(path: Path, picks: pd.DataFrame) -> tuple[pd.DataFrame, int]:
@@ -203,13 +289,11 @@ def append_picks(path: Path, picks: pd.DataFrame) -> tuple[pd.DataFrame, int]:
     seen = set(_bout_keys(log))
     keys = pd.Series(_bout_keys(picks), index=picks.index)
     new = picks.loc[~keys.isin(seen) & ~keys.duplicated()]
+    updated = _append_lines(path, log, picks)
     if new.empty:
-        return log, 0
+        return (read_log(path) if updated else log), 0
     path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists() and path.stat().st_size and not path.read_bytes().endswith(b"\n"):
-        with path.open("a") as f:
-            f.write("\n")  # a torn last row must not swallow the first new one
-    new.to_csv(path, mode="a", header=not path.exists() or path.stat().st_size == 0, index=False)
+    _append_csv(path, new.reindex(columns=LOG_COLUMNS))
     return read_log(path), len(new)
 
 
@@ -217,12 +301,15 @@ def grade(log: pd.DataFrame, fights: pd.DataFrame, now: pd.Timestamp) -> pd.Data
     """Add result_1 (1 if fighter_1 won, 0 if lost, 0.5 draw) and status: won / lost / draw / pending / no result.
 
     Results come from the ufcstats data, matched on both names within two days of the scheduled start.
-    A fight still unmatched three days later (cancelled, no contest, or a name the two sources spell
-    differently) is marked "no result" and left out of the scores.
+    An unmatched bout needs both three days of grace and source coverage through its New York date
+    before it can be marked "no result".
     """
     keyed = fights.assign(
-        ka=fights["fighter_a"].map(name_key), kb=fights["fighter_b"].map(name_key), day=fights["date"]
+        ka=fights["fighter_a"].map(name_key),
+        kb=fights["fighter_b"].map(name_key),
+        day=pd.to_datetime(fights["date"]),
     )
+    latest = keyed["day"].max()
     results, status = [], []
     graded = set()
     for p in log.itertuples():
@@ -240,6 +327,12 @@ def grade(log: pd.DataFrame, fights: pd.DataFrame, now: pd.Timestamp) -> pd.Data
             results.append(r)
             status.append("draw" if r == 0.5 else ("won" if (r == 1) == (p.p_1 >= 0.5) else "lost"))
         else:
+            stale = pd.isna(latest) or latest < bout_day(p.start)
+            if stale and getattr(p, "status", None) in ("won", "lost", "draw"):
+                results.append(p.result_1)
+                status.append(p.status)
+                continue
             results.append(np.nan)
-            status.append("pending" if now - p.start < pd.Timedelta(days=3) else "no result")
+            pending = stale or now - p.start < pd.Timedelta(days=3)
+            status.append("pending" if pending else "no result")
     return log.assign(result_1=results, status=status)
