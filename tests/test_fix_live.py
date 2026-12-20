@@ -85,3 +85,79 @@ def test_title_follows_selected_bout():
     roster = pd.concat([espn.parse_card(moved(4)), espn.parse_card(board())], ignore_index=True)
     card = site.current_card(roster.assign(event=roster.event + " old"), START, roster)
     assert set(card.event) == {"UFC 900: Alpha vs. Beta"}
+
+
+def test_unreported_result_does_not_erase_first_bout(tmp_path, monkeypatch, model):
+    run(tmp_path, monkeypatch, model, board())
+    log = run(tmp_path, monkeypatch, model, moved(7), now="2099-03-15T12:00Z")
+    assert log.fight_id.tolist() == ["7001", "7002", "7101", "7102"]
+    fights = pd.concat([results(14), results(21).assign(result=1.0)], ignore_index=True)
+    graded = live.grade(log, fights, START + pd.Timedelta(days=9))
+    assert graded.result_1.tolist() == [1.0, 0.5, 0.0, 1.0]
+
+
+@pytest.mark.parametrize("tail", [b"1", b'"open', b"\xc4"])
+def test_torn_schedule_cannot_replace_last_valid_move(tmp_path, monkeypatch, model, tail):
+    run(tmp_path, monkeypatch, model, board())
+    run(tmp_path, monkeypatch, model, moved(4))
+    path = tmp_path / "predictions/picks.csv"
+    schedule = path.with_suffix(".schedule.csv")
+    valid = schedule.read_bytes()
+    row = valid.splitlines()[3].replace(b"7101", b"7201")
+    assert row.endswith(b",11,12")
+    short = row.rsplit(b",", 1)[0]
+    invalid = row.replace(b",11,12", b",11,bad")
+    torn = b"\n".join([valid.rstrip(), short, invalid, row[:-2] + tail])
+    schedule.write_bytes(torn)
+    log = live.read_log(path, repair=False)
+    assert (log.current_id[0], log.id_2[0]) == ("7101", "12")
+    assert len(run(tmp_path, monkeypatch, model, moved(4))) == 2
+    assert schedule.read_bytes() == torn
+    other = moved(5)
+    bouts(other).pop(0)
+    log = run(tmp_path, monkeypatch, model, other)
+    assert schedule.read_bytes().startswith(torn)
+    assert (log.current_id[0], log.id_2[0]) == ("7101", "12")
+    assert log.start[1] == START + pd.Timedelta(days=5)
+
+
+def test_reordered_duplicate_keeps_logged_member(tmp_path, model):
+    card = espn.parse_card(board()).iloc[:1].assign(ml_1=None, ml_2=None)
+    flipped = card.assign(fight_id="7003", fighter_1="Ben Beta", fighter_2="Joao Alpha", id_1="12", id_2="11")
+    card = pd.concat([card, flipped], ignore_index=True)
+    picks = live.make_picks(card, model[1], START - pd.Timedelta(days=4)).join(card[["id_1", "id_2"]])
+    path = tmp_path / "picks.csv"
+    assert [live.append_picks(path, p)[1] for p in (picks, picks, picks.iloc[::-1])] == [1, 0, 0]
+
+
+def test_later_line_on_reversed_move(tmp_path, monkeypatch, model):
+    run(tmp_path, monkeypatch, model, board())
+    sb = moved(4)
+    for fighter in bouts(sb)[0]["competitors"]:
+        fighter["order"] = 3 - fighter["order"]
+    odds = {"7101": both_odds()["7001"]}
+    for day in (11, 12):
+        log = run(tmp_path, monkeypatch, model, sb, odds, now=f"2099-03-{day}T12:00Z")
+        first = log.iloc[0]
+        assert (first.fight_id, first.later_ml_1, first.later_ml_2) == ("7001", -150, 130)
+        assert first.later_p_market_1 == pytest.approx(69 / 119)
+        assert first.later_logged_at == "2099-03-11T12:00:00Z"
+
+
+def test_chained_move_uses_current_id(tmp_path, monkeypatch, model):
+    run(tmp_path, monkeypatch, model, board())
+    run(tmp_path, monkeypatch, model, moved(4))
+    log = run(tmp_path, monkeypatch, model, moved(12))
+    assert log.fight_id.tolist() == ["7001", "7002"]
+    assert log.current_id.tolist() == ["7101", "7102"]
+    assert log.start.min() == START + pd.Timedelta(days=12)
+
+
+def test_null_athlete_ids_fall_back_to_names(tmp_path, monkeypatch, model):
+    sb = board()
+    for bout in bouts(sb):
+        for fighter in bout["competitors"]:
+            fighter["id"] = None
+    log = run(tmp_path, monkeypatch, model, sb)
+    assert log.fight_id.tolist() == ["7001", "7002"]
+    assert espn.parse_card(sb)[["id_1", "id_2"]].isna().all().all()

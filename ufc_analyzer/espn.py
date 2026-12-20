@@ -34,6 +34,7 @@ def parse_card(scoreboard: dict) -> pd.DataFrame:
                 continue
             if event_id is None:
                 raise ValueError("ESPN event is missing its ID")
+            ids = [str(c["id"]) if c.get("id") is not None else None for c in fighters]
             rows.append(
                 {
                     "event_id": str(event_id),
@@ -43,8 +44,8 @@ def parse_card(scoreboard: dict) -> pd.DataFrame:
                     "weight_class": comp.get("type", {}).get("abbreviation", ""),
                     "fighter_1": fighters[0]["athlete"]["displayName"],
                     "fighter_2": fighters[1]["athlete"]["displayName"],
-                    "id_1": str(fighters[0]["id"]),
-                    "id_2": str(fighters[1]["id"]),
+                    "id_1": ids[0],
+                    "id_2": ids[1],
                     "state": comp.get("status", {}).get("type", {}).get("state", ""),
                     "bout_order": order,
                 }
