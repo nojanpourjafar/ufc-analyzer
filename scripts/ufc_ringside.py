@@ -534,7 +534,7 @@ def save_mark(fight, args, selected_video=None):
     if label not in ("moment", "finish", "undo") or type(t) not in (int, float) or not 0 <= t < 86400:
         raise ValueError("Invalid mark")
     o = args.get("o")
-    if o is not None and (type(o) not in (int, float) or not math.isfinite(o) or abs(o) > 86400):
+    if o is not None and (type(o) not in (int, float) or not -86400 <= o <= 86400):  # NaN fails the range too
         raise ValueError("Invalid offset")
     if selected_video is not None and video != selected_video:
         raise ValueError("Wrong video")

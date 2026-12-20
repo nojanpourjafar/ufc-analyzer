@@ -73,3 +73,9 @@ def test_data_paths_do_not_depend_on_cwd(tmp_path, monkeypatch):
     assert out == [str(REPO / "data" / "labels"), str(REPO / "data")]
     monkeypatch.setenv("UFC_CONTACT_LABELS", str(tmp_path / "c.jsonl"))
     assert feedback.contact_path() == tmp_path / "c.jsonl"
+
+
+def test_huge_integer_offset_is_rejected_not_crashing(tmp_path, monkeypatch):
+    monkeypatch.setattr(screen, "LABELS", tmp_path)
+    with pytest.raises(ValueError):
+        screen.save_mark("f", {"video": "a.mp4", "t": 1, "label": "moment", "o": 10**309})
