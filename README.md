@@ -30,6 +30,11 @@ The question: how much do age, reach, striking and grappling stats add to Elo, a
 
 The model beats Elo on log loss (−0.0229 [−0.0315, −0.0144]) and accuracy (+5.6 points [+3.7, +7.5]). The market beats the model on log loss (by 0.0501 [0.0387, 0.0613]) and accuracy (+4.1 points [+2.3, +5.8]). Neither interval is close to zero, so the ordering Elo < model < market is not noise on this sample.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/scoreboard-dark.png">
+  <img alt="Accuracy and log loss on the 3,905 fights with odds: betting market 65.5% and 0.613, model 61.4% and 0.663, Elo 55.8% and 0.686, coin flip 51.1% and 0.693" src="docs/figures/scoreboard-light.png">
+</picture>
+
 **All decisive fights, 2010 to 2026** (7,620 fights, 658 events; no odds exist after March 2020):
 
 | Predictor | Accuracy | Brier | Log loss |
