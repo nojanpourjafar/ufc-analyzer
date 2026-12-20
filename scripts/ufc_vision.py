@@ -75,16 +75,6 @@ def transport(before, after, box):
     return result, quality
 
 
-def mobilenet_features(net, frame):
-    """Pooled ImageNet features of ONNX Model Zoo mobilenetv2-7."""
-    import cv2
-
-    rgb = cv2.resize(frame, (224, 224))[:, :, ::-1] / 255
-    x = (rgb - [0.485, 0.456, 0.406]) / [0.229, 0.224, 0.225]
-    net.setInput(x.transpose(2, 0, 1)[None].astype("float32"))
-    return net.forward("onnx_node!mobilenetv20_features_pool0_fwd").flatten()
-
-
 def detect_pose(net, frame):
     """COCO YOLO pose ONNX, raw [1,56,N] output, no built-in NMS."""
     import cv2

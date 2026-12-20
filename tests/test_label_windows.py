@@ -84,7 +84,6 @@ def test_refresh_queue_after_clock_correction(tmp_path, monkeypatch):
     vision.queue_plays()
     item["live"] = [[12, 82]]
     vision.queue_plays()
-    feedback.scan(None, [])
     assert [q["t"] for q in feedback.read("review_queue.json", [])] == [22]
 
 
