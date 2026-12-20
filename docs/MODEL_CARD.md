@@ -76,7 +76,7 @@ Brackets show 95% percentile intervals from 5,000 paired event bootstraps (NumPy
 | Part | State |
 |---|---|
 | Tracking and pose | Tracker version 10 (`TRACKER_VERSION` in `ufc_analyzer/vision/pipeline.py`; older caches are ignored). Works when fighters are apart. Fails in contact: no ground frame had both fighters in the checked set (0 of 12 with RTMO-s and RTMO-m), clinch 1 of 28. Only identity-verified bodies fill the two fighter slots: a body that fails the identity checks never fills one, and after a camera cut a slot stays lost until a verified match. Fighters in contact are one shared region (`ufc_analyzer/vision/contact.py`): it ends after 5 consecutive apart samples (5 s at one sample per second), or at once when two confident bodies (both detection scores ≥0.75) are more than 0.8 body heights apart; a weaker body that far away (referee, spectator) neither widens the region nor counts as a separation. The region is dropped after 10 s with no detection. When it ends, the fighters are re-matched by shorts colour, and a failed match leaves both slots lost. |
-| Position and control | Regularised logistic regression on symmetric geometry, motion and pose-fragment features from full-frame tracks (`ufc_analyzer/vision/position_model.py`); swapping A and B swaps the output exactly (tested). Untrained: needs more labels. |
+| Position and control | Regularised logistic regression on symmetric geometry, motion and pose-fragment features from full-frame tracks (`ufc_analyzer/vision/position_model.py`); swapping A and B swaps the output exactly (tested). When the fighters are in contact and identity is known for under half of a window, control is withheld (even when the position is called apart), which counts against coverage and joint accuracy, so lost tracks cannot pass the contact gate (`tests/test_position_model.py`). Untrained: needs more labels. |
 | Danger | Position-allows-a-submission and attempt-happening are separate targets (`ufc_analyzer/vision/danger.py`). Untrained. |
 | Fight state | Still the round and clock model; the video state returns 50/50. |
 
@@ -122,4 +122,4 @@ Pilot of eight fights from one source; a pass covers those fights, not new camer
 
 ## Tests
 
-`.venv/bin/python -m pytest -q`. Decode tests need cv2 (`pip install -e .[vision]`); without it they skip, shown with `pytest -rs`. Run `UFC_FULL=1 .venv/bin/python -m pytest -q` to make a missing cv2 a failure.
+`.venv/bin/python -m pytest -q`. A ResourceWarning or FutureWarning (and a deprecation from our own code) fails the suite. Decode tests need cv2 (`pip install -e .[vision]`); without it they skip, shown with `pytest -rs`. Run `UFC_FULL=1 .venv/bin/python -m pytest -q` to make a missing cv2 a failure.
