@@ -118,12 +118,12 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 python -m pytest -q                  # offline tests; video tests skip without the vision extra
 
-python scripts/ufc_fetch.py          # download every UFC result, fight stats, fighter profiles and odds into data/
-python scripts/ufc_backtest.py       # the full walk-forward backtest (a few seconds)
+python scripts/ufc_fetch.py          # needs the internet: every UFC result, fight stats, fighter profiles and odds into data/
+python scripts/ufc_backtest.py       # the full walk-forward backtest (a few seconds); rewrites reports/ufc_backtest.json
 python scripts/ufc_predict.py "Islam Makhachev" "Arman Tsarukyan"
 ```
 
-Run every command from the repository root: the scripts read and write `data/` relative to it. On a checkout without `data/`, the scripts stop with a one-line message naming the missing file and the command that fetches it. Names are matched loosely, so `"Conor Mcgregr"` gets a "Did you mean: Conor McGregor?". Other commands (rebuilding the site, redrawing charts, the video extra) are in [INPLAY.md](INPLAY.md#other-commands).
+Run every command from the repository root: the scripts read and write `data/` relative to it. On a checkout without `data/`, the scripts stop with a one-line message naming the missing file and the command that fetches it. Names are matched loosely, so `"Conor Mcgregr"` gets a "Did you mean: Conor McGregor?". Other commands (rebuilding the site, redrawing charts, the video extra) are in [INPLAY.md](INPLAY.md#other-commands). A fresh fetch includes cards after 2026-12-05, so your numbers and `reports/ufc_backtest.json` will drift slightly from the ones above. Ringside needs the in-play setup first (fetch, `espn`, `train-all`); see [INPLAY.md](INPLAY.md).
 
 ## How it works
 
