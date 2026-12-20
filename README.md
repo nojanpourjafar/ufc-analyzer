@@ -47,6 +47,8 @@ Against Elo the log loss gap is −0.0299 [−0.0360, −0.0238]. Lower Brier an
 
 **The newest change did not clearly help.** Shrinking striking and takedown rates toward priors for short records moved log loss from 0.65395 to 0.65294 and accuracy from 61.85% to 62.14%. The paired interval for that change includes zero: log loss −0.00101 [−0.00217, +0.00012], accuracy +0.29 points [−0.20, +0.80]. I kept it, but I would not call it an improvement. I also chose these features after looking at the same history, so the gains over the earlier model still need confirming on future cards ([model card](docs/MODEL_CARD.md#pre-fight-model-changes-2026-12-19)).
 
+**Picks made before the fight.** Everything above is a backtest. The only evidence that can't be tuned after the fact is the picks the live site logs before each card (`predictions/picks.csv`, committed by the scheduled job). `python scripts/ufc_live_eval.py` scores them against Elo and the betting line and writes [`reports/live_eval.json`](reports/live_eval.json). So far that is 12 decided fights from one card (7–5, model log loss 0.775 against 0.709 for the line), far too few to say anything either way.
+
 ## Sixty seconds
 
 1. **A historical prediction.** Run `python scripts/ufc_predict.py "Islam Makhachev" "Arman Tsarukyan"` (after the [quick start](#quick-start)). It prints the win chance, Elo alone and the inputs behind the pick. On 2026-12-19, with results through 2026-12-05, it gave Makhachev 58.8% against Elo's 77.4%. Ages and layoffs depend on the day you run it. To see picks as the backtest saw them before each fight, open the [time machine](https://nojanpourjafar.github.io/ufc-analyzer/timemachine.html).
