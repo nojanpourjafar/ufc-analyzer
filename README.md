@@ -83,11 +83,11 @@ Each pick is an append-only row in [`predictions/picks.csv`](predictions/picks.c
 
 ## Quick start
 
-Needs Python 3.10 or newer.
+Needs Python 3.10 or newer (macOS: `brew install python`; the system `python3` is 3.9 and its old pip fails with a misleading "setup.py not found").
 
 ```bash
 git clone https://github.com/nojanpourjafar/ufc-analyzer.git && cd ufc-analyzer
-python -m venv .venv && source .venv/bin/activate
+python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 python -m pytest -q                  # offline tests; video tests skip without the vision extra
 
@@ -100,6 +100,7 @@ Run every command from the repository root: the scripts read and write `data/` r
 More things to run:
 
 - **Predict the next card and rebuild the site:** `python scripts/ufc_live.py`, then open `docs/index.html`.
+- **Heads up:** `ufc_live.py` and `ufc_charts.py` rewrite the published site files in `docs/` (and `api/`); don't commit them, run `git checkout docs api` to reset.
 - **Redraw the charts in `docs/figures/`:** `pip install -e ".[charts]"`, then `python scripts/ufc_charts.py`.
 - **Video tools (pose tracking, Ringside, labeling):** `pip install -e ".[vision]"`. The pose model files in `data/models/` are not in the repo; see [docs/LICENSES.md](docs/LICENSES.md).
 - **Fail on a missing video decoder instead of skipping:** `UFC_FULL=1 python -m pytest -q`.
@@ -169,7 +170,7 @@ Pre-fight picks are written once, before the fight, from past-only features, and
 
 ## Data
 
-- **Results, fight stats, fighter profiles:** [Greco1899/scrape_ufc_stats](https://github.com/Greco1899/scrape_ufc_stats), a daily-updated scrape of [ufcstats.com](http://ufcstats.com). 8,945 fights from 1993 through 2026-12-05.
+- **Results, fight stats, fighter profiles:** [Greco1899/scrape_ufc_stats](https://github.com/Greco1899/scrape_ufc_stats), a daily-updated scrape of [ufcstats.com](http://ufcstats.com). About 8,900 fights from 1993 (the count grows with every card).
 - **Next card and live lines:** ESPN's public scoreboard and odds API (DraftKings moneylines).
 - **Betting odds:** [OpenML dataset 43464](https://www.openml.org/d/43464) (CC BY 4.0), 4,240 rows from March 2010 to March 2020. I matched 3,905 to decisive fights by both names and dates within one day.
 
@@ -266,13 +267,15 @@ Install the video extra first: `pip install -e ".[vision]"`.
 
 | To | Command |
 |---|---|
-| Replay a fight (needs the ESPN archive and trained round models first: `python scripts/ufc_inplay.py espn 2026`, then see [INPLAY.md](INPLAY.md#website-and-training)) | `python scripts/ufc_ringside.py --open` |
-| Label footage (needs your own footage indexed in `data/videos/index.json`) | `python -m scripts.ufc_ringside --contact --open` |
+| Replay a fight (first `python scripts/ufc_inplay.py fetch`, `espn 2025`, `espn 2026`, then `train-all`; see [INPLAY.md](INPLAY.md#website-and-training)) | `python scripts/ufc_ringside.py --open` |
+| Label footage † (needs your own footage indexed in `data/videos/index.json`) | `python -m scripts.ufc_ringside --contact --open` |
 | See labeling progress | `python -m scripts.ufc_label_status` |
-| Track one video | `python scripts/ufc_fightvision.py cache <fight id>` |
-| Retrain and score | `python -m scripts.ufc_train_position`, then `ufc_danger`, `ufc_fight_state`, `ufc_reproduce`, `ufc_proof` |
-| Speed check | `python -m scripts.ufc_e2e` |
+| Track one video † | `python scripts/ufc_fightvision.py cache <fight id>` |
+| Retrain and score † | `python -m scripts.ufc_train_position`, then `ufc_danger`, `ufc_fight_state`, `ufc_reproduce`, `ufc_proof` |
+| Speed check † | `python -m scripts.ufc_e2e` |
 | Run diagnostics (read-only) | `python -m scripts.ufc_doctor` |
+
+† Needs the author's private footage or model files (`data/videos/`, `data/models/`), so it is not reproducible from a clone.
 
 The full ordered sequence, with footage setup, is in [INPLAY.md](INPLAY.md#fight-vision).
 

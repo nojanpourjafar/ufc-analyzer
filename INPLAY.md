@@ -6,9 +6,12 @@
 
 [Replay three fights on the website](https://nojanpourjafar.github.io/ufc-analyzer/ringside.html). Move the cursor, jump rounds or play at 1×, 10× or 30×. The public archive shows recorded durations. The model receives only the history through each cursor position. The website contains no private video, review data, account connections or live quotes.
 
-After collecting both ESPN seasons and the UFCStats files below, run the full statistical training locally.
+After collecting the UFCStats files and both ESPN seasons, run the full statistical training locally. `.venv/bin/python` below is the same as `python` once the venv is activated.
 
 ```sh
+.venv/bin/python scripts/ufc_inplay.py fetch      # raw UFCStats CSVs, needed first
+.venv/bin/python scripts/ufc_inplay.py espn 2025  # minutes each, progress prints to stderr
+.venv/bin/python scripts/ufc_inplay.py espn 2026
 .venv/bin/python -u scripts/ufc_inplay.py train-all
 .venv/bin/python -m scripts.ufc_replay_page
 ```
