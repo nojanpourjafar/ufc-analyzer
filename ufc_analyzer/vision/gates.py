@@ -80,7 +80,7 @@ def f1(truth, pred, label):
 
 
 def macro_f1(truth, pred):
-    labels = sorted(set(truth))
+    labels = sorted(set(truth) | (set(pred) - {None}))  # a class only the model invents scores 0
     return float(np.mean([f1(truth, pred, k) for k in labels])) if labels else 0.0
 
 

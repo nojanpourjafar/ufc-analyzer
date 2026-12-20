@@ -39,3 +39,13 @@ def test_apart_prediction_abstains_on_control_when_below_threshold():
     positions, controls, _ = model.predict(m)
     assert "apart" in positions
     assert all(c is None for c in controls)
+
+
+def test_macro_f1_counts_a_class_the_model_invents():
+    from ufc_analyzer.vision.gates import macro_f1
+
+    truth = ["clinch"] * 4 + ["ground"] * 4
+    pred = ["clinch"] * 4 + ["ground"] * 4
+    assert macro_f1(truth, pred) == 1.0
+    pred[0] = "back"  # an invented class scores 0 F1 and must drag the average down
+    assert macro_f1(truth, pred) < macro_f1(truth, ["clinch"] * 3 + ["ground"] * 5)
