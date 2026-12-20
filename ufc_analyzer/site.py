@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import json
 from html import escape
+from itertools import groupby
+from operator import attrgetter
 from pathlib import Path
 
 import pandas as pd
@@ -415,11 +417,15 @@ def rankings_page(fights: pd.DataFrame, lm: LiveModel) -> str:
             .assign(result=lambda d: 1 - d["result"]),
         ]
     )
-    long["div"] = long["weight_class"].map(division)
+    weights = long["weight_class"]
+    long["div"] = weights.map({wc: division(wc) for wc in weights.unique()})
+    long["w"] = long["result"] == 1
+    long["l"] = long["result"] == 0
+    long["d"] = long["result"] == 0.5
     rec = long.groupby("f").agg(
-        w=("result", lambda r: int((r == 1).sum())),
-        l=("result", lambda r: int((r == 0).sum())),
-        d=("result", lambda r: int((r == 0.5).sum())),
+        w=("w", "sum"),
+        l=("l", "sum"),
+        d=("d", "sum"),
         last_fight=("date", "max"),
     )
     divs = long.dropna(subset=["div"]).sort_values("date").groupby("f")["div"].last()
@@ -587,7 +593,8 @@ TIMEMACHINE_JS = """<script>
 def timemachine_page(bt: Backtest) -> str:
     def compact(p):
         # Keep the original side of 50% when rounding would turn a lean into a tie.
-        return p if round(p, 3) == 0.5 else round(p, 3)
+        rounded = round(p, 3)
+        return p if rounded == 0.5 else rounded
 
     s = bt.scored.merge(
         bt.matched[["date", "fighter_a", "fighter_b", "p_market"]],
@@ -595,13 +602,12 @@ def timemachine_page(bt: Backtest) -> str:
         how="left",
     )
     events = []
-    for (date, event), g in s.sort_values(["date", "event"], ascending=False).groupby(
-        ["date", "event"], sort=False
-    ):
+    ordered = s.dropna(subset=["date", "event"]).sort_values(["date", "event"], ascending=False)
+    for (date, event), group in groupby(ordered.itertuples(index=False), attrgetter("date", "event")):
         fights = [
             [r.fighter_a, r.fighter_b, compact(r.p_model), compact(r.p_elo),
              None if pd.isna(r.p_market) else compact(r.p_market), int(r.result)]
-            for r in g.itertuples()
+            for r in group
         ]  # fmt: skip
         events.append([f"{date:%Y-%m-%d}", event, fights])
     blob = json.dumps(events, separators=(",", ":"), ensure_ascii=False).replace("</", "<\\/")
