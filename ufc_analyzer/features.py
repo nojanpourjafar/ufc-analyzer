@@ -8,6 +8,8 @@ predictions both go through these two calls, so they see the same features.
 from __future__ import annotations
 
 from collections import defaultdict, deque
+from itertools import groupby
+from operator import attrgetter
 
 import numpy as np
 import pandas as pd
@@ -126,12 +128,13 @@ class FighterHistory:
     def side(self, f: str, date: pd.Timestamp) -> dict[str, float]:
         rec, tot, prof = self.record[f], self.totals[f], self.profile.get(f, {})
         n, mins = rec["fights"], tot["minutes"]
+        recent = self.recent[f]
         dob = prof.get("dob")
         return {
             "ufc_fights": n,
             "debut": int(n == 0),
             "win_rate": (rec["wins"] + 1) / (n + 2),  # shrunk toward 50% for short records
-            "form_last3": np.mean(self.recent[f]) if self.recent[f] else np.nan,
+            "form_last3": sum(recent) / len(recent) if recent else np.nan,
             "finish_rate": _ratio(rec["finish_wins"], n),
             "finished_rate": _ratio(rec["finished"], n),
             "days_since_last": (date - self.last_date[f]).days if f in self.last_date else np.nan,
@@ -219,9 +222,10 @@ def build_features(
         hist.names.update(zip(keyed[side], fights[side]))
         keyed[side + "_name"] = fights[side]
     rows: list[dict] = []
-    for _, day in keyed.groupby("date", sort=True):
-        rows.extend(hist.features(f.fighter_a, f.fighter_b, f.date) for f in day.itertuples())
-        for f in day.itertuples():
+    for date, group in groupby(keyed.itertuples(index=False), attrgetter("date")):
+        day = list(group)
+        rows.extend(hist.features(f.fighter_a, f.fighter_b, date) for f in day)
+        for f in day:
             hist.update(
                 f.fighter_a,
                 f.fighter_b,
