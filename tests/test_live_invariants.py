@@ -309,3 +309,181 @@ def test_grade_repeated_snapshot(tmp_path):
     feed = pd.DataFrame([("2099-03-14", "A", "B", 1)], columns=EMPTY.columns)
     graded = live.grade_log(path, picks, feed, START + DAY)
     assert live.grade_log(path, graded, EMPTY, START + DAY).result_1.tolist() == [1]
+
+
+PAIR = [("11", "Joao Alpha"), ("12", "Ben Beta")]
+
+
+def outcome(day, first, second, result):
+    return pd.DataFrame([(day, first, second, result)], columns=EMPTY.columns)
+
+
+def settled(path, feed, now):
+    return live.grade_log(path, live.read_log(path), feed, now).result_1.tolist()
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_short_delays_keep_one_forecast(tmp_path, seed):
+    rng = random.Random(seed)
+    path = tmp_path / "picks.csv"
+    # Starts straddle New York midnight, and seeds 4+ straddle the March DST change.
+    start = pd.Timestamp("2099-03-08T05:00Z" if seed >= 4 else "2099-03-15T02:00Z")
+    start += pd.Timedelta(minutes=rng.randrange(0, 300, 15))
+    live.append_picks(path, snapshot([("7001", start, PAIR)], start - 2 * DAY)[1])
+    final = start
+    for _ in range(rng.randint(1, 3)):
+        final += pd.Timedelta(minutes=rng.randrange(10, 600, 10))
+        now = final - pd.Timedelta(minutes=rng.randrange(10, 90))
+        card, picks = snapshot([("7001", final, rng.choice([PAIR, PAIR[::-1]]))], now)
+        log, added = live.append_picks(path, picks)
+        assert added == 0 and len(log) == 1
+    log = live.read_log(path)
+    assert len(site.current_card(log, final - DAY, card)) == 1
+    feed = outcome(live.bout_day(rng.choice([start, final])).tz_localize(None), "Joao Alpha", "Ben Beta", 1)
+    assert settled(path, feed, final + 4 * DAY) == [1]
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_overlapping_stale_and_replacement_listings(tmp_path, seed):
+    rng = random.Random(seed)
+    path = tmp_path / "picks.csv"
+    stale = ("7001", START, PAIR if seed % 2 else PAIR[::-1])
+    fresh = (str(7100 + seed), START + rng.randint(2, 6) * DAY, PAIR)
+    entries = [stale, fresh][:: rng.choice([1, -1])]
+    for second in (False, True):
+        card, picks = snapshot(entries[:1] if second and seed % 4 > 1 else entries, START - 8 * DAY)
+        log, added = live.append_picks(path, picks)
+        assert added == (0 if second else 1) and len(log) == 1
+        assert len(site.current_card(log, START - 8 * DAY, card)) == 1
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_results_only_settle_forecasts_made_before_the_bout(tmp_path, seed):
+    rng = random.Random(seed)
+    path = tmp_path / "picks.csv"
+    start = START + 7 * DAY + pd.Timedelta(hours=rng.randrange(0, 12))
+    live.append_picks(path, snapshot([("7002", start, PAIR)], START + DAY)[1])
+    day = live.bout_day(start).tz_localize(None)
+    # An earlier bout between the same two, never forecast, ended before this rematch.
+    earlier = outcome(day - DAY, "Joao Alpha", "Ben Beta", rng.randrange(2))
+    for now in (start - DAY, start - pd.Timedelta(minutes=10), start + DAY, start + 2 * DAY):
+        assert settled(path, earlier, now) == [pytest.approx(float("nan"), nan_ok=True)]
+    exact = outcome(day, "Joao Alpha", "Ben Beta", 1)
+    assert pd.isna(settled(path, exact, start - DAY)[0])  # a result cannot settle a bout not yet fought
+    assert settled(path, pd.concat([earlier, exact]), start + 4 * DAY) == [1]
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_contradictory_results_are_withheld(tmp_path, seed):
+    rng = random.Random(seed)
+    path = tmp_path / "picks.csv"
+    live.append_picks(path, snapshot([("7001", START, PAIR)], START - DAY)[1])
+    day = pd.Timestamp("2099-03-14")
+    contradiction = [(day, "Joao Alpha", "Ben Beta", 1), (day, "Ben Beta", "Joao Alpha", 1)]
+    agreement = [(day, "Joao Alpha", "Ben Beta", 1), (day, "Ben Beta", "Joao Alpha", 0)]
+    for rows, expected in ((contradiction, []), (agreement, [1.0])):
+        rows = rows * rng.randint(1, 2)
+        rng.shuffle(rows)
+        feed = pd.DataFrame(rows, columns=EMPTY.columns)
+        assert pd.Series(settled(path, feed, START + 4 * DAY)).dropna().tolist() == expected
+        assert evaluate(path, feed, START + 4 * DAY).result.tolist() == expected
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_live_opener_with_missing_competitor_blocks_the_event(seed):
+    rng = random.Random(seed)
+    sb = board()
+    template = bouts(sb)[0]
+    opener = template | {
+        "id": "7000",
+        "status": {"type": {"state": "in"}},
+        "competitors": template["competitors"][: rng.randrange(0, 2)],
+    }
+    bouts(sb).insert(rng.randrange(0, 2), opener)
+    card = espn.parse_card(sb)
+    assert card.empty or not live.open_bouts(card, START - DAY).any()
+
+
+FIELDS = 21
+
+
+def versioned_row(path):
+    _, picks = snapshot([("7003", START, PAIR)], START - DAY)
+    live.append_picks(path, picks)
+    return path.read_bytes().split(b"\n")[1] + b"\n"
+
+
+@pytest.mark.parametrize("field", range(1, FIELDS))
+def test_every_field_boundary_cut_is_retried(tmp_path, field):
+    path = tmp_path / "picks.csv"
+    row = versioned_row(path)
+    cuts = [i for i, byte in enumerate(row) if byte == ord(",")]
+    cut = row[: cuts[field - 1]]
+    path.write_bytes(path.read_bytes().replace(row, cut))
+    before = path.read_bytes()
+    assert live.read_log(path, repair=False).empty
+    log, added = live.append_picks(path, snapshot([("7003", START, PAIR)], START - DAY)[1])
+    assert added == 1 and log.fight_id.tolist() == ["7003"]
+    assert path.read_bytes().startswith(before)
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_newline_terminated_invalid_utf8_before_a_seal(tmp_path, seed):
+    rng = random.Random(seed)
+    path = tmp_path / "picks.csv"
+    row = versioned_row(path)
+    bad = bytearray(row)
+    bad[rng.randrange(0, 12)] = 0xC3
+    damaged = path.read_bytes() + bytes(bad)
+    path.write_bytes(damaged)
+    for fid in ("7004", "7005"):
+        other = [
+            (f"{fid}1", f"Cal {chr(int(fid) - 7000 + 64)}"),
+            (f"{fid}2", f"Dan {chr(int(fid) - 7000 + 64)}"),
+        ]
+        log, _ = live.append_picks(path, snapshot([(fid, START, other)], START - DAY)[1])
+        assert path.read_bytes().startswith(damaged)
+    assert log.fight_id.tolist() == ["7003", "7004", "7005"]
+
+
+@pytest.mark.parametrize("failing", [1, 2])
+def test_sidecar_loss_between_writes_keeps_athlete_identity(tmp_path, monkeypatch, failing):
+    path = tmp_path / "picks.csv"
+    real = live._append_csv
+    calls = []
+
+    def flaky(target, batch):
+        calls.append(target.name)
+        if len(calls) == failing:
+            raise OSError("disk full")
+        real(target, batch)
+
+    _, picks = snapshot([("7001", START, PAIR)], START - 2 * DAY)
+    monkeypatch.setattr(live, "_append_csv", flaky)
+    with pytest.raises(OSError):
+        live.append_picks(path, picks)
+    monkeypatch.setattr(live, "_append_csv", real)
+    renamed = [("11", "John Alpha"), ("12", "Ben Beta")]
+    log, _ = live.append_picks(path, snapshot([("7001", START, renamed)], START - DAY)[1])
+    assert len(log) == 1
+
+
+@pytest.mark.parametrize("suffix", [".settlements.csv", ".schedule.csv", ".lines.csv"])
+def test_truncated_sidecar_headers_never_crash(tmp_path, suffix):
+    path = tmp_path / "picks.csv"
+    entries = [("7001", START, PAIR)]
+    live.append_picks(path, snapshot(entries, START - 2 * DAY)[1])
+    live.append_picks(path, snapshot(entries, START - DAY, True)[1])
+    feed = outcome("2099-03-14", "Joao Alpha", "Ben Beta", 1)
+    live.grade_log(path, live.read_log(path), feed, START + 4 * DAY)
+    target = path.with_suffix(suffix)
+    data = target.read_bytes()
+    header = data.split(b"\n")[0]
+    commas = [i for i, byte in enumerate(header) if byte == ord(",")]
+    for cut in sorted({1, len(header), *(c + d for c in commas for d in (-1, 0, 1))}):
+        target.write_bytes(data[:cut])
+        log = live.read_log(path, repair=False)
+        live.grade_log(path, log, feed, START + 4 * DAY)
+        evaluate(path, feed, START + 4 * DAY)
+        target.write_bytes(data[:cut])
+        assert len(live.append_picks(path, snapshot(entries, START - DAY)[1])[0]) == 1

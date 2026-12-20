@@ -1,6 +1,7 @@
 import pandas as pd
 import pytest
 from test_feed_robustness import START, board, both_odds, bouts, run
+from test_live_invariants import PAIR, snapshot
 from test_live_site import _tables
 
 from ufc_analyzer import espn, live, site
@@ -258,3 +259,110 @@ def test_missing_competition_id_does_not_hide_event_start(tmp_path, monkeypatch,
     sb = board()
     bouts(sb)[1]["id"] = None
     assert run(tmp_path, monkeypatch, model, sb, now="2099-03-14T22:30Z").empty
+
+
+DAY = pd.Timedelta(days=1)
+OPENING = pd.Timestamp("2099-03-15T02:00Z")
+
+
+def test_delay_across_new_york_midnight_is_the_same_bout(tmp_path):
+    path = tmp_path / "picks.csv"
+    live.append_picks(path, snapshot([("7001", OPENING, PAIR)], OPENING - DAY)[1])
+    later = OPENING + pd.Timedelta(hours=2)
+    log, added = live.append_picks(
+        path, snapshot([("7001", later, PAIR)], OPENING + pd.Timedelta(minutes=30))[1]
+    )
+    assert (added, len(log)) == (0, 1)
+
+
+@pytest.mark.parametrize("stale_first", [True, False])
+def test_simultaneous_stale_and_replacement_listings_make_one_forecast(tmp_path, stale_first):
+    entries = [("7001", OPENING, PAIR), ("7101", OPENING + 4 * DAY, PAIR[::-1])]
+    card, picks = snapshot(entries[:: 1 if stale_first else -1], OPENING - 8 * DAY)
+    log, added = live.append_picks(tmp_path / "picks.csv", picks)
+    assert (added, len(log), len(site.current_card(log, OPENING - 8 * DAY, card))) == (1, 1, 1)
+
+
+def test_unlogged_earlier_result_cannot_settle_a_rematch(tmp_path):
+    path = tmp_path / "picks.csv"
+    start = OPENING + 7 * DAY
+    live.append_picks(path, snapshot([("7002", start, PAIR)], OPENING)[1])
+    earlier = pd.DataFrame(
+        [("2099-03-20", "Joao Alpha", "Ben Beta", 0)], columns=["date", "fighter_a", "fighter_b", "result"]
+    )
+    for now in (start - pd.Timedelta(hours=2), start + 2 * DAY):
+        assert live.grade_log(path, live.read_log(path), earlier, now).status.tolist() == ["pending"]
+    exact = earlier.assign(date="2099-03-21", result=1)
+    graded = live.grade_log(path, live.read_log(path), pd.concat([earlier, exact]), start + 4 * DAY)
+    assert graded.result_1.tolist() == [1.0]
+
+
+@pytest.mark.parametrize("flip", [False, True])
+def test_conflicting_duplicate_results_are_withheld(tmp_path, flip):
+    path = tmp_path / "picks.csv"
+    live.append_picks(path, snapshot([("7001", OPENING, PAIR)], OPENING - DAY)[1])
+    rows = [("2099-03-14", "Joao Alpha", "Ben Beta", 1), ("2099-03-14", "Ben Beta", "Joao Alpha", 1)]
+    feed = pd.DataFrame(rows[:: -1 if flip else 1], columns=["date", "fighter_a", "fighter_b", "result"])
+    graded = live.grade_log(path, live.read_log(path), feed, OPENING + 4 * DAY)
+    assert graded.status.tolist() != ["won"] and graded.result_1.isna().all()
+
+
+def test_live_opener_missing_a_competitor_blocks_the_whole_event():
+    sb = board()
+    opener = bouts(sb)[0] | {"id": "7000", "status": {"type": {"state": "in"}}}
+    opener["competitors"] = opener["competitors"][:1]
+    bouts(sb).insert(0, opener)
+    assert espn.parse_card(sb).empty
+
+
+def test_pick_cut_after_predicted_at_is_not_a_legacy_row(tmp_path):
+    path = tmp_path / "picks.csv"
+    live.append_picks(path, snapshot([("7001", OPENING, PAIR)], OPENING - DAY)[1])
+    row = path.read_bytes().splitlines()[1]
+    path.write_bytes(path.read_bytes().replace(row + b"\n", b",".join(row.split(b",")[:17])))
+    assert live.read_log(path, repair=False).empty
+    log, added = live.append_picks(path, snapshot([("7001", OPENING, PAIR)], OPENING - DAY)[1])
+    assert (added, log.fight_id.tolist()) == (1, ["7001"])
+
+
+def test_invalid_utf8_followed_by_newline_before_a_seal(tmp_path):
+    path = tmp_path / "picks.csv"
+    live.append_picks(path, snapshot([("7001", OPENING, PAIR)], OPENING - DAY)[1])
+    path.write_bytes(path.read_bytes() + b"7002,Jo\xc3\n")
+    for fid in ("7003", "7004"):
+        other = [
+            (f"{fid}1", f"Cal {chr(int(fid) - 7000 + 64)}"),
+            (f"{fid}2", f"Dan {chr(int(fid) - 7000 + 64)}"),
+        ]
+        log, _ = live.append_picks(path, snapshot([(fid, OPENING, other)], OPENING - DAY)[1])
+    assert log.fight_id.tolist() == ["7001", "7003", "7004"]
+
+
+def test_schedule_lost_between_writes_then_rename_is_one_pick(tmp_path, monkeypatch):
+    path = tmp_path / "picks.csv"
+    real, calls = live._append_csv, []
+
+    def crash_second(target, batch):
+        calls.append(target)
+        if len(calls) == 2:
+            raise OSError("interrupted")
+        real(target, batch)
+
+    monkeypatch.setattr(live, "_append_csv", crash_second)
+    with pytest.raises(OSError):
+        live.append_picks(path, snapshot([("7001", OPENING, PAIR)], OPENING - 2 * DAY)[1])
+    monkeypatch.setattr(live, "_append_csv", real)
+    renamed = [("11", "John Alpha"), ("12", "Ben Beta")]
+    assert len(live.append_picks(path, snapshot([("7001", OPENING, renamed)], OPENING - DAY)[1])[0]) == 1
+
+
+def test_truncated_settlements_header_is_ignored(tmp_path):
+    path = tmp_path / "picks.csv"
+    live.append_picks(path, snapshot([("7001", OPENING, PAIR)], OPENING - DAY)[1])
+    feed = pd.DataFrame(
+        [("2099-03-14", "Joao Alpha", "Ben Beta", 1)], columns=["date", "fighter_a", "fighter_b", "result"]
+    )
+    live.grade_log(path, live.read_log(path), feed, OPENING + 4 * DAY)
+    path.with_suffix(".settlements.csv").write_bytes(b"fight_id,fighter_1")
+    graded = live.grade_log(path, live.read_log(path), feed, OPENING + 4 * DAY)
+    assert graded.result_1.tolist() == [1.0]
