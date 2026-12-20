@@ -47,11 +47,11 @@ Every row records its source.
 
 ## Retraining
 
-Use caches built by the current tracker (`TRACKER_VERSION` in `ufc_analyzer/vision/pipeline.py`, 9 now; a cache from another version is never read) and enough labeled windows to meet the pilot minimums.
+Use caches built by the current tracker (`TRACKER_VERSION` in `ufc_analyzer/vision/pipeline.py`, 10 now; a cache from another version is never read) and enough labeled windows to meet the pilot minimums.
 
 ```sh
 .venv/bin/python -m scripts.ufc_train_position
 .venv/bin/python -m scripts.ufc_danger
 ```
 
-Defaults read `data/labels/contact.jsonl`, `data/cache/tracks` and `data/videos/index.json`, and write `data/models/position/<version>/` (model, `report.json`, `model_card.md`).
+Defaults read `data/labels/contact.jsonl`, `data/pose` and `data/videos/index.json`, and write `data/models/position/<version>/` (model, `report.json`, `model_card.md`).
