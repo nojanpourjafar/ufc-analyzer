@@ -2,7 +2,7 @@
 
 python -m scripts.ufc_doctor [--json] [--data DIR]    (DIR also from UFC_DATA_DIR)
 
-Exit code 1 only when a check FAILs.
+Exit code 1 only when a check FAILs. Checks that need private footage or model files WARN on a clean clone.
 """
 
 import argparse
@@ -24,6 +24,7 @@ OK, WARN, FAIL = "OK", "WARN", "FAIL"
 SERIES = {"winner": "KXUFCFIGHT", "method": "KXUFCMOV"}
 PORTS = {8765: "contact labeler / ringside", 8770: "accuracy page", 8790: "demo server"}
 MIN_FREE_GB = 10
+PRIVATE = " (needs your own footage/model)"  # not in the repo: WARN on a clean clone, never a failure
 
 
 def sha256(path):
@@ -64,11 +65,10 @@ def check_models(data):
     for name, want in sorted(recorded.items()):
         path = data / "models" / name / "end2end.onnx"
         if not path.is_file():
-            level = FAIL if name == "rtmo-s" else WARN  # rtmo-s is the default pose model
             yield (
-                level,
+                WARN,
                 f"model {name}",
-                "end2end.onnx missing",
+                "end2end.onnx missing" + PRIVATE,
                 f"restore data/models/{name}/ (see docs/LICENSES.md)",
             )
         elif sha256(path) != want:
@@ -86,7 +86,7 @@ def check_models(data):
         yield (
             WARN,
             "position model",
-            "data/models/position/pilot.json missing",
+            "data/models/position/pilot.json missing" + PRIVATE,
             "python -m scripts.ufc_train_position",
         )
     else:
@@ -116,7 +116,7 @@ def check_pose(data):
         yield (
             WARN,
             "pose caches",
-            "data/videos/index.json missing, no fights indexed",
+            "data/videos/index.json missing, no fights indexed" + PRIVATE,
             "add footage and an index",
         )
         return
@@ -160,13 +160,18 @@ def check_pose(data):
         if found:
             yield OK, f"pose {fight}", f"cache built for tracker v{TRACKER_VERSION}", ""
         else:
-            yield WARN, f"pose {fight}", f"no cache for tracker v{TRACKER_VERSION}", fix
+            yield WARN, f"pose {fight}", f"no cache for tracker v{TRACKER_VERSION}" + PRIVATE, fix
 
 
 def check_labels(data):
     path = data / "labels" / "contact.jsonl"
     if not path.is_file():
-        yield WARN, "labels", "contact.jsonl missing", "python -m scripts.ufc_ringside --contact --open"
+        yield (
+            WARN,
+            "labels",
+            "contact.jsonl missing" + PRIVATE,
+            "python -m scripts.ufc_ringside --contact --open",
+        )
     else:
         try:
             from ufc_analyzer.vision import labels
@@ -195,7 +200,7 @@ def check_labels(data):
         yield (
             WARN,
             "audit.json",
-            "missing",
+            "missing" + PRIVATE,
             "python -m scripts.ufc_train_position (freezes the audit windows)",
         )
     except ValueError:
@@ -209,7 +214,7 @@ def check_templates(data):
         yield (
             WARN,
             "score-bug templates",
-            "missing: the graphic reader is off",
+            "missing: the graphic reader is off" + PRIVATE,
             "rebuild data/models/broadcast_templates.npz",
         )
 
@@ -231,7 +236,7 @@ def check_disk(data):
 def check_e2e(data):
     runs = sorted((data / "e2e").glob("*.json"), key=lambda p: p.stat().st_mtime)
     if not runs:
-        yield WARN, "e2e evidence", "no run recorded", "python -m scripts.ufc_e2e"
+        yield WARN, "e2e evidence", "no run recorded" + PRIVATE, "python -m scripts.ufc_e2e"
     else:
         days = (time.time() - runs[-1].stat().st_mtime) / 86400
         yield OK, "e2e evidence", f"{len(runs)} run(s), newest {runs[-1].name} ({days:.1f} d old)", ""

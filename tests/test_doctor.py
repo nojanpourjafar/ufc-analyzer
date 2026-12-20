@@ -111,3 +111,15 @@ def test_exit_zero_without_fail(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(ufc_doctor, "check_models", lambda data: iter(()))
     assert ufc_doctor.main(["--data", str(tmp_path)]) == 0
     assert "OK" in capsys.readouterr().out
+
+
+def test_clean_clone_private_gaps_warn_and_exit_zero(tmp_path, capsys):
+    tree(tmp_path)
+    (tmp_path / MODEL_PATH).unlink()
+    (tmp_path / "videos" / "index.json").unlink()
+    assert ufc_doctor.main(["--data", str(tmp_path), "--json"]) == 0
+    rows = json.loads(capsys.readouterr().out)
+    assert by(rows, "model rtmo-s")["status"] == "WARN"
+    assert "needs your own footage/model" in by(rows, "model rtmo-s")["detail"]
+    assert "needs your own footage/model" in by(rows, "pose caches")["detail"]
+    assert not any(r["status"] == "FAIL" for r in rows)
