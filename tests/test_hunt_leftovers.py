@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from scripts import ufc_predict
+from scripts import ufc_predict, ufc_replay_page
 from ufc_analyzer.elo import run_elo
 from ufc_analyzer.features import build_features
 
@@ -54,3 +54,12 @@ def test_same_day_bouts_do_not_see_each_other():
         32.0,
     )
     assert probs[1] == 0.5 and X["elo_logit"].iloc[1] == 0.0  # forecast made before the night
+
+
+def test_paper_sentence_comes_from_the_scenarios():
+    data = {"KXUFCFIGHT": {"15": {"net": -1.5, "trades": [{"cost": 10.0}, {"cost": 5.25}]}}}
+    assert ufc_replay_page.paper_sentence(data) == (
+        "The paper simulation lost $1.50 on $15.25 of hypothetical entries."
+    )
+    data["KXUFCFIGHT"]["15"]["net"] = 2.0
+    assert "made $2.00" in ufc_replay_page.paper_sentence(data)

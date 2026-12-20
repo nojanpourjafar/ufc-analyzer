@@ -32,10 +32,19 @@ def snapshot(key):
     return {"names": fight.names, "day": fight.day, "total": fight.total, "frames": frames}
 
 
+def paper_sentence(scenarios):
+    """Paper result at the 15-second delay, the one the site's market comparison uses."""
+    row = scenarios["KXUFCFIGHT"]["15"]
+    staked = sum(t["cost"] for t in row["trades"])
+    verb = "lost" if row["net"] < 0 else "made"
+    return f"The paper simulation {verb} ${abs(row['net']):,.2f} on ${staked:,.2f} of hypothetical entries."
+
+
 def training_section():
     report = json.loads(Path("inplay_report.json").read_text())
     clock = json.loads(Path("clock_report.json").read_text())
     pbp = json.loads(Path("data/pbp_report.json").read_text())
+    paper = paper_sentence(json.loads(Path("data/scenarios.json").read_text()))
     folds = report["walk_forward"]
     rows = "".join(
         f"<tr><th scope='row'>{year}</th><td>{v['train_rows']:,}</td><td>{v['test_rows']:,}</td>"
@@ -61,7 +70,7 @@ in the 2026 retrospective. The 60-second submission model struggled. Its Brier s
 {pbp["submission60"]["holdout"]["brier"]:.4f} against {pbp["submission60"]["constant_brier"]:.4f}
 for a constant forecast. Lower is better.</p>
 <p>The market midpoint predicted winners more accurately on the matched sample.
-The paper simulation lost $5.23 on $77.23 of hypothetical entries. Minute bars cannot prove fills.
+{paper} Minute bars cannot prove fills.
 Video has no influence on these forecasts.</p>
 <details><summary style="cursor:pointer">Explore {len(folds)} seasons of training</summary>
 <p class="note">Each season is scored using only earlier fights. The table shows the winner model
