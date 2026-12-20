@@ -472,12 +472,12 @@ def rankings_page(fights: pd.DataFrame, lm: LiveModel) -> str:
     active = rec[rec["last_fight"] >= last - pd.Timedelta(days=730)].join(divs, how="inner")
     active["elo"] = [lm.hist.elo.rating(f) for f in active.index]
     lo, hi = 1500, active["elo"].max()
-    nav = " ".join(f'<a class="pill" href="#{anchor(d)}">{d}</a>' for d in DIVISIONS)
-    sections = ""
+    nav, sections = [], ""
     for d in DIVISIONS:
         top = active[active["div"] == d].sort_values("elo", ascending=False).head(10)
         if top.empty:
             continue
+        nav.append(f'<a class="pill" href="#{anchor(d)}">{d}</a>')
         rows = "".join(
             f"<tr><td>{i}</td><td>{escape(lm.hist.names[f])}</td><td><div class='meter'>{meter(max(0, (r.elo - lo) / (hi - lo)))}"
             f"<span>{r.elo:.0f}</span></div></td><td class=num>{r.w}–{r.l}{f'–{r.d}' if r.d else ''}</td>"
@@ -492,7 +492,7 @@ def rankings_page(fights: pd.DataFrame, lm: LiveModel) -> str:
     return f"""<section class="hero"><div class="kicker">Rankings</div><h1>Elo rankings by division</h1>
 <p class="sub">Fighters with a UFC fight in the past two years, placed in the division of their latest fight. Elo only
 looks at who beat whom, so it rewards strength of schedule but knows nothing about styles.</p>
-<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:14px">{nav}</div></section>{sections}"""
+<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:14px">{" ".join(nav)}</div></section>{sections}"""
 
 
 # ---------------------------------------------------------------- matchup
