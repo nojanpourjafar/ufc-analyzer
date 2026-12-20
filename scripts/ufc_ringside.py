@@ -49,7 +49,12 @@ FIELDS = (
 DEFAULT = "600057024/401836543"
 MOVE = 0.02  # a mid-to-mid price move this big (dollars) counts as the market reacting
 METHODS = {"Submission": "sub", "KO/TKO/DQ": "ko"}
-LABELS = Path("data/labels")
+REPO = Path(__file__).resolve().parents[1]
+LABELS = REPO / "data" / "labels"  # not cwd-relative: a run from elsewhere must hit the same file
+
+
+class Server(ThreadingHTTPServer):
+    request_queue_size = 128  # the default of 5 resets a burst of simultaneous posts
 
 
 def matching(markets, fight):
@@ -521,19 +526,24 @@ def replay_fight(key):
     return fight
 
 
-def save_mark(fight, args):
+def save_mark(fight, args, selected_video=None):
     """Append a person's 'saw a moment' / 'saw the finish' mark (or an undo of one) to the local label file."""
     video, t, label = args["video"], args["t"], args["label"]
     if not isinstance(video, str) or not video or Path(video).name != video or video in (".", ".."):
         raise ValueError("Use a video basename")
     if label not in ("moment", "finish", "undo") or type(t) not in (int, float) or not 0 <= t < 86400:
         raise ValueError("Invalid mark")
+    o = args.get("o")
+    if o is not None and (type(o) not in (int, float) or not math.isfinite(o) or abs(o) > 86400):
+        raise ValueError("Invalid offset")
+    if selected_video is not None and video != selected_video:
+        raise ValueError("Wrong video")
     row = {
         "id": uuid4().hex,
         "fight": fight,
         "video": video,
         "t": t,
-        "replay_offset": args.get("o"),
+        "replay_offset": o,
         "label": label,
         "source": "person",
         "received": time.time(),
@@ -1074,7 +1084,11 @@ class Handler(BaseHTTPRequestHandler):
             with selected.lock:
                 return self.send(selected.delays(marks, o))
         if self.path == "/ringside/mark" and getattr(selected, "start", None) is not None:
-            return self.send(save_mark(selected.key, json.loads(raw)))
+            return self.send(
+                save_mark(
+                    selected.key, json.loads(raw), getattr(getattr(selected, "path", None), "name", None)
+                )
+            )
         if hasattr(selected, "contact"):
             from scripts import ufc_feedback as feedback
 
@@ -1167,7 +1181,7 @@ def main():
     mode.add_argument("--review", help="Local footage only, use manifest fight ID")
     mode.add_argument("--replay", default=DEFAULT)
     p.add_argument("--open", action="store_true")
-    p.add_argument("--paper-dir", default="data/paper", help="Where the paper ledger is kept")
+    p.add_argument("--paper-dir", default=str(REPO / "data" / "paper"), help="Where the paper ledger is kept")
     p.add_argument("--session", help="Paper ledger name (default: fight and date)")
     p.add_argument("--port", type=int, default=8765)
     args = p.parse_args()
@@ -1203,7 +1217,7 @@ def main():
             )
     except (ValueError, KeyError, OSError) as e:
         p.error(str(e))
-    with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
+    with Server(("127.0.0.1", args.port), Handler) as server:
         server.host = "127.0.0.1:" + str(server.server_port)
         server.fight = fight
         server.source = None

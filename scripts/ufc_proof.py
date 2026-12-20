@@ -410,6 +410,10 @@ def write_static(out, data=DATA):
     return out
 
 
+class Server(ThreadingHTTPServer):
+    request_queue_size = 128  # the default of 5 resets a burst of simultaneous requests
+
+
 def handler(data):
     class H(BaseHTTPRequestHandler):
         timeout = 30  # a stalled client is dropped, not held forever
@@ -454,7 +458,7 @@ def main(argv=None):
     if args.static:
         print(f"wrote {write_static(DATA / 'proof', args.data)}")
         return 0
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), handler(args.data))
+    server = Server(("127.0.0.1", args.port), handler(args.data))
     print(f"http://127.0.0.1:{args.port}/")
     try:
         server.serve_forever()

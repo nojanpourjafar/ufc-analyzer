@@ -507,7 +507,7 @@ def test_main_label_and_contact_modes_build_their_fight(tmp_path, monkeypatch, c
         def serve_forever(self):
             raise KeyboardInterrupt
 
-    monkeypatch.setattr(screen, "ThreadingHTTPServer", Server)
+    monkeypatch.setattr(screen, "Server", Server)
     for argv in (["--label", "f", "--repeat"], ["--label", "f"], ["--contact"]):
         monkeypatch.setattr(screen.sys, "argv", ["ringside", *argv, "--paper-dir", str(tmp_path)])
         screen.main()

@@ -25,11 +25,14 @@ import numpy as np
 
 from scripts.ufc_clip import normalized
 from scripts.ufc_vision import mobilenet_features
-from ufc_analyzer.inplay import ROOT
 from ufc_analyzer.inplay_data import timeline
 from ufc_analyzer.vision import gates
 from ufc_analyzer.vision import labels as label_log
 from ufc_analyzer.vision.dataset import _write as save
+
+ROOT = (
+    Path(__file__).resolve().parents[1] / "data"
+)  # not cwd-relative: every run reads and writes the same files
 
 ATTEMPTS = dict(zip("12345", ("rear naked choke", "guillotine", "armbar", "triangle", "other")))
 POSITIONS = dict(zip("gmhdke", ("guard", "mount", "half guard", "side control", "back control", "standing")))
