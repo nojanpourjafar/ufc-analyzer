@@ -37,7 +37,7 @@ def move_delay(rows, t, now, threshold):
     base = next((m for ts, m in reversed(mids) if ts <= t), None)
     if base is None:
         return None, "no price at the mark"
-    hit = next((ts for ts, m in mids if ts > t and abs(m - base) >= threshold), None)
+    hit = next((ts for ts, m in mids if ts > t and round(abs(m - base), 6) >= threshold), None)
     return (None, "waiting for a price move") if hit is None else (round(hit - t, 1), None)
 
 
