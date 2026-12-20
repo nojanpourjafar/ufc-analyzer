@@ -11,6 +11,7 @@ import time
 import webbrowser
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, wait
+from contextlib import closing
 from datetime import date, timedelta
 from email.utils import parsedate_to_datetime
 from http.client import HTTPException
@@ -78,59 +79,62 @@ def method_books(c, suffix, names):
 
 
 def replay_fight(key):
-    c = data.db()
-    row = c.execute("select day,a,b,plays from fights where id=?", (key,)).fetchone()
-    if not row or not row[0].startswith("2026-"):
-        raise ValueError(
-            "Need archived ESPN 2026 fight. Run: python scripts/ufc_inplay.py espn 2026 (then python scripts/ufc_inplay.py train-all)"
-        )
-    day, a, b, raw = row
-    plays = list(data.timeline(json.loads(raw)))
-    starts = {n: t for t, k, n in plays if k == "round start"}
-    end = next((t for t, k, _ in plays if k == "fight over"), None)
-    if 1 not in starts or not end or end <= starts[1]:
-        raise ValueError("Missing start or end play")
-    matches = [
-        (f, total, pa, pb)
-        for f, total, _, pa, pb in history.replay_history()
-        if abs((f.date.date() - date.fromisoformat(day)).days) <= 1
-        and {name_key(f.fighter_a), name_key(f.fighter_b)} == {name_key(a), name_key(b)}
-    ]
-    if len(matches) != 1:
-        raise ValueError("No unique UFCStats match")
-    f, total, pa, pb = matches[0]
-    fight = Fight(key, str(f.date.date()), [f.fighter_a, f.fighter_b], total, (pa, pb))
-    fight.start, fight.end, fight.plays = starts[1], end, plays
-    idx = history.round_index()
-    for n, t in starts.items():
-        if n > 1 and all((f.event, f.bout, name, n - 1) in idx for name in fight.names):
-            fight.rounds[n - 1] = (t, np.stack([idx[f.event, f.bout, name, n - 1] for name in fight.names]))
-    fight.books = {}
-    markets = [
-        json.loads(r[0]) for r in c.execute("select metadata from markets where ticker like 'KXUFCFIGHT-%'")
-    ]
-    pairs = matching(markets, fight)
-    for ticker, side in pairs.items():
-        fight.books[side] = Book(read_books(c, ticker))
-    fight.results = {pairs[m["ticker"]]: m.get("result") for m in markets if m["ticker"] in pairs}
-    fight.tickers = {side: ticker for ticker, side in pairs.items()}
-    for market in markets:
-        ticker, result = market["ticker"], market.get("result")
-        if ticker not in pairs:
-            continue
-        if result in ("yes", "no"):
-            fight.payouts[ticker] = float(result == "yes")
-        elif result == "scalar":
-            try:
-                price = float(market.get("settlement_value_dollars"))
-            except (ValueError, TypeError):
+    with closing(data.db()) as c:
+        row = c.execute("select day,a,b,plays from fights where id=?", (key,)).fetchone()
+        if not row or not row[0].startswith("2026-"):
+            raise ValueError(
+                "Need archived ESPN 2026 fight. Run: python scripts/ufc_inplay.py espn 2026 (then python scripts/ufc_inplay.py train-all)"
+            )
+        day, a, b, raw = row
+        plays = list(data.timeline(json.loads(raw)))
+        starts = {n: t for t, k, n in plays if k == "round start"}
+        end = next((t for t, k, _ in plays if k == "fight over"), None)
+        if 1 not in starts or not end or end <= starts[1]:
+            raise ValueError("Missing start or end play")
+        matches = [
+            (f, total, pa, pb)
+            for f, total, _, pa, pb in history.replay_history()
+            if abs((f.date.date() - date.fromisoformat(day)).days) <= 1
+            and {name_key(f.fighter_a), name_key(f.fighter_b)} == {name_key(a), name_key(b)}
+        ]
+        if len(matches) != 1:
+            raise ValueError("No unique UFCStats match")
+        f, total, pa, pb = matches[0]
+        fight = Fight(key, str(f.date.date()), [f.fighter_a, f.fighter_b], total, (pa, pb))
+        fight.start, fight.end, fight.plays = starts[1], end, plays
+        idx = history.round_index()
+        for n, t in starts.items():
+            if n > 1 and all((f.event, f.bout, name, n - 1) in idx for name in fight.names):
+                fight.rounds[n - 1] = (
+                    t,
+                    np.stack([idx[f.event, f.bout, name, n - 1] for name in fight.names]),
+                )
+        fight.books = {}
+        markets = [
+            json.loads(r[0])
+            for r in c.execute("select metadata from markets where ticker like 'KXUFCFIGHT-%'")
+        ]
+        pairs = matching(markets, fight)
+        for ticker, side in pairs.items():
+            fight.books[side] = Book(read_books(c, ticker))
+        fight.results = {pairs[m["ticker"]]: m.get("result") for m in markets if m["ticker"] in pairs}
+        fight.tickers = {side: ticker for ticker, side in pairs.items()}
+        for market in markets:
+            ticker, result = market["ticker"], market.get("result")
+            if ticker not in pairs:
                 continue
-            if 0 <= price <= 1:
-                fight.payouts[ticker] = price
-    if pairs:
-        fight.methods = method_books(c, next(iter(pairs)).split("-")[1], fight.names)
-    c.close()
-    return fight
+            if result in ("yes", "no"):
+                fight.payouts[ticker] = float(result == "yes")
+            elif result == "scalar":
+                try:
+                    price = float(market.get("settlement_value_dollars"))
+                except (ValueError, TypeError):
+                    continue
+                if 0 <= price <= 1:
+                    fight.payouts[ticker] = price
+        if pairs:
+            fight.methods = method_books(c, next(iter(pairs)).split("-")[1], fight.names)
+        return fight
 
 
 def save_mark(fight, args, selected_video=None):
