@@ -1,9 +1,12 @@
+import numpy as np
 import pandas as pd
 import pytest
 
 from scripts import ufc_predict, ufc_replay_page
+from ufc_analyzer import inplay_risk as risk
 from ufc_analyzer.elo import run_elo
 from ufc_analyzer.features import build_features
+from ufc_analyzer.ringside_fight import clock
 
 
 def _fights(rows):
@@ -63,3 +66,16 @@ def test_paper_sentence_comes_from_the_scenarios():
     )
     data["KXUFCFIGHT"]["15"]["net"] = 2.0
     assert "made $2.00" in ufc_replay_page.paper_sentence(data)
+
+
+def test_clock_ignores_actions_from_another_period_like_training():
+    plays = [
+        (0, "round start", 1),
+        (100, "round end", 1),
+        (160, "round start", 2),
+        (200, "takedown", 1),  # logged late for round 1
+        (210, "takedown", 2),
+    ]
+    counts = clock(plays, 250)[4][: len(risk.ACTIONS)]
+    assert counts[risk.ACTIONS.index("takedown")] == 1
+    assert np.isfinite(counts).all()

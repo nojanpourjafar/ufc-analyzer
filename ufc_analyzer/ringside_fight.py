@@ -160,9 +160,9 @@ def clock(
             phase = "Break"
         elif kind == "round pause":
             phase = "Paused"
-        elif kind == "round unpause" and n:
+        elif kind == "round unpause" and n and period in (0, n):
             phase = "Active"
-        elif kind in risk.ACTIONS and phase == "Active":
+        elif kind in risk.ACTIONS and phase == "Active" and period in (0, n):  # as in risk.ticks
             i = risk.ACTIONS.index(kind)
             actions[i] += 1
             recent[i] += math.exp((ts - now) / risk.DECAY)
