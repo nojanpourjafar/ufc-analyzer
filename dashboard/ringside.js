@@ -132,6 +132,7 @@ async function buy(list){
   if(await paperPost("/paper/buy",{side:row.side,list,qty:10}))say("Paper buy filled at the ask");
 }
 async function sellAll(){
+  if(paperBusy)return say("Sell-all blocked while a paper order is pending. Try again once it finishes.");
   if(!d?.paper?.positions.length)return say("No open paper positions");
   if(await paperPost("/paper/sellall",{}))say("Paper positions closed at the bid");
 }

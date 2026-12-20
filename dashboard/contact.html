@@ -236,6 +236,7 @@ async function submit() {
       submission: choice.x, false_alarm: choice.f,
       attacker: choice.x ? choice.attacker : null, sub_type: choice.x ? choice.sub_type : null, request_id: choice.rid
     });
+    undoId = null;
     sessionStorage.removeItem("draft");
     last = {position: choice.position, control: choice.control || "none"};
     sessionStorage.setItem("last", JSON.stringify(last));

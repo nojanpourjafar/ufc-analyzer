@@ -580,7 +580,11 @@ def _contact_append(row, request_id):
         events = list(_contact_events(stream))
         old = next((event for event in events if event["id"] == request_id), None)
         if old is not None:
-            same = "undo" in old if row is None else {**old, "received": 0} == {**row, "received": 0}
+            if row is None:
+                # Undo has an implicit target, so a retry is safe only while the log is unchanged.
+                same = "undo" in old and old is events[-1]
+            else:
+                same = {**old, "received": 0} == {**row, "received": 0}
             if not same:
                 raise ValueError("request ID already used for a different label")
             return {"saved": True}

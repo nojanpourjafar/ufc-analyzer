@@ -199,6 +199,19 @@ def test_undo_reads_under_exclusive_lock(entries, monkeypatch):
     assert len(feedback.contact_events()) == 2
 
 
+def test_undo_id_expires_after_another_save(entries):
+    plan = feedback.contact_plan(entries)
+    key = plan[0]["key"]
+    feedback.contact_save(plan, key, "ground", "A", request_id=rid(1))
+    feedback.contact_undo(rid(2))
+    feedback.contact_save(plan, key, "ground", "B", request_id=rid(3))
+    with pytest.raises(ValueError, match="request ID"):
+        feedback.contact_undo(rid(2))
+    assert feedback.contact_active()[key]["id"] == rid(3)
+    feedback.contact_undo(rid(4))
+    assert not feedback.contact_live()
+
+
 def test_contact_append_skips_invalid_events(entries):
     plan = feedback.contact_plan(entries)
     path = feedback.contact_path()

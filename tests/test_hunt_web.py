@@ -26,11 +26,10 @@ global.AbortSignal = {timeout: () => undefined};
 let n = 0; Object.defineProperty(globalThis, "crypto", {value: {randomUUID: () => "id-" + ++n}});
 const item = {key: "w1", fight: "f", t0: 0, t1: 3};
 const view = {item, upcoming: null, done: 0, total: 5, pace: {today: 0, hour: 0}, progress: null};
-const posts = []; let down = true;
+const posts = []; let down = new TypeError("Failed to fetch");
 global.fetch = async (path, init) => {
   if (path === "/state") return {ok: true, json: async () => ({names: {f: ["Ann", "Bo"]}})};
-  if (path === "/undo") { posts.push(JSON.parse(init.body)); if (down) throw new TypeError("Failed to fetch"); }
-  if (path === "/save") { posts.push(JSON.parse(init.body)); if (down) throw new TypeError("Failed to fetch"); }
+  if (path === "/undo" || path === "/save") { posts.push(JSON.parse(init.body)); if (down) throw down; }
   return {ok: true, json: async () => view};
 };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -41,6 +40,12 @@ const assert = (c, m) => { if (!c) { console.log("FAIL " + m); process.exit(1); 
 press("u"); await sleep(20);
 down = false; els.retry.onclick(); await sleep(20);
 assert(posts.length === 2 && posts[0].request_id === posts[1].request_id, "undo retry reuses its request id");
+els.clip.on.loadedmetadata(); els.clip.on.seeked(); await sleep(600);
+down = new DOMException("Timed out", "TimeoutError"); await els.undo.onclick();
+down = false; press("a"); await els.enter.onclick();
+assert(els.save.textContent === "Saved", "intervening save succeeded");
+await els.undo.onclick();
+assert(posts.length === 5 && posts[2].request_id !== posts[4].request_id, "undo after save needs a new request id");
 console.log("ok");
 """
 
