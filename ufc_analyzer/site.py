@@ -660,15 +660,42 @@ def about_page(bt: Backtest) -> str:
     def ll(df, c):
         return log_loss(df[c].to_numpy(), df["result"].to_numpy())
 
-    roi = bets["profit"].sum() / len(bets)
+    scoreboard = "<p>No matched fights with odds.</p>"
+    if not m.empty:
+        scores = m.assign(coin_flip=0.5)
+        rows = "".join(
+            f"<tr><th scope=row>{name}</th><td class=num>{acc(scores, col):.1%}</td>"
+            f"<td class=num>{ll(scores, col):.3f}</td></tr>"
+            for name, col in (
+                ("Coin flip", "coin_flip"),
+                ("Elo", "p_elo"),
+                ("Model", "p_model"),
+                ("Betting market", "p_market"),
+            )
+        )
+        scoreboard = f"""<div class="scroll"><table>
+<caption>{len(m):,} fights with odds, {m["date"].min():%Y-%m-%d} to {m["date"].max():%Y-%m-%d}</caption>
+<tr><th scope=col>Forecast</th><th scope=col class=num>Accuracy (higher is better)</th>
+<th scope=col class=num>Log loss (lower is better)</th></tr>{rows}</table></div>
+<p class="note">At 50–50 the scorer picks the first fighter alphabetically.</p>"""
+
+    betting = ""
+    if not bets.empty:
+        profit = bets["profit"].sum()
+        betting = f"""<h2>Betting against the market</h2>
+<p>Betting the model wherever it disagreed with the market by 5 points or more would have returned
+{profit:+.0f} units over {len(bets):,} bets ({profit / len(bets):+.1%} per bet).
+The market can account for injuries, camp changes, weight cuts and fights outside the UFC,
+none of which is in the model.</p>
+{picture("bankroll", "Cumulative paper betting profit")}"""
     return f"""<section class="hero"><div class="kicker">Case study</div><h1>Predicting UFC fights, honestly</h1></section>
 <div class="prose">
 <p>The question: from public data only, how well can you call a UFC fight before it happens, and is that good enough to
-beat the bookmakers? The answer: <b>{acc(s, "p_model"):.1%}</b> over {len(s):,} fights since 2010, against
-{acc(s, "p_elo"):.1%} for plain Elo ratings, and no, the bookmakers are still clearly better.</p>
+beat the bookmakers? The model picked <b>{acc(s, "p_model"):.1%}</b> of winners over {len(s):,} fights,
+against {acc(s, "p_elo"):.1%} for plain Elo ratings.</p>
 <div class="callout">Each annual fit uses earlier years. But we chose features after reviewing this history,
 and current profiles can include information missing on fight night. Future cards will give a cleaner test.</div>
-{picture("scoreboard", "Accuracy and log loss of coin flip, Elo, model and market")}
+{scoreboard}
 <h2>What goes in</h2>
 <p>Results, per-round fight stats and fighter profiles for every UFC fight since 1993 come from ufcstats.com. Earlier fights
 supply Elo ratings, striking and grappling rates, experience, recent form and time since the last fight. Current fighter
@@ -691,13 +718,7 @@ is known, because they mostly repeat what Elo already says.</p>
 {picture("calibration", "Calibration curves")}
 <p>Fighters it gives 60 to 70% won about 64% of the time; the market is equally well calibrated but more confident, and more
 often right.</p>
-<h2>Where the market wins</h2>
-<p>On the {len(m):,} fights with odds (2010 to 2020), the market scores {acc(m, "p_market"):.1%} with a log loss of
-{ll(m, "p_market"):.3f}, against {acc(m, "p_model"):.1%} and {ll(m, "p_model"):.3f} for the model. Betting the model
-wherever it disagreed with the market by 5 points or more would have lost {-bets["profit"].sum():.0f} units over
-{len(bets):,} bets ({roi:+.1%} per bet). The larger the disagreement, the more often the market was right: it knows
-about injuries, camp changes, weight cuts and fights outside the UFC, none of which is in public stats.</p>
-{picture("bankroll", "Cumulative paper betting profit")}
+{betting}
 <h2>Going live</h2>
 <p>A scheduled job saves each pick before the card along with the DraftKings line if available.
 It keeps the original snapshot even if odds appear later and grades picks the day after. The <a href="record.html">record</a> builds up one card at a

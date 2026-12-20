@@ -2,7 +2,8 @@
 
 import pandas as pd
 
-from ufc_analyzer.site import current_card, lineup_row, main_event
+from ufc_analyzer.backtest import Backtest
+from ufc_analyzer.site import about_page, current_card, lineup_row, main_event
 
 NOW = pd.Timestamp("2030-02-03T20:00Z")
 
@@ -76,3 +77,29 @@ def test_main_event_without_optional_context():
     main = _card([0.55, 0.5]).drop(columns=["edge_1", "edge_2"]).iloc[0]
     html = main_event(main)
     assert "legacy forecast" in html and "debut" not in html and 'class="edge"' not in html
+
+
+def test_about_scoreboard_uses_only_current_matched_fights():
+    scored = pd.DataFrame(
+        {
+            "date": pd.date_range("2024-03-01", periods=4),
+            "result": [1, 0, 0, 1],
+            "p_elo": [0.4, 0.6, 0.6, 0.9],
+            "p_model": [0.75, 0.25, 0.75, 0.9],
+        }
+    )
+    matched = scored.iloc[:3].assign(p_market=[0.8, 0.2, 0.2])
+    html = about_page(Backtest(scored, matched, pd.DataFrame({"profit": [-1]}), 32))
+    assert "figures/scoreboard-" not in html
+    table = html.split("<table>")[1].split("</table>")[0]
+    assert "3 fights with odds" in table and "2024-03-01 to 2024-03-03" in table
+    for name, acc, loss in (
+        ("Coin flip", "33.3%", "0.693"),
+        ("Elo", "0.0%", "0.916"),
+        ("Model", "66.7%", "0.654"),
+        ("Betting market", "100.0%", "0.223"),
+    ):
+        assert f"<th scope=row>{name}</th><td class=num>{acc}</td><td class=num>{loss}</td>" in table
+
+    empty = about_page(Backtest(scored, matched.iloc[:0], pd.DataFrame(), 32))
+    assert "No matched fights with odds" in empty and "nan%" not in empty
