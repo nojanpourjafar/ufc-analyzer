@@ -193,8 +193,10 @@ def test_out_flag_is_parsed_before_the_long_run(monkeypatch):
     import sys
 
     monkeypatch.setattr(sys, "argv", ["ufc_fight_state", "--nope"])
-    ran = []
-    monkeypatch.setattr("scripts.ufc_fight_state.run", lambda *a: ran.append(1))
-    with pytest.raises(SystemExit):
+    import scripts.ufc_fight_state  # noqa: F401
+
+    # a fresh import under __main__ stops runpy warning about the cached module
+    monkeypatch.delitem(sys.modules, "scripts.ufc_fight_state")
+    with pytest.raises(SystemExit) as e:
         runpy.run_module("scripts.ufc_fight_state", run_name="__main__")
-    assert not ran
+    assert e.value.code == 2  # argparse rejected the flag before any run
