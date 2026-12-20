@@ -533,7 +533,7 @@ MATCHUP_JS = """<script>
     out.innerHTML = `<div class="mu-headline">${esc(fav)} ${(pf * 100).toFixed(0)}%</div>
       <p class="note">${esc(a)} ${(p * 100).toFixed(1)}% &middot; ${esc(b)} ${(100 - p * 100).toFixed(1)}% &middot; Elo alone: ${(pe * 100).toFixed(0)}% for ${esc(a)}</p>
       <div class="track mu-track"><div class="fill" style="width:${(p * 100).toFixed(1)}%"></div></div>
-      <div class="scroll"><table style="margin-top:14px"><tr><th></th><th class="num">${esc(a)}</th><th class="num">${esc(b)}</th></tr>
+      <div class="scroll"><table style="margin-top:14px"><tr><th><span class="sr">Stat</span></th><th class="num">${esc(a)}</th><th class="num">${esc(b)}</th></tr>
       <tr><td>Elo</td><td class="num">${sa.elo.toFixed(0)}</td><td class="num">${sb.elo.toFixed(0)}</td></tr>
       ${rows.map(([l, k, d]) => `<tr><td>${l}</td><td class="num">${fmt(sa[k], d)}</td><td class="num">${fmt(sb[k], d)}</td></tr>`).join("")}
       </table></div>`;
