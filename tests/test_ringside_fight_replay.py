@@ -68,9 +68,9 @@ def snapshot(tmp_path):
 
 
 def rounded(x):
-    """Compare floats to 9 significant digits: libm differs between macOS and Linux in the last bits."""
+    """Compare floats to 12 significant digits: libm differs between macOS and Linux in the last bits."""
     if isinstance(x, float):
-        return float(f"{x:.9g}")
+        return float(f"{x:.12g}")
     if isinstance(x, dict):
         return {k: rounded(v) for k, v in x.items()}
     if isinstance(x, list):
