@@ -278,6 +278,7 @@ footer { border-top: 1px solid var(--border); margin-top: 48px; }
   .topbar-inner { gap: 10px; padding: 6px 12px; height: auto; flex-wrap: wrap; }
   .brand-text { display: none; }
   .nav { order: 3; width: 100%; flex-wrap: wrap; overflow: visible; }
+  .theme-toggle { order: 4; }  /* after the nav, as in the DOM, so Tab order matches what is seen */
   .mu-controls input { min-width: 0; width: 100%; }
   .card { padding: 14px; }
   th, td { padding: 8px 4px; font-size: 13px; }
