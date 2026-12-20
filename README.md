@@ -152,16 +152,17 @@ flowchart LR
     E["ESPN card<br/>espn.py"] --> L["live.py"]
     F --> M["elo.py + model.py"] --> L
     L --> P["predictions/picks.csv<br/>append-only"]
-    P --> S["site.py to docs/<br/>live.yml, every 3 h"]
-    S --> G["graded against market.py"]
+    P --> G["grade: results<br/>vs Elo and market.py"]
+    G --> S["site.py to docs/<br/>live.yml, every 3 h"]
   end
   subgraph inplay["In-play"]
     V["own footage"] --> T["vision/pose.py<br/>cached by video hash in pipeline.py"]
     T --> C["vision/contact.py<br/>stages.py"]
+    C --> R["ufc_ringside.py<br/>replay page"]
     C --> X["gates G1-G5<br/>vision/gates.py"]
-    H["contact labels<br/>ufc_ringside.py"] --> X
-    X --> R["ufc_ringside.py<br/>ufc_proof.py"]
-    K["Kalshi prices"] -.->|paper scoring only| Y["paper.py"]
+    H["contact labels<br/>ufc_ringside.py --contact"] --> X
+    X --> Q["ufc_proof.py<br/>proof page"]
+    K["Kalshi prices"] -.->|paper trades and charts, never a model input| R
   end
   O["market odds"] -.->|benchmark only| G
 ```
