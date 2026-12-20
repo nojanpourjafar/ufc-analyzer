@@ -11,9 +11,9 @@ import pandas as pd
 
 from ufc_analyzer.backtest import Backtest
 from ufc_analyzer.evaluate import accuracy, log_loss
-from ufc_analyzer.features import FEATURES, SIDE_FEATURES
+from ufc_analyzer.features import FEATURES, SIDE_FEATURES, keyed_fights
 from ufc_analyzer.layout import page
-from ufc_analyzer.live import LiveModel
+from ufc_analyzer.live import LiveModel, _bout_keys
 
 ET = "America/New_York"
 DIVISIONS = ["Heavyweight", "Light Heavyweight", "Middleweight", "Welterweight", "Lightweight", "Featherweight",
@@ -35,12 +35,11 @@ def meter(p: float) -> str:
 
 
 def picture(name: str, alt: str) -> str:
-    # both themes are in the markup; CSS shows one by the site theme, the other is hidden from assistive tech
     a = escape(alt)
     return (
-        f'<div class="figure" role="region" aria-label="{a}">'
-        f'<img class="fig-light" src="figures/{name}-light.png" alt="{a}" loading="lazy">'
-        f'<img class="fig-dark" src="figures/{name}-dark.png" alt="" aria-hidden="true" loading="lazy"></div>'
+        f'<div class="figure" role="region" aria-label="{a}" tabindex="0">'
+        f'<img class="fig-light" src="figures/{name}-light.png" alt="" loading="lazy">'
+        f'<img class="fig-dark" src="figures/{name}-dark.png" alt="" loading="lazy"></div>'
     )
 
 
@@ -98,11 +97,15 @@ def fight_card(r) -> str:
 <dl class="odds"><div><dt>Model</dt><dd>{pct(p)}</dd></div><div><dt>Elo only</dt><dd>{pct(p_elo)}</dd></div>
 <div><dt>Market</dt><dd>{pct(p_mkt)}</dd></div></dl>
 {edges}{pills_row}{result}
+<p class="note">Picked {escape(str(r.predicted_at).replace("T", " ").rstrip("Z"))} UTC</p>
 </article>"""
 
 
-def current_card(log: pd.DataFrame, now: pd.Timestamp) -> pd.DataFrame:
+def current_card(log: pd.DataFrame, now: pd.Timestamp, roster: pd.DataFrame | None = None) -> pd.DataFrame:
     """The picks of the latest event that started within the last day or hasn't started yet."""
+    if roster is not None:
+        active = set(_bout_keys(roster))
+        log = log.loc[[key in active for key in _bout_keys(log)]]
     recent = log[log["start"] >= now - pd.Timedelta(days=1)]
     if recent.empty:
         return recent
@@ -112,7 +115,9 @@ def current_card(log: pd.DataFrame, now: pd.Timestamp) -> pd.DataFrame:
     return card.assign(rank_from_top=order).sort_values("rank_from_top")
 
 
-def index_page(log: pd.DataFrame, bt: Backtest, lm: LiveModel, now: pd.Timestamp) -> str:
+def index_page(
+    log: pd.DataFrame, bt: Backtest, lm: LiveModel, now: pd.Timestamp, roster: pd.DataFrame | None = None
+) -> str:
     s, m = bt.scored, bt.matched
     acc = accuracy(s["p_model"].to_numpy(), s["result"].to_numpy())
     acc_elo = accuracy(s["p_elo"].to_numpy(), s["result"].to_numpy())
@@ -124,18 +129,16 @@ def index_page(log: pd.DataFrame, bt: Backtest, lm: LiveModel, now: pd.Timestamp
         if len(graded)
         else '<div class="value">0–0</div><div class="delta">The first card is still to be graded</div>'
     )
-    card = current_card(log, now)
+    card = current_card(log, now, roster)
     if card.empty:
         body_card = '<div class="card"><p>No card announced yet. Picks appear here once ESPN lists the next event.</p></div>'
         hero = '<div class="kicker">Next card</div><h1>Waiting for the next card</h1>'
         disagree = ""
     else:
         first = card.iloc[0]
-        locked = card["predicted_at"].min()
         hero = (
             f'<div class="kicker">Next card</div><h1>{escape(first.event)}</h1>'
-            f'<p class="sub">{when_et(card["start"].min())} &middot; {len(card)} fights &middot; picks made '
-            f"{escape(str(locked).replace('T', ' ').rstrip('Z'))} UTC, before the first bell</p>"
+            f'<p class="sub">{when_et(card["start"].min())} &middot; {len(card)} fights</p>'
         )
         body_card = '<div class="games">' + "".join(fight_card(r) for r in card.itertuples()) + "</div>"
         with_mkt = card.dropna(subset=["p_market_1"])
@@ -339,6 +342,7 @@ ufcstats.com the day after.</p>{tiles}</section>
 
 def rankings_page(fights: pd.DataFrame, lm: LiveModel) -> str:
     last = fights["date"].max()
+    fights = keyed_fights(fights)
     long = pd.concat(
         [
             fights[["date", "fighter_a", "result", "weight_class"]].rename(columns={"fighter_a": "f"}),
@@ -365,7 +369,7 @@ def rankings_page(fights: pd.DataFrame, lm: LiveModel) -> str:
         if top.empty:
             continue
         rows = "".join(
-            f"<tr><td>{i}</td><td>{escape(f)}</td><td><div class='meter'>{meter(max(0, (r.elo - lo) / (hi - lo)))}"
+            f"<tr><td>{i}</td><td>{escape(lm.hist.names[f])}</td><td><div class='meter'>{meter(max(0, (r.elo - lo) / (hi - lo)))}"
             f"<span>{r.elo:.0f}</span></div></td><td class=num>{r.w}–{r.l}{f'–{r.d}' if r.d else ''}</td>"
             f"<td>{r.last_fight:%b %Y}</td></tr>"
             for i, (f, r) in enumerate(top.iterrows(), 1)
@@ -441,7 +445,7 @@ MATCHUP_JS = """<script>
 def matchup_page(fights: pd.DataFrame, lm: LiveModel, default: tuple[str, str]) -> str:
     """The live model in the browser: features for every fighter active in the past three years."""
     last = fights["date"].max()
-    recent = fights[fights["date"] >= last - pd.Timedelta(days=1095)]
+    recent = keyed_fights(fights[fights["date"] >= last - pd.Timedelta(days=1095)])
     names = sorted(set(recent["fighter_a"]) | set(recent["fighter_b"]))
     keep = [f for f in SIDE_FEATURES if f not in ("age", "days_since_last")]
 
@@ -452,7 +456,8 @@ def matchup_page(fights: pd.DataFrame, lm: LiveModel, default: tuple[str, str]) 
     for n in names:
         sd = lm.hist.side(n, last)
         dob = lm.hist.profile.get(n, {}).get("dob")
-        fighters[n] = {
+        label = lm.hist.names[n] if n == lm.hist.names[n] else f"{lm.hist.names[n]} ({n})"
+        fighters[label] = {
             "elo": round(lm.hist.elo.rating(n), 1),
             "dob": int(dob.timestamp() * 1000) if isinstance(dob, pd.Timestamp) and pd.notna(dob) else None,
             "last": int(lm.hist.last_date[n].timestamp() * 1000) if n in lm.hist.last_date else None,
@@ -466,7 +471,10 @@ def matchup_page(fights: pd.DataFrame, lm: LiveModel, default: tuple[str, str]) 
         "fighters": fighters,
     }
     blob = json.dumps(data, separators=(",", ":")).replace("</", "<\\/")
-    a, b = (escape(x) for x in default)
+    a, b = (
+        escape(x if x not in lm.hist.names or x == lm.hist.names[x] else f"{lm.hist.names[x]} ({x})")
+        for x in default
+    )
     return f"""<section class="hero"><div class="kicker">Matchup</div><h1>Any two fighters</h1>
 <p class="sub">The same model as the picks, running in your browser, for the {len(names):,} fighters with a UFC fight in
 the past three years. Weight classes are ignored, so cross-division matchups are just for fun.</p></section>
@@ -487,13 +495,14 @@ TIMEMACHINE_JS = """<script>
   const E = JSON.parse(document.getElementById("events").textContent);
   const sel = document.getElementById("event"), out = document.getElementById("night");
   sel.innerHTML = E.map((e, i) => `<option value="${i}">${esc(e[0])} · ${esc(e[1])}</option>`).join("");
-  const pc = v => v === null ? "–" : Math.round(v * 100) + "%";
+  const pc = v => v === null ? "–" : v > 0.5 && v < 0.505 ? "&gt;50%" :
+    v < 0.5 && v >= 0.495 ? "&lt;50%" : Math.round(v * 100) + "%";
   const show = i => {
     const [date, name, fights] = E[i];
     let mr = 0, er = 0, kr = 0, kn = 0;
     const rows = fights.map(([a, b, pm, pe, pk, r]) => {
       const fav = pm >= 0.5, pick = fav ? a : b, f = v => v === null ? null : (fav ? v : 1 - v);
-      const right = (pm >= 0.5) === (r === 1); mr += right; er += (pe >= 0.5) === (r === 1);
+      const right = fav === (r === 1); mr += right; er += (pe >= 0.5) === (r === 1);
       if (pk !== null) { kn++; kr += (pk >= 0.5) === (r === 1); }
       return `<tr role="row"><td role="cell" class="f">${esc(a)} vs ${esc(b)}</td><td role="cell" class="p">${esc(pick)}</td><td role="cell" class="num m" data-label="Model">${pc(f(pm))}</td><td role="cell" class="num e" data-label="Elo">${pc(f(pe))}</td>
         <td role="cell" class="num k" data-label="Market">${pc(f(pk))}</td><td role="cell" class="w">${esc(r === 1 ? a : b)}</td><td role="cell" class="r">${right ? '<span class="ok" title="Right"><span aria-hidden="true">✓</span><span class="sr">Right</span></span>' : '<span class="miss" title="Wrong"><span aria-hidden="true">✗</span><span class="sr">Wrong</span></span>'}</td></tr>`;
@@ -512,6 +521,10 @@ TIMEMACHINE_JS = """<script>
 
 
 def timemachine_page(bt: Backtest) -> str:
+    def compact(p):
+        # Keep the original side of 50% when rounding would turn a lean into a tie.
+        return p if round(p, 3) == 0.5 else round(p, 3)
+
     s = bt.scored.merge(
         bt.matched[["date", "fighter_a", "fighter_b", "p_market"]],
         on=["date", "fighter_a", "fighter_b"],
@@ -522,8 +535,8 @@ def timemachine_page(bt: Backtest) -> str:
         ["date", "event"], sort=False
     ):
         fights = [
-            [r.fighter_a, r.fighter_b, round(r.p_model, 3), round(r.p_elo, 3),
-             None if pd.isna(r.p_market) else round(r.p_market, 3), int(r.result)]
+            [r.fighter_a, r.fighter_b, compact(r.p_model), compact(r.p_elo),
+             None if pd.isna(r.p_market) else compact(r.p_market), int(r.result)]
             for r in g.itertuples()
         ]  # fmt: skip
         events.append([f"{date:%Y-%m-%d}", event, fights])
@@ -597,8 +610,8 @@ time.</p>
 # ---------------------------------------------------------------- build
 
 
-def next_json(log: pd.DataFrame, now: pd.Timestamp) -> str:
-    card = current_card(log, now)
+def next_json(log: pd.DataFrame, now: pd.Timestamp, roster: pd.DataFrame | None = None) -> str:
+    card = current_card(log, now, roster)
     fights = [
         {
             "fighter_1": r.fighter_1, "fighter_2": r.fighter_2, "weight_class": r.weight_class,
@@ -615,11 +628,17 @@ def next_json(log: pd.DataFrame, now: pd.Timestamp) -> str:
 
 
 def build(
-    out: Path, tables: dict, bt: Backtest, lm: LiveModel, log: pd.DataFrame, now: pd.Timestamp
+    out: Path,
+    tables: dict,
+    bt: Backtest,
+    lm: LiveModel,
+    log: pd.DataFrame,
+    now: pd.Timestamp,
+    roster: pd.DataFrame | None = None,
 ) -> list[Path]:
     """Write every page; returns the files written."""
     fights = tables["fights"]
-    card = current_card(log, now)
+    card = current_card(log, now, roster)
     default = (
         (lm.resolve(card.iloc[0].fighter_1), lm.resolve(card.iloc[0].fighter_2))
         if len(card)
@@ -627,7 +646,7 @@ def build(
     )
     stamp = now.tz_convert("UTC").tz_localize(None).to_pydatetime()
     pages = {
-        "index.html": ("UFC fight predictions: the next card", index_page(log, bt, lm, now), ""),
+        "index.html": ("UFC fight predictions: the next card", index_page(log, bt, lm, now, roster), ""),
         "record.html": ("Record: every UFC pick, graded", record_page(log, bt), CHART_JS),
         "rankings.html": ("UFC Elo rankings by division", rankings_page(fights, lm), ""),
         "matchup.html": ("UFC matchup predictor", matchup_page(fights, lm, default), MATCHUP_JS),
@@ -640,6 +659,6 @@ def build(
         (out / name).write_text(page(title, body, name, now=stamp, scripts=js), encoding="utf-8")
         written.append(out / name)
     (out / "api").mkdir(exist_ok=True)
-    (out / "api" / "next.json").write_text(next_json(log, now), encoding="utf-8")
+    (out / "api" / "next.json").write_text(next_json(log, now, roster), encoding="utf-8")
     (out / ".nojekyll").touch()
     return [*written, out / "api" / "next.json"]
