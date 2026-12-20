@@ -374,7 +374,7 @@ def year_chart(bt: Backtest) -> str:
 {"".join(f"<th class=num>{n}</th>" for n, *_ in series)}</tr>{table}</table></div></details>"""
 
 
-def record_page(log: pd.DataFrame, bt: Backtest) -> str:
+def record_page(log: pd.DataFrame, bt: Backtest, now: pd.Timestamp | None = None) -> str:
     graded = log[log["status"].isin(["won", "lost"])].sort_values("start", ascending=False)
     tiles = ""
     if len(graded):
@@ -401,7 +401,10 @@ def record_page(log: pd.DataFrame, bt: Backtest) -> str:
         mark = {
             "won": '<span class="ok" title="Won"><span aria-hidden="true">✓</span><span class="sr">Won</span></span>',
             "lost": '<span class="miss" title="Lost"><span aria-hidden="true">✗</span><span class="sr">Lost</span></span>',
-        }.get(r.status, f'<span class="note">{escape(r.status.replace("_", " "))}</span>')
+        }.get(
+            r.status,
+            f'<span class="note">{escape(r.status.replace("_", " ").replace("pending", "awaiting result"))}</span>',
+        )
         market = pct(flip(r.p_market_1)) if pd.notna(r.p_market_1) else NO_LINE
         return (
             f"<tr role=row><td role=cell class=d>{r.start.tz_convert(ET):%b %d}</td><td role=cell class=f>{escape(r.fighter_1)} vs {escape(r.fighter_2)}</td>"
@@ -410,7 +413,9 @@ def record_page(log: pd.DataFrame, bt: Backtest) -> str:
             f"<td role=cell class='num k' data-label=Market>{market}</td><td role=cell class=r>{mark}</td></tr>"
         )
 
-    shown = log[log["status"] != "pending"].sort_values("start", ascending=False)
+    # A fight that has started but is not graded yet (stale results) stays listed instead of vanishing.
+    started = log["start"] <= now if now is not None else False
+    shown = log[(log["status"] != "pending") | started].sort_values("start", ascending=False)
     table = (
         '<div class="scroll"><table class="stack" role=table><tbody role=rowgroup>'
         "<tr role=row><th role=columnheader>Date</th><th role=columnheader>Fight</th><th role=columnheader>Pick</th>"
@@ -679,6 +684,14 @@ def about_page(bt: Backtest) -> str:
 <th scope=col class=num>Log loss (lower is better)</th></tr>{rows}</table></div>
 <p class="note">At 50–50 the scorer picks the first fighter alphabetically.</p>"""
 
+    two_numbers = ""
+    if not m.empty:
+        two_numbers = (
+            f'<p class="note">Two accuracy figures appear on this site. {acc(s, "p_model"):.1%} counts all {len(s):,} fights. '
+            f"The next-card page quotes {acc(m, 'p_model'):.1%}, which counts only the {len(m):,} fights that also have "
+            "bookmaker odds, so the model and the market are scored on the same fights.</p>"
+        )
+
     betting = ""
     if not bets.empty:
         profit = bets["profit"].sum()
@@ -688,11 +701,12 @@ def about_page(bt: Backtest) -> str:
 The market can account for injuries, camp changes, weight cuts and fights outside the UFC,
 none of which is in the model.</p>
 {picture("bankroll", "Cumulative paper betting profit")}"""
-    return f"""<section class="hero"><div class="kicker">Case study</div><h1>Predicting UFC fights, honestly</h1></section>
+    return f"""<section class="hero"><h1>Predicting UFC fights, honestly</h1></section>
 <div class="prose">
 <p>The question: from public data only, how well can you call a UFC fight before it happens, and is that good enough to
 beat the bookmakers? The model picked <b>{acc(s, "p_model"):.1%}</b> of winners over {len(s):,} fights,
 against {acc(s, "p_elo"):.1%} for plain Elo ratings.</p>
+{two_numbers}
 <div class="callout">Each annual fit uses earlier years. But we chose features after reviewing this history,
 and current profiles can include information missing on fight night. Future cards will give a cleaner test.</div>
 {scoreboard}
@@ -767,7 +781,7 @@ def build(
     stamp = now.tz_convert("UTC").tz_localize(None).to_pydatetime()
     pages = {
         "index.html": ("UFC fight predictions: the next card", index_page(log, bt, lm, now, roster), ""),
-        "record.html": ("Record: every UFC pick, graded", record_page(log, bt), CHART_JS),
+        "record.html": ("Record: every UFC pick, graded", record_page(log, bt, now), CHART_JS),
         "rankings.html": ("UFC Elo rankings by division", rankings_page(fights, lm), ""),
         "matchup.html": ("UFC matchup predictor", matchup_page(fights, lm, default), MATCHUP_JS),
         "timemachine.html": ("UFC time machine: every card since 2010", timemachine_page(bt), TIMEMACHINE_JS),

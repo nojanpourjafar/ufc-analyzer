@@ -101,5 +101,8 @@ def test_about_scoreboard_uses_only_current_matched_fights():
     ):
         assert f"<th scope=row>{name}</th><td class=num>{acc}</td><td class=num>{loss}</td>" in table
 
+    assert "kicker" not in html
+    assert "counts all 4 fights" in html and "quotes 66.7%, which counts only the 3 fights" in html
+
     empty = about_page(Backtest(scored, matched.iloc[:0], pd.DataFrame(), 32))
     assert "No matched fights with odds" in empty and "nan%" not in empty

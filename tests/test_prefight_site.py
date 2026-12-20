@@ -8,7 +8,7 @@ import pytest
 
 from ufc_analyzer.backtest import Backtest
 from ufc_analyzer.layout import page
-from ufc_analyzer.site import current_card, fight_card, index_page, next_json, timemachine_page
+from ufc_analyzer.site import current_card, fight_card, index_page, next_json, record_page, timemachine_page
 
 NOW = pd.Timestamp("2030-02-03T20:00Z")
 EVENT = 'UFC <Toronto> & "Friends\' Night"'
@@ -139,3 +139,20 @@ def test_home_compares_only_matched_fights(pick_log):
     bt.matched = matched.iloc[:0]
     html = index_page(pick_log, bt, lm, NOW)
     assert "No matched fights" in html and "nan%" not in html
+
+
+def test_record_lists_started_picks_still_awaiting_results(pick_log):
+    log = pick_log.assign(status="pending", start=[NOW - pd.Timedelta(days=7), NOW + pd.Timedelta(days=7)])
+    scored = pd.DataFrame(
+        {
+            "date": pd.to_datetime(["2028-01-05", "2029-01-05"]),
+            "result": [1, 0],
+            "p_elo": [0.6, 0.4],
+            "p_model": [0.7, 0.6],
+        }
+    )
+    bt = Backtest(scored, scored.assign(p_market=[0.6, 0.5]), pd.DataFrame(), 32)
+    html = record_page(log, bt, NOW)
+    assert "awaiting result" in html and "Alex Smith vs Sam Jones" in html
+    assert "Riley Lee" not in html and "No fights graded yet" not in html
+    assert "Alex Smith vs Sam Jones" not in record_page(log, bt)
