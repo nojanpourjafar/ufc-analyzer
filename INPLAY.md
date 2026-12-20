@@ -16,7 +16,7 @@ After collecting the UFCStats files and both ESPN seasons, run the full statisti
 .venv/bin/python -m scripts.ufc_replay_page
 ```
 
-The first command prints live results for four regularization settings in each season from 2010 through 2025. Each fit uses earlier seasons only. The original 2024–25 selection rule remains fixed. The round, clock and ESPN models refit in sequence. This replaces their local weights and reports. The second command explicitly rebuilds the static replay after training. Ordinary card updates preserve this page. The model code lives on the [research branch](https://github.com/nojanpourjafar/ufc-analyzer/tree/inplay-round-model).
+`train-all` prints live results for four regularization settings in each season from 2010 through 2025. Each fit uses earlier seasons only. The original 2024–25 selection rule remains fixed. The round, clock and ESPN models refit in sequence. This replaces their local weights and reports. The last command explicitly rebuilds the static replay after training. Ordinary card updates preserve this page. The model code lives on the [research branch](https://github.com/nojanpourjafar/ufc-analyzer/tree/inplay-round-model).
 
 ## Run Ringside
 
@@ -38,24 +38,24 @@ The first live command requires a unique active 2026 ESPN bout. The second demon
 
 - A/B follow alphabetical order. Live history conservatively excludes the previous UTC date to avoid importing the same local card. Newcomers and unmatched names receive debut priors. During round one only Elo and clock/event risks are available. Live cumulative stats are differenced at breaks and released after the next start. A missed break can prevent later rankings. The estimates stay conditional on the latest completed round.
 - Live ranking requires an active round, complete earlier rounds, a favorite at 55% or more, and fresh ESPN plays, both stats feeds and Kalshi responses within five seconds. Only matching open winner YES contracts with positive size qualify. Likelihood sorts by probability. Value requires at least five percentage points over ask plus a cent and the estimated fee. This extra confidence filter is a dashboard decision, outside the frozen experiment.
-- A feed failure suppresses live rankings while other panels continue. Feed age includes HTTP Date/Age. Last-play age measures the latest event. Neither measures the broadcast delay. Polling waits two seconds between batches and the screen refreshes each second. Five completed-fight polls gave median response times of 119 ms for plays, 109/118 ms for stats and 79 ms for Kalshi. No simultaneously active fight and market were observed.
+- A feed failure suppresses live rankings while other panels continue. Feed age includes HTTP Date/Age. Last-play age measures the latest event. Neither measures the broadcast delay. Polling waits two seconds between batches and the screen refreshes each second. No simultaneously active fight and market have been observed.
 - Replay uses the same state and ranking functions. It releases UFCStats at the next ESPN round start and uses closed minute bars. Only already revealed inputs are scored. Actual publication delays, retrospective corrections, suspensions and fills are unknown. Footage has its own controls. Align it manually.
 
 ## Feedback and video pilot
 
 Choose an authorized local file or camera in Ringside. For an older fight use `.venv/bin/python scripts/ufc_ringside.py --review 600055376/401806336 --open`. Camera mode does not record. Keep an independently authorized, synchronized copy with the displayed filename if reusing those marks. Loopback frame and label requests stay on this Mac. Public data calls are GET only.
 
-Press **P** at the onset of a possible submission. Mark an actual attempt separately with **1** rear naked choke, **2** guillotine, **3** armbar, **4** triangle or **5** other. **A/B** assigns the fighter on this tab's newest saved mark (after a page reload, mark a moment first), **F** rejects a false alarm for both labels, **U** removes the mark it saved, by id, so two open tabs never undo each other. Saves and undos run in the order pressed. **S/C/W** mark striking, control and leader, followed by side. **G/M/H/D/K/E** label guard, mount, half guard, side control, back control or standing. Marks include fight ID, video basename, media seconds and receipt time in `data/feedback.json`. Next review seeks to a queued moment for this file.
+Press **U** at the onset of a possible submission. **1** or **2** assigns fighter A or B to this tab's newest saved mark (after a page reload, mark a moment first), **T** steps through the type (rear naked choke, guillotine, armbar, triangle, other), **X** rejects a false alarm, **Z** removes the mark this tab saved, by id, so two open tabs never undo each other. Saves and undos run in the order pressed. **M** saves a moment, **E** the finish and **Q** opens the review queue for this file. Marks include fight ID, video basename, media seconds and receipt time, in `data/feedback.json` (`data/index_feedback.jsonl` for indexed fights). Position and control labels are made in the contact labeler below, not here.
 
-Supply at least **eight distinct, complete, authorized fights** for a pilot. Use four through 2025 for training and four fully reviewed 2026 fights for testing. In each group include two with threats and attempts and two without, spanning both fighter sides, stand-up and ground exchanges. Mark every onset once, include explicit false alarms, and label both sides and multiple positions for those optional classifiers. Eight is a workflow pilot, insufficient for reliable performance claims.
+The pilot is the eight authorized fights indexed in `data/videos/index.json`. Perception is scored leave-one-whole-fight-out, with fights sharing a fighter held out together (`docs/DATASET.md`); eight is a workflow pilot, insufficient for reliable performance claims. Include fights with and without submission attempts, both fighter sides, stand-up and ground exchanges. Mark every onset once and include explicit false alarms.
 
-Use one constant-frame-rate H.264 MP4 per fight under `data/videos/`, preferably 720p. Create `data/videos/index.json` as an array. This **synthetic schema example** has illustrative media offsets only. Measure each [start,end) in seconds from the actual file. Use the canonical ESPN ID with /competitions/ and set continuous only for unedited rounds. Use reviewed only after complete manual review. Never relabel an old recording as a new fight or split the same fight across cohorts.
+Use one constant-frame-rate H.264 MP4 per fight under `data/videos/`, preferably 720p. Register each with `.venv/bin/python scripts/ufc_fightvision.py add VIDEO --fight ESPN_ID --date YYYY-MM-DD --athletes ID_A ID_B --source TEXT --license TEXT [--offset SECONDS]`, which writes `data/videos/index.json`, an array. Fights dated 2027 or later are refused. The loader needs `path`, `fight_id`, `date`, `source`, `license`, two distinct `athlete_ids` and a `start_offset`; `add` writes only those; add `names`, `boxes` (first-frame boxes for A and B) and `live` ([start,end) seconds of live action in the file, measured from the actual file) by hand, which Ringside and `ufc_fightvision.py cache` need. This **synthetic schema example** has illustrative values only:
 
 ```json
-[{"fight":"EXAMPLE","video":"example.mp4","year":2025,"rounds":[[12,312],[373,520]],"continuous":true,"reviewed":false}]
+[{"path":"example.mp4","fight_id":"0","date":"2025-01-01","athlete_ids":["1","2"],"source":"supplied by owner","license":"local use only","start_offset":0,"names":["Fighter A","Fighter B"],"boxes":[[10,10,80,200],[120,10,80,200]],"live":[[12,312],[373,520]]}]
 ```
 
-The labeling workflow is unchanged: marks, undo and the review queue live in `scripts/ufc_feedback.py` and the ringside keys, and play-by-play proposals are queued by `scripts.ufc_fightvision`. The old whole-frame centroid pilot (`scan`/`train`, pooled ImageNet features) is retired: no ImageNet-pretrained features enter any fighting model (only person and pose detection are pretrained), `data/mobilenet.onnx` is never read, and a leftover `data/vision_model.json` is ignored. The live monitor therefore reports `experimental · untrained` until a model passes the gates in `docs/MODEL_CARD.md`. Weak ESPN attempts have no attacker or video time and are never trusted labels. Never feed video outputs into paper probabilities without an independent held-out improvement.
+Never relabel an old recording as a new fight or split the same fight across cohorts.
 
 ## Official UFC viewing references
 
@@ -110,7 +110,7 @@ The score input uses two six-element priors in this order — Elo, smoothed win 
 | 3 | 25 | 80.00% | 0.1660 | 0.5048 | 1.1304 |
 | 4 | 22 | 72.73% | 0.1675 | 0.5553 | 1.0145 |
 
-The model trained on 11,164 observations in 5,903 fights before 2026, 47 observations and 24 fights more than the preliminary run. The old weights and exact cohort are unavailable. The same test counts do not prove an identical sample. Later rounds are selected survivor populations. Third and fourth rounds have especially wide uncertainty. These results cannot establish whether markets were beaten.
+The model trained on 11,164 observations in 5,903 fights before 2026. Later rounds are selected survivor populations. Third and fourth rounds have especially wide uncertainty. These results cannot establish whether markets were beaten.
 
 - Fighter order is alphabetical. Ratings and histories update after the full date. Only standard three- and five-round bouts with a decisive outcome in the supported method classes enter training. Draws, no contests, disqualifications and unusual schedules make this a conditional forecast. The source join excluded 27 results with missing event date matches. Missing or ambiguous round rows stop the prefix. Name collisions and retrospective stat corrections remain risks.
 - A forecast requires confirmation of another round. The winner logit changes sign when corners swap. Conditional on the winner, a submission model and a KO model among remaining outcomes partition the six fighter-method outcomes. The timing head models conditional finish hazard given a non-decision, with remaining mass in the last round. Fighter-specific round pricing assumes the same timing distribution for either finisher. Decision is an imperfect distance proxy. Check technical decision and void rules before including contracts.
@@ -219,7 +219,7 @@ python scripts/ufc_dashboard.py
 node dashboard/smoke.cjs
 ```
 
-The Node harness checks UI state and simulated inputs. It does not validate browser layout. A separate headless browser check confirmed both ranking rows at desktop size and no horizontal overflow at 390 px. Order-book history, publication times and authorized annotations are still missing.
+The Node harness checks UI state and simulated inputs. It does not validate browser layout. Order-book history, publication times and authorized annotations are still missing.
 
 ## Fight vision
 
@@ -283,7 +283,7 @@ Ringside updates each fighter's chance to win, how the fight might end and the s
 ### Other commands
 
 - **Predict the next card and rebuild the site:** `python scripts/ufc_live.py`, then open `docs/index.html`.
-- **Heads up:** `ufc_live.py` and `ufc_charts.py` rewrite the published site files in `docs/` (and `api/`); don't commit them, run `git checkout docs api` to reset.
+- **Heads up:** `ufc_live.py` and `ufc_charts.py` rewrite the published site files in `docs/` (including `docs/api/`); don't commit them, run `git checkout docs` to reset.
 - **Redraw the charts in `docs/figures/`:** `pip install -e ".[charts]"`, then `python scripts/ufc_charts.py`.
 - **Video tools (pose tracking, Ringside, labeling):** `pip install -e ".[vision]"`. The pose model files in `data/models/` are not in the repo; see [docs/LICENSES.md](docs/LICENSES.md).
 - **Fail on a missing video decoder instead of skipping:** `UFC_FULL=1 python -m pytest -q`.
