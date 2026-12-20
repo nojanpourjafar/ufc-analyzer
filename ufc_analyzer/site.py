@@ -140,7 +140,7 @@ def current_card(log: pd.DataFrame, now: pd.Timestamp, roster: pd.DataFrame | No
     if roster is not None and len(roster):
         card = card.assign(event=roster["event"].iloc[0])
     order = card["bout_order"].rank(ascending=False, method="first").astype(int) - 1
-    card = card.assign(rank_from_top=order, weight_class=card["weight_class"].fillna(""))
+    card = card.assign(rank_from_top=order, weight_class=card["weight_class"].astype(object).fillna(""))
     return card.sort_values("rank_from_top")
 
 
