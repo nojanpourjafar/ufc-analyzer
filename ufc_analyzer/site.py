@@ -133,8 +133,12 @@ def current_card(log: pd.DataFrame, now: pd.Timestamp, roster: pd.DataFrame | No
     recent = log[log["start"] >= now - pd.Timedelta(days=1)]
     if recent.empty:
         return recent
-    event = recent.sort_values("start")["event"].iloc[0]
-    card = log[log["event"] == event].drop_duplicates("fight_id", keep="last")  # the latest pairing per bout
+    first = recent.sort_values("start").iloc[0]
+    # ESPN may rename an event between runs: bouts within 12 h of the opener are the same card
+    same = (log["event"] == first.event) | ((log["start"] - first.start).abs() <= pd.Timedelta(hours=12))
+    card = log[same].drop_duplicates("fight_id", keep="last")  # the latest pairing per bout
+    if roster is not None and len(roster):
+        card = card.assign(event=roster["event"].iloc[0])
     order = card["bout_order"].rank(ascending=False, method="first").astype(int) - 1
     card = card.assign(rank_from_top=order, weight_class=card["weight_class"].fillna(""))
     return card.sort_values("rank_from_top")

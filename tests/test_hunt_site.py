@@ -25,3 +25,15 @@ def test_feed_is_strict_json_when_weight_class_is_missing():
 def test_missing_weight_class_is_not_printed_as_nan():
     card = site.current_card(_log(weight_class=np.nan), NOW)
     assert "nan" not in site.main_event(card.iloc[0]).lower()
+
+
+def test_card_keeps_every_fight_when_the_event_is_renamed_between_runs():
+    start = pd.Timestamp("2027-01-01 02:00", tz="UTC")
+    old = _log(
+        fight_id="1", event="UFC Fight Night: Old", start=start, bout_order=2, fighter_1="A", fighter_2="B"
+    )
+    new = _log(fight_id="2", event="UFC 400: New", start=start, bout_order=1, fighter_1="C", fighter_2="D")
+    roster = pd.concat([old, new]).assign(event="UFC 400: New")
+    card = site.current_card(pd.concat([old, new]), NOW, roster)
+    assert sorted(card["fight_id"]) == ["1", "2"]
+    assert set(card["event"]) == {"UFC 400: New"}
