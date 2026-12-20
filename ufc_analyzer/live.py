@@ -240,14 +240,13 @@ def _prior(pick, rows, *, batch=False):
         if pd.isna(row.start):
             continue
         exact = pick.fight_id in (row.fight_id, getattr(row, "current_id", None))
-        if batch:
-            if abs(pick.start - row.start) > pd.Timedelta(days=1):
-                continue
-        elif pick.start != row.start:
+        gap = abs(pick.start - row.start)
+        # One snapshot lists a pair once, and a bout never moves a whole day by itself.
+        if not batch and gap >= pd.Timedelta(days=1):
             # A later observation after the original start is a rematch, even on a reused ID.
             if pd.notna(getattr(row, "result_1", None)) or pd.Timestamp(pick.predicted_at) >= row.start:
                 continue
-        elif not exact and not hasattr(pick, "id_1"):
+        elif not batch and not gap and not exact and not hasattr(pick, "id_1"):
             # Legacy callers identify simultaneous bouts only by competition ID.
             continue
         if _same_pair(pick, row):
@@ -279,6 +278,14 @@ def _replace_bytes(path: Path, data: bytes) -> None:
             tmp.unlink(missing_ok=True)
 
 
+def _undecodable(line: bytes) -> bool:
+    try:
+        line.decode()
+    except UnicodeDecodeError:
+        return True
+    return False
+
+
 def _record_lines(stream: BytesIO, schedule: bool):
     # A torn quoted event can span lines. Discard the entire record at its seal.
     seal = TORN_SCHEDULE_END if schedule else TORN_PICK_END
@@ -289,6 +296,11 @@ def _record_lines(stream: BytesIO, schedule: bool):
             pending.clear()
             quoted = False
         elif not schedule or line.endswith(b"\n"):
+            if stream.getvalue().startswith(seal, stream.tell()) and _undecodable(line):
+                # The seal on its own line closes the damaged record before it.
+                pending.clear()
+                quoted = False
+                continue
             pending.append(line)
             # Escaped quotes are doubled, so only an odd count changes state.
             if line.count(b'"') % 2:
@@ -318,7 +330,13 @@ def _read_csv(path: Path, header: list[str], *, repair: bool) -> pd.DataFrame:
                 break
             if row and len(row) <= len(header):
                 fields = OLD_SCHEDULE if schedule and len(row) == len(OLD_SCHEDULE) else header
-                rows.append(dict(zip(fields, row)) | {"_width": len(row)})
+                # A legacy-width record the file ends in may be a versioned row cut after predicted_at.
+                torn = (
+                    len(row) == len(LEGACY_COLUMNS) and stream.tell() == len(raw) and not raw.endswith(b"\n")
+                )
+                rows.append(
+                    dict(zip(fields, row)) | {"_width": 0 if torn and header == LOG_COLUMNS else len(row)}
+                )
         except (UnicodeDecodeError, csv.Error):
             if stream.tell() != len(raw):
                 raise
@@ -463,7 +481,9 @@ def _append_csv(path: Path, batch: pd.DataFrame) -> None:
             if tail and (not tail.endswith(b"\n") or tail.count(b'"') % 2):
                 original += TORN_SCHEDULE_END
         elif not original.endswith(b"\n"):
-            original += b"\n"
+            tail = original.rpartition(b"\n")[2].decode(errors="replace")
+            torn = columns == LOG_COLUMNS and len(next(csv.reader([tail]), [])) == len(LEGACY_COLUMNS)
+            original += TORN_PICK_END if torn else b"\n"
     _replace_bytes(path, original + batch.to_csv(header=not original, index=False).encode())
 
 
@@ -526,11 +546,12 @@ def append_picks(
                 odds = (pick.ml_2, pick.ml_1, 1 - market) if flipped else (pick.ml_1, pick.ml_2, market)
                 lines.append((*key, *odds, observed))
     new = batch.loc[additions]
-    if len(new):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        _append_csv(path, new.reindex(columns=LOG_COLUMNS))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Athlete IDs live only in the schedule sidecar, so it lands before the forecast it identifies.
     if updates:
         _append_csv(path.with_suffix(".schedule.csv"), pd.DataFrame(updates, columns=SCHEDULE_HEADER))
+    if len(new):
+        _append_csv(path, new.reindex(columns=LOG_COLUMNS))
     if lines:
         _append_csv(path.with_suffix(".lines.csv"), pd.DataFrame(lines, columns=BOUT_COLUMNS + LINE_COLUMNS))
     return (read_log(path) if lines or updates or len(new) else log), len(new)
@@ -547,8 +568,13 @@ def grade(log: pd.DataFrame, fights: pd.DataFrame, now: pd.Timestamp) -> pd.Data
     latest = days.max()
     available = {}
     for day, fight in zip(days, fights.itertuples()):
-        a, b = name_key(fight.fighter_a), name_key(fight.fighter_b)
-        available.setdefault((day, frozenset((a, b))), (a, fight.result))
+        a, b, result = name_key(fight.fighter_a), name_key(fight.fighter_b), fight.result
+        if a > b:
+            a, b, result = b, a, 1 - result
+        entry = (a, result)
+        # A bout reported two ways is withheld (None) rather than guessed.
+        key = (day, frozenset((a, b)))
+        available[key] = entry if available.get(key, entry) == entry else None
 
     # Reserve every exact match before either neighbour can claim it.
     picks = list(log.itertuples())
@@ -567,9 +593,18 @@ def grade(log: pd.DataFrame, fights: pd.DataFrame, now: pd.Timestamp) -> pd.Data
         for i, (day, names) in enumerate(keys):
             if i in matched or (offset is None) != pd.notna(result_days[i]):
                 continue
+            # A result only settles a bout that has started, from a day the forecast preceded; a
+            # neighbouring day waits out the grace period so the exact day's result can arrive first.
+            late = now - picks[i].start >= pd.Timedelta(days=3)
+            if picks[i].start > now or (offset not in (None, 0) and not late):
+                continue
             source = result_days[i] if offset is None else day + pd.Timedelta(days=offset)
+            forecast = pd.Timestamp(getattr(picks[i], "predicted_at", pd.NaT))
+            if pd.notna(forecast) and source < bout_day(forecast):
+                continue
             for first, second in names:
-                hit = available.pop((source, frozenset((first, second))), None)
+                key = (source, frozenset((first, second)))
+                hit = available.pop(key) if key in available else None
                 if hit:
                     result_days[i] = source
                     a, result = hit
@@ -600,8 +635,20 @@ def with_settlements(path: Path, log: pd.DataFrame) -> pd.DataFrame:
     settlements = path.with_suffix(".settlements.csv")
     if not settlements.exists() or not settlements.stat().st_size:
         return log
-    prior = pd.read_csv(settlements, dtype=dict.fromkeys(BOUT_COLUMNS, str))
-    return _join(log.drop(columns=["result_1", "status", "result_day"], errors="ignore"), prior)
+    columns = BOUT_COLUMNS + ["status", "result_1", "result_day"]
+    try:
+        prior = pd.read_csv(settlements, dtype=dict.fromkeys(BOUT_COLUMNS, str))
+    except ValueError:
+        return log
+    if not set(columns) <= set(prior.columns):
+        return log  # a torn header; grading rebuilds the file
+    prior = prior[columns].dropna()
+    ok = (
+        prior["status"].isin(["won", "lost", "draw"])
+        & prior["result_1"].isin([0, 0.5, 1])
+        & pd.to_datetime(prior["result_day"], errors="coerce").notna()
+    )
+    return _join(log.drop(columns=["result_1", "status", "result_day"], errors="ignore"), prior[ok])
 
 
 def grade_log(path: Path, log: pd.DataFrame, fights: pd.DataFrame, now: pd.Timestamp) -> pd.DataFrame:

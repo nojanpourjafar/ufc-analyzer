@@ -35,7 +35,9 @@ def test_torn_pick_is_quarantined_without_blocking_its_replacement(tmp_path, cut
     assert list(log["fight_id"]) == ["002", "001"]
     assert list(log["p_1"]) == [0.6, 0.6]
     assert log["p_market_1"].isna().all()
-    assert path.read_text().startswith(original + "\n")
+    # a record cut right after predicted_at has legacy width, so it is closed with the seal
+    seal = "," * len(LOG_COLUMNS) if cut_after == "predicted_at" else ""
+    assert path.read_text().startswith(original + seal + "\n")
     assert append_picks(path, picks)[1] == 0
     assert read_log(path).equals(log)
     quarantined = pd.read_csv(path.with_suffix(".quarantine.csv"), dtype={"fight_id": str})

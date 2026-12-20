@@ -29,9 +29,16 @@ SCOREBOARD = {
                         {"id": "1", "order": 1, "athlete": {"displayName": "F000"}},
                     ],
                 },
+            ],
+        },
+        {
+            "id": "10",
+            "name": "UFC 1000: Incomplete",
+            "date": "2030-01-05T22:00Z",
+            "competitions": [
                 {"id": "102", "competitors": [{"id": "3", "order": 1, "athlete": {"displayName": "Solo"}}]},
             ],
-        }
+        },
     ]
 }
 
@@ -130,13 +137,15 @@ def test_grade_matches_either_order_and_marks_unmatched():
             "result": [0.0, 1.0],
         }
     )
-    g = grade(
-        log.assign(fighter_1=["Bob B", "Cal C", "Eve E"], fighter_2=["Amy A", "Dan D", "Fay F"]),
-        fights,
-        start,
-    )
+    swapped = log.assign(fighter_1=["Bob B", "Cal C", "Eve E"], fighter_2=["Amy A", "Dan D", "Fay F"])
+    assert grade(swapped, fights, start)["status"].tolist() == [
+        "won",
+        "pending",
+        "pending",
+    ]  # Jan 6 is a day off
+    g = grade(swapped, fights, start + pd.Timedelta(days=3))
     assert g["result_1"].tolist()[:2] == [1.0, 1.0]  # Bob beat Amy; Cal beat Dan
-    assert g["status"].tolist() == ["won", "won", "pending"]
+    assert g["status"].tolist() == ["won", "won", "no result"]
     later = grade(log, fights, start + pd.Timedelta(days=4))
     assert later["status"].tolist() == ["lost", "won", "no result"]
 

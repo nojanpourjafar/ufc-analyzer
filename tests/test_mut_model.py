@@ -322,13 +322,14 @@ def _results(day, result=1.0, a="Ann", b="Bob"):
 
 
 def test_a_coin_flip_pick_for_fighter_one_counts_as_right_when_fighter_one_wins():
-    assert grade(_log(0.5), _results("2030-01-05"), NOW)["status"].tolist() == ["won"]
-    assert grade(_log(0.5), _results("2030-01-05", 0.0), NOW)["status"].tolist() == ["lost"]
+    after = NOW + pd.Timedelta(days=1)
+    assert grade(_log(0.5), _results("2030-01-05"), after)["status"].tolist() == ["won"]
+    assert grade(_log(0.5), _results("2030-01-05", 0.0), after)["status"].tolist() == ["lost"]
 
 
 def test_results_match_up_to_two_days_either_side_of_the_start():
     for day in ("2030-01-03", "2030-01-07"):
-        assert grade(_log(), _results(day), NOW)["status"].tolist() == ["won"]
+        assert grade(_log(), _results(day), NOW + pd.Timedelta(days=4))["status"].tolist() == ["won"]
     assert grade(_log(), _results("2030-01-08"), NOW + pd.Timedelta(days=9))["status"].tolist() == [
         "no result"
     ]

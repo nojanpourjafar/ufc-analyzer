@@ -87,7 +87,7 @@ def test_core4_only_the_current_pairing_is_live_and_one_result_counts_once(tmp_p
     result = pd.DataFrame(
         [{"fighter_a": "Ann", "fighter_b": "Cara", "date": NOW.tz_localize(None), "result": 1}]
     )
-    graded = live.grade(log, result, NOW)
+    graded = live.grade(log, result, NOW + pd.Timedelta(days=1))
     assert graded.result_1.notna().sum() == 1
     assert site.current_card(graded, NOW, replacement).fight_id.tolist() == ["102"]
     assert site.current_card(graded, NOW, old.assign(fighter_2="Dee")).empty
