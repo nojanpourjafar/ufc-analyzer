@@ -136,7 +136,8 @@ def current_card(log: pd.DataFrame, now: pd.Timestamp, roster: pd.DataFrame | No
     event = recent.sort_values("start")["event"].iloc[0]
     card = log[log["event"] == event].drop_duplicates("fight_id", keep="last")  # the latest pairing per bout
     order = card["bout_order"].rank(ascending=False, method="first").astype(int) - 1
-    return card.assign(rank_from_top=order).sort_values("rank_from_top")
+    card = card.assign(rank_from_top=order, weight_class=card["weight_class"].fillna(""))
+    return card.sort_values("rank_from_top")
 
 
 def _sides(r) -> tuple[str, str, float, float, float]:
