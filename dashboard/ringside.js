@@ -114,12 +114,16 @@ function renderPaper(){
 function rewound(to){ // a jump back starts a fresh ledger session on the server
   if(d?.replay&&to<offset-1)fetch("/paper/rewind",{method:"POST",body:JSON.stringify({o:Math.floor(to)})}).then(r=>r.json()).then(r=>{if(!r.error){d.paper=r;renderPaper();}}).catch(()=>{});
 }
+let paperBusy=false;  // one ledger post at a time: a double key press must not buy twice
 async function paperPost(path,body){
+  if(paperBusy)return;
+  paperBusy=true;
   try{
     const r=await (await fetch(path,{method:"POST",body:JSON.stringify({...body,o:Math.floor(offset)})})).json();
     if(r.error)return say(r.error);
     d.paper=r;renderPaper();return true;
   }catch{say("Could not reach the paper ledger");}
+  finally{paperBusy=false;}
 }
 async function buy(list){
   if(!d||d.review)return;

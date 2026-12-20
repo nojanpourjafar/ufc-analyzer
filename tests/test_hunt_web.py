@@ -56,3 +56,29 @@ def test_undo_retry_reuses_request_id():
         timeout=30,
     )
     assert out.stdout.strip() == "ok", out.stdout + out.stderr
+
+
+def test_double_buy_press_posts_once():
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    import pytest
+
+    if not shutil.which("node"):
+        pytest.skip("node missing")
+    src = (Path(__file__).resolve().parents[1] / "dashboard" / "ringside.js").read_text()
+    logic = src[src.index("let paperBusy") : src.index("async function sellAll(")]
+    script = (
+        "let offset=0,d={value:[{side:'a'}],paper:null};const said=[],posts=[];"
+        "const say=m=>{said.push(m);return m;},renderPaper=()=>{};"
+        "globalThis.fetch=async(p)=>{posts.push(p);await new Promise(r=>setTimeout(r,20));"
+        "return{json:async()=>({positions:[]})};};"
+        + logic
+        + "(async()=>{await Promise.all([buy('value'),buy('value')]);await buy('value');"
+        "console.log(JSON.stringify(posts));})();"
+    )
+    out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout
+    assert (
+        out.strip() == '["/paper/buy","/paper/buy"]'
+    )  # two presses at once -> one post, a later press -> one more
