@@ -29,7 +29,7 @@ def load_tracks(item, pose=DEFAULT_MODEL):
 
     The path and key come from the pipeline itself, so a TRACKER_VERSION bump makes old files unreadable.
     """
-    live = item["live"]
+    live = item.get("live")
     try:
         _, _, rows = pipeline._cache(
             item["sha256"],
