@@ -88,6 +88,10 @@ def to_fights(results: pd.DataFrame, events: pd.DataFrame) -> tuple[pd.DataFrame
             "date": pd.to_datetime(events["DATE"].str.strip(), format="%B %d, %Y"),
         }
     )
+    ev = ev.drop_duplicates()  # a repeated event row would otherwise copy every fight of that event
+    clash = ev["EVENT"][ev["EVENT"].duplicated()]
+    if len(clash):
+        raise ValueError(f"events listed with different dates: {sorted(clash.unique())[:5]}")
     df = res.assign(first=pairs.str[0], second=pairs.str[1]).merge(ev, on="EVENT", how="left")
     unmatched = int(df["date"].isna().sum())
     df = df[df["date"].notna() & (df["OUTCOME"] != NO_CONTEST)]

@@ -229,13 +229,15 @@ def test_to_fights_rejects_a_bout_it_cannot_split():
         to_fights(*_raw([("E", "Solo", "W/L")], {"E": "May 05, 2020"}))
 
 
-@pytest.mark.xfail(strict=True, reason="a repeated event row in the source doubles that event's fights")
 def test_to_fights_with_a_repeated_event_name_does_not_duplicate_fights():
     rows = [("E", "A vs. B", "W/L")]
     results, events = _raw(rows, {"E": "May 05, 2020"})
     events = pd.concat([events, events], ignore_index=True)
     fights, _ = to_fights(results, events)
     assert len(fights) == 1
+    events.loc[1, "DATE"] = "June 06, 2020"
+    with pytest.raises(ValueError, match="different dates"):
+        to_fights(results, events)
 
 
 # --- fight stats and fighters ---------------------------------------------------------------------
