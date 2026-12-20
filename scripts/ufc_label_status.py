@@ -12,7 +12,7 @@ from pathlib import Path
 
 from ufc_analyzer.vision import agreement, gates
 from ufc_analyzer.vision.labels import survivors
-from ufc_analyzer.vision.position_model import CONTROLS, read_labels
+from ufc_analyzer.vision.position_model import read_labels
 
 ROOT = Path(__file__).resolve().parent.parent / "data" / "labels"
 GAP = 600  # seconds of silence that end a labeling session
@@ -83,7 +83,9 @@ def status(labels, audit_path):
     labeled = sum(t["labeled"] for t in table)
     needed = {
         "contact": need_fights(table, rows, m["audit_fights"], lambda r: r["position"] != "apart"),
-        "control": need_fights(table, rows, m["control_fights"], lambda r: r["control"] in CONTROLS),
+        "control": need_fights(
+            table, rows, m["control_fights"], lambda r: gates.is_clear(r["position"], r["control"])
+        ),
     }
     every = agreement.read_rows(labels)
     blind = sum(bool(r.get("blind")) or str(r["key"]).startswith("r:") for r in every)
