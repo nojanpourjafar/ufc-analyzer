@@ -144,9 +144,14 @@ def result_event(fight, round_number, minutes, length=ROUND_SECONDS):
 
 
 def attempt_times(events, fight, merge=15.0):
-    """Attempt moments for one fight: pbp attempts plus the finish unless an attempt just preceded it."""
+    """Attempt moments for one fight, collapsing weak timestamps and finishes preceded by an attempt."""
     ev = [e for e in events if e["fight"] == fight and e["axis"] == "active"]
-    times = sorted(e["t"] for e in ev if e["kind"] == "attempt")
+    times = []
+    # shortcut: weak timestamps within two seconds of the first count once, revisit with attempt IDs.
+    for t in sorted(e["t"] for e in ev if e["kind"] == "attempt" and e.get("source") == "pbp"):
+        if not times or t - times[-1] > 2:
+            times.append(t)
+    times.extend(e["t"] for e in ev if e["kind"] == "attempt" and e.get("source") != "pbp")
     for e in ev:
         if e["kind"] == "finish" and not any(0 <= e["t"] - t <= merge for t in times):
             times.append(e["t"])
