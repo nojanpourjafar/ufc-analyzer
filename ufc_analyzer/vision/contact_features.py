@@ -6,7 +6,7 @@ Only geometry, motion and pose fragments go in: no names, odds, crowd or pretrai
 
 import numpy as np
 
-from ufc_analyzer.vision.types import Body, ContactRegion, Tracks
+from ufc_analyzer.vision.types import Body
 
 WINDOW_SECONDS = 4.0
 SAMPLE_SECONDS = 1.0  # spacing of cached tracker samples; a window then holds about four of them
@@ -23,18 +23,6 @@ SHARED = (
 )
 FIGHTER = ("tracked_frac", "joint_frac", "y_rel", "height_rel", "aspect", "speed")
 GEOMETRY = ("contact_frac", "aspect", "members")  # the small set the baseline models use
-
-
-def swap_tracks(tracks):
-    """The same footage with the two slots exchanged."""
-
-    def flip(contact: ContactRegion | None):
-        if contact is None or contact.identity is None:
-            return contact
-        a, b = contact.identity
-        return ContactRegion(contact.box, contact.since, contact.members, (1 - b, 1 - a))
-
-    return [Tracks(t.t, (t.bodies[1], t.bodies[0]), t.cut, flip(t.contact)) for t in tracks]
 
 
 def _union(boxes):

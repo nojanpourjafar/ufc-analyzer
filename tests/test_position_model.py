@@ -66,11 +66,24 @@ def matrix(labels, tracks):
     return Matrix(*(np.array(x) for x in zip(*parts)))
 
 
+def swap_tracks(tracks):
+    """The same footage with the two slots exchanged."""
+    from ufc_analyzer.vision.types import ContactRegion, Tracks
+
+    def flip(contact):
+        if contact is None or contact.identity is None:
+            return contact
+        a, b = contact.identity
+        return ContactRegion(contact.box, contact.since, contact.members, (1 - b, 1 - a))
+
+    return [Tracks(t.t, (t.bodies[1], t.bodies[0]), t.cut, flip(t.contact)) for t in tracks]
+
+
 def test_swapping_fighters_swaps_features_exactly():
     for kind in ("apart", "clinch", "ground"):
         seq = window(kind, 0, 20.0)
         shared, a, b, has = cf.window_features(seq, 20.0)
-        s2, a2, b2, _ = cf.window_features(cf.swap_tracks(seq), 20.0)
+        s2, a2, b2, _ = cf.window_features(swap_tracks(seq), 20.0)
         assert has and np.array_equal(shared, s2) and np.array_equal(a, b2) and np.array_equal(b, a2)
 
 
