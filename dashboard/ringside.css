@@ -90,6 +90,7 @@ output:empty{display:none}
 [hidden]{display:none!important}
 .review .only-fight{display:none}
 @media(prefers-color-scheme:light){body{--base:#f7f6ef;--fg:#141915;--accent:#006753;--line:#6e736f}}
+@media(prefers-color-scheme:light){.move{background:#d9dbd5}}
 th[scope=row],#stats th{text-align:center}
 @media(max-width:1200px){
 body{--pad:16px}
