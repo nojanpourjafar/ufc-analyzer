@@ -16,6 +16,7 @@ import socket
 import sqlite3
 import sys
 import time
+from contextlib import closing
 from pathlib import Path
 from zipfile import BadZipFile
 
@@ -99,7 +100,7 @@ def check_archive(data):
         yield FAIL, "archive", "data/archive.sqlite missing", "python scripts/ufc_inplay.py catalog"
         return
     try:
-        with sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True) as db:
+        with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as db:
             for kind, series in SERIES.items():
                 (n,) = db.execute(
                     "select count(*) from markets where ticker like ?", (series + "-%",)

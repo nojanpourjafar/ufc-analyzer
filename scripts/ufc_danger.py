@@ -16,6 +16,7 @@ import sqlite3
 import sys
 import tempfile
 from collections import Counter
+from contextlib import closing
 from pathlib import Path
 
 import pandas as pd
@@ -40,7 +41,9 @@ def build_labels(data=DATA):
         }
     db = data / "archive.sqlite"
     if db.exists():
-        for key, day, a, b, plays in sqlite3.connect(db).execute("select id, day, a, b, plays from fights"):
+        with closing(sqlite3.connect(db)) as conn:
+            fights = conn.execute("select id, day, a, b, plays from fights").fetchall()
+        for key, day, a, b, plays in fights:
             fight = key.rsplit("/", 1)[-1]
             plays = json.loads(plays) if plays else []
             if not any(p["type"]["text"] == "Round Start" for p in plays):
