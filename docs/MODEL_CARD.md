@@ -29,7 +29,7 @@ We ran `run_backtest` before and after on 7,620 decisive bouts at 658 events fro
 | Brier score | 0.23368 [0.23096, 0.23649] | 0.23081 [0.22785, 0.23387] | −0.00288 [−0.00421, −0.00149] |
 | Accuracy (%) | 60.64 [59.50, 61.73] | 61.85 [60.71, 62.97] | +1.21 pp [+0.39, +2.02] |
 
-Current model (HEAD `7141521`, with shrinkage, same 7,620 fights): log loss 0.65294, Brier 0.23040, accuracy 62.14%. The "After" column above is the earlier benchmark and is kept for the record of that change.
+Current model (commit `7141521`, with shrinkage, same 7,620 fights): log loss 0.65294, Brier 0.23040, accuracy 62.14%. The "After" column above is the earlier benchmark and is kept for the record of that change.
 
 ### Shrinkage of short records (c07cd57)
 
@@ -87,15 +87,15 @@ Momentum is the change in win chance over 60 active seconds, never a made-up sco
 - **G1 contact:** position macro-F1 ≥0.75, control accuracy ≥0.80 at ≥0.60 coverage, and joint position and control accuracy ≥0.48. Control accuracy and coverage use contact windows labeled A, B or none. Joint accuracy uses contact windows labeled A or B. Apart windows never count toward control.
 - **G1 identity:** at least 100 validated contact exits, unique by fight and exit ID, with at most 2 confident swaps and 30 lost. Status: unresolved.
 - **G2:** each supported class beats the best baseline (majority, geometry rule, logistic regression) by at least 0.05 F1 on paired held-out predictions, fight-level 95% interval; a lower bound at or below zero is inconclusive. Status: not run.
-- **G3 danger:** horizon 30 s, at least 30 attempts over 4 or more fights; F1 above constant-rate and position-only baselines with bootstrap lower bound above 0 under both holdouts; also precision, recall, false alarms per round, median warning seconds. An alert re-arms every horizon seconds for the model and both baselines, so an always-on baseline pays for each alert. Status: no result yet; labels are insufficient (2 attempts over 1 fight, need 30 over 4).
+- **G3 danger:** horizon 30 s, at least 30 attempts over 4 or more fights; F1 above constant-rate and position-only baselines with bootstrap lower bound above 0 under both holdouts; also precision, recall, false alarms per round, median warning seconds. An alert re-arms every horizon seconds for the model and both baselines, so an always-on baseline pays for each alert. Status: no result yet; founder-marked attempts are far below the minimum (need 30 over 4 fights).
 - **G4 win and method:** calibrated, and better than the round model on the same unseen fights. Status: not run.
-- **G5:** every configured report must match a clean-checkout rerun by a named person other than the commit author. Status: inconclusive. The last run matched the fight-state report (236 of 236 forecasts); the other reports need trained models, and no independent person has rerun it.
+- **G5:** every configured report must match a clean-checkout rerun by a named person other than the commit author. Status: inconclusive. The last run matched the fight-state report (0 of 236 fields differ); the other reports need trained models, and no independent person has rerun it.
 
 Containment is measured separately from the gates. In the v6 hand check, the region enclosed the contact at 77 of 93 timestamps (82.8%) and appeared at up to 5 of 107 apart timestamps. On the same timestamps, continuous v10 replay at 1 Hz recorded [region presence](../ufc_analyzer/vision/containment.json) on 82 of 93 contact frames and 13 of 107 apart frames. Presence alone cannot establish containment.
 
 ## End-to-end run
 
-`scripts/ufc_e2e.py` measured one fight held out from contact tuning at one sample per second. The initial run recorded zero exceptions, 0.114 s median latency, 8.1 processed frames/s and 347 MB peak RSS. Model outputs matched with networking blocked and with odds removed. The saved run for the same fight also matched with zero exceptions. Its baseline measured 0.136 s, 7.5 frames/s and 356 MB peak RSS. Both used untrained perception and danger stages.
+`scripts/ufc_e2e.py` measured one fight held out from contact tuning at one sample per second. The saved run (`data/e2e/401436431.json`, 149 frames) recorded zero exceptions, 0.136 s median latency, 7.5 frames/s and 356 MB peak RSS, and model outputs matched with networking blocked and with odds removed. Both used untrained perception and danger stages.
 
 ## Paper settlement and method prices
 
