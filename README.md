@@ -109,6 +109,8 @@ A [GitHub Actions job](.github/workflows/live.yml) runs every 3 hours. It downlo
 
 Each pick is an append-only row in [`predictions/picks.csv`](predictions/picks.csv). A fight's first pick is never changed, and fights within 5 minutes of starting are skipped, so the commit history proves every pick came first.
 
+If ESPN later moves a bout (a new start time, event or fight ID) or supplies athlete IDs, the change goes into `predictions/picks.schedule.csv`, not into `picks.csv`, which is never edited. Fighters are matched by athlete ID when it is known, so a respelled name or a flipped corner does not log a second pick. Later lines and settled results sit in `picks.lines.csv` and `picks.settlements.csv` beside it, and rows that fail validation are copied to `picks.quarantine.csv`. All of these are created on first use, so a fresh checkout may lack some of them.
+
 
 ## Quick start
 
@@ -118,7 +120,7 @@ Needs Python 3.10 or newer (macOS: `brew install python`; the system `python3` i
 git clone https://github.com/nojanpourjafar/ufc-analyzer.git && cd ufc-analyzer
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-python -m pytest -q                  # offline tests; video tests skip without the vision extra
+python -m pytest -q                  # offline tests; video tests skip without the vision extra; a ResourceWarning or FutureWarning fails the run
 
 python scripts/ufc_fetch.py          # needs the internet: every UFC result, fight stats, fighter profiles and odds into data/
 python scripts/ufc_backtest.py       # the full walk-forward backtest (a few seconds); rewrites reports/ufc_backtest.json
@@ -169,7 +171,7 @@ Pre-fight picks are written once, before the fight, from past-only features, and
 
 ## Data
 
-- **Results, fight stats, fighter profiles:** [Greco1899/scrape_ufc_stats](https://github.com/Greco1899/scrape_ufc_stats), a daily-updated scrape of [ufcstats.com](http://ufcstats.com). About 8,900 fights from 1993 (the count grows with every card).
+- **Results, fight stats, fighter profiles:** [Greco1899/scrape_ufc_stats](https://github.com/Greco1899/scrape_ufc_stats), a daily-updated scrape of [ufcstats.com](http://ufcstats.com). About 9,000 fights from 1993 (the count grows with every card).
 - **Next card and live lines:** ESPN's public scoreboard and odds API (DraftKings moneylines).
 - **Betting odds:** [OpenML dataset 43464](https://www.openml.org/d/43464) (CC BY 4.0), 4,240 rows from March 2010 to March 2020. I matched 3,905 to decisive fights by both names and dates within one day.
 
