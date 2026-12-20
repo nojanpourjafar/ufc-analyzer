@@ -27,6 +27,11 @@ include = ["ufc_analyzer*"]
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+filterwarnings = [
+    "error::FutureWarning",
+    "error::DeprecationWarning:ufc_analyzer.*",
+    "error::DeprecationWarning:scripts.*",
+]
 
 [tool.ruff]
 line-length = 110
