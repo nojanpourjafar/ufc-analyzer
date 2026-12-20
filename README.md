@@ -144,6 +144,29 @@ Names are matched loosely, so `"Conor Mcgregr"` gets a "Did you mean: Conor McGr
 
 The tests (`tests/`) run offline and check the rules that keep the backtest honest. Changing future results must not move any earlier feature or prediction. The model must be exactly symmetric. Odds must match whichever corner a fighter was in.
 
+```mermaid
+flowchart LR
+  subgraph pre["Pre-fight"]
+    D["ufcstats via Greco1899<br/>data.py"] --> F["features.py<br/>past-only"]
+    E["ESPN card<br/>espn.py"] --> L["live.py"]
+    F --> M["elo.py + model.py"] --> L
+    L --> P["predictions/picks.csv<br/>append-only"]
+    P --> S["site.py to docs/<br/>live.yml, every 3 h"]
+    S --> G["graded against market.py"]
+  end
+  subgraph inplay["In-play"]
+    V["own footage"] --> T["vision/pose.py<br/>cached by video hash in pipeline.py"]
+    T --> C["vision/contact.py<br/>stages.py"]
+    C --> X["gates G1-G5<br/>vision/gates.py"]
+    H["contact labels<br/>ufc_ringside.py"] --> X
+    X --> R["ufc_ringside.py<br/>ufc_proof.py"]
+    K["Kalshi prices"] -.->|paper scoring only| Y["paper.py"]
+  end
+  O["market odds"] -.->|benchmark only| G
+```
+
+Pre-fight picks are written once, before the fight, from past-only features, and graded against the betting market, which is never an input. In-play video passes through fixed gates, fed by my hand labels, before it can affect anything shown on Ringside or the proof page; Kalshi prices only score paper trades.
+
 ## Data
 
 - **Results, fight stats, fighter profiles:** [Greco1899/scrape_ufc_stats](https://github.com/Greco1899/scrape_ufc_stats), a daily-updated scrape of [ufcstats.com](http://ufcstats.com). 8,945 fights from 1993 through 2026-12-05.
