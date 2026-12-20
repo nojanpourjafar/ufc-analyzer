@@ -120,6 +120,7 @@ def test_py8_zero_size_no_level_does_not_move_the_ask(tmp_path):
     c.execute("insert into snapshots values(1,?,?)", (url, json.dumps(market)))
     c.execute("insert into snapshots values(2,?,?)", (url + "/orderbook", json.dumps(book)))
     assert inplay_data.depth_history(c, "T")[-1]["ask"] == pytest.approx(0.45)
+    c.close()
 
 
 def test_py10_us_evening_card_uses_the_new_york_date(monkeypatch):

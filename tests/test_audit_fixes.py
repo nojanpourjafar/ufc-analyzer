@@ -106,6 +106,7 @@ def test_empty_plays_are_refetched_but_full_ones_stay_cached(tmp_path, monkeypat
     assert inplay_data.get(c, url) == b'{"items": []}'
     assert inplay_data.get(c, url) == b'{"items": [1]}'  # empty page was not trusted
     assert inplay_data.get(c, url) == b'{"items": [1]}' and len(hits) == 2
+    c.close()
 
 
 def test_winners_wording_gate_rejects_a_different_contract_text():

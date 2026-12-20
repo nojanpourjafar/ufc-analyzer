@@ -1,5 +1,6 @@
 import json
 import sqlite3
+from contextlib import closing
 
 import numpy as np
 import pytest
@@ -29,11 +30,12 @@ def tree(tmp_path, cache=True):
     if cache:  # filed under the content hash, exactly where the page looks
         name, key, _ = pipeline._cache(file_hash(video), model, None, BOXES, live=LIVE, boxes_at=3)
         np.savez(tmp_path / "pose" / name.name, key=key, rows=np.zeros(1, dtype=pipeline.POSE_ROW))
-    with sqlite3.connect(tmp_path / "archive.sqlite") as db:
+    with closing(sqlite3.connect(tmp_path / "archive.sqlite")) as db:
         db.execute("create table markets(ticker text primary key,archive integer,metadata text)")
         db.executemany(
             "insert into markets values(?,?,?)", [("KXUFCFIGHT-X-A", 1, "{}"), ("KXUFCMOV-X-A", 1, "{}")]
         )
+        db.commit()
     (tmp_path / "labels" / "audit.json").write_text("{}")
     (tmp_path / "labels" / "contact.jsonl").write_text(
         json.dumps({"id": "1", "key": "g:1", "position": "apart", "source": "s"}) + "\nnot json\n"

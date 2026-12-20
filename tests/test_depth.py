@@ -36,6 +36,7 @@ def test_depth_timestamps(tmp_path, monkeypatch):
             ],
         )
     index = Book(feed.depth_history(c, ticker))
+    c.close()
     assert index.at(1, 5) is None
     assert index.at(2, 5) == {"ts": 2, "bid": 0.4, "ask": 0.46, "size": 3, "status": "active"}
     assert index.at(3, 5) is None

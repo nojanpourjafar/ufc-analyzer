@@ -47,10 +47,12 @@ def call(server, path, data=None, headers=None, raw=None):
     body = raw if raw is not None else None if data is None else json.dumps(data).encode()
     h = {"Origin": "http://" + server.host, **(headers or {})}
     conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
-    conn.request("GET" if body is None else "POST", path, body=body, headers=h)
-    r = conn.getresponse()
-    out = r.read()
-    conn.close()
+    try:
+        conn.request("GET" if body is None else "POST", path, body=body, headers=h)
+        r = conn.getresponse()
+        out = r.read()
+    finally:
+        conn.close()
     try:
         out = json.loads(out)
     except ValueError:
