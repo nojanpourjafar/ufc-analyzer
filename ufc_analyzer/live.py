@@ -241,7 +241,8 @@ def _numbers(column: pd.Series) -> pd.Series:
         except (TypeError, ValueError):
             return np.nan
 
-    return column.map(parse).astype(float)
+    # pandas decides what counts as a number (it rejects "0.5_0"); float() only supplies the exact value.
+    return column.map(parse).astype(float).where(pd.to_numeric(column, errors="coerce").notna())
 
 
 def read_log(path: Path) -> pd.DataFrame:
@@ -260,7 +261,7 @@ def read_log(path: Path) -> pd.DataFrame:
     )
     p_1 = _numbers(log["p_1"])
     p_elo_1 = _numbers(log["p_elo_1"])
-    order = _numbers(log["bout_order"])
+    order = pd.to_numeric(log["bout_order"], errors="coerce")
     flags = {"True": True, "False": False}
     valid = (
         complete

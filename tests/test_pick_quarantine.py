@@ -121,3 +121,11 @@ def test_bad_boolean_does_not_hide_a_debut(tmp_path):
     log = read_log(path)
     assert "F000 &middot; possible UFC debut" in _debuts(next(log.itertuples()))
     assert log.fight_id.tolist() == ["101"]
+
+
+def test_log_numbers_are_exact_but_pandas_decides_validity(tmp_path):
+    from ufc_analyzer.live import _numbers
+
+    got = _numbers(pd.Series(["0.29214480664863646", "0.5_0", "", "x", "1e-3"]))
+    assert got[0] == 0.29214480664863646 and got[4] == 0.001
+    assert got[1:4].isna().all()
