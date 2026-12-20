@@ -15,6 +15,7 @@ from ufc_analyzer import inplay as model
 from ufc_analyzer import inplay_data as data
 from ufc_analyzer import inplay_markets as markets
 from ufc_analyzer import inplay_risk as risk
+from ufc_analyzer.inplay_history import FILES, ROOT
 from ufc_analyzer.inplay_training import experiment
 from ufc_analyzer.model import _sigmoid
 
@@ -76,6 +77,9 @@ def main():
     if args.action == "score":
         print(json.dumps(predict(json.loads(args.input.read_text())), indent=2))
     elif args.action == "train-all":
+        gone = [f for f in FILES if not (ROOT / f).exists()]
+        if gone:
+            raise SystemExit(f"{ROOT / gone[0]} is missing: run python scripts/ufc_inplay.py fetch first")
         for name, fit in [
             ("Round and method", experiment),
             ("Clock", risk.risk),
@@ -90,6 +94,16 @@ def main():
 
         benchmark()
     elif args.action == "espn":
+        fetch = data.get
+        calls = [0]
+
+        def get(*a, **k):  # progress on stderr: a season takes minutes with no other output
+            calls[0] += 1
+            if calls[0] % 50 == 0:
+                print(f"espn {args.year}: {calls[0]} requests so far...", file=sys.stderr, flush=True)
+            return fetch(*a, **k)
+
+        data.get = get
         data.espn(args.year, args.refresh)
     elif args.action == "catalog":
         data.catalog(args.refresh)
