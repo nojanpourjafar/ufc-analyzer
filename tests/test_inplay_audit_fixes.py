@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from scripts import ufc_danger, ufc_proof, ufc_reproduce
 from scripts import ufc_fight_state as state
-from scripts import ufc_proof, ufc_reproduce
 from tests.test_fight_state import PLAYS
 from tests.test_inplay import raw_cards
 from tests.test_model_files import _saved
@@ -75,6 +75,31 @@ def test_save_replaces_instead_of_truncating(tmp_path, monkeypatch, name):
             ufc_reproduce.main(["--out", str(path)])
         assert old.read() == "previous"
     assert json.loads(path.read_text())
+
+
+def test_reproduce_can_publish_into_copied_danger_directory(tmp_path):
+    real_data = tmp_path / "real"
+    source = real_data / "danger"
+    stage = ufc_danger.dg.DangerStage()
+    ufc_danger.publish(source, [{"generation": 0}], stage, '{"generation": 0}')
+    (source / "windows.jsonl").write_text("[]\n")
+    original_entries = set(source.iterdir())
+    files = ("labels.jsonl", "danger.json", "report.json", "windows.jsonl")
+    original_outputs = [(source / name).read_bytes() for name in files]
+    original_generation = (source / ".danger-current").readlink()
+
+    copied_data = tmp_path / "copied"
+    ufc_reproduce.link_data(real_data, copied_data, ufc_reproduce.REPORTS["danger"]["copied"])
+    copied = copied_data / "danger"
+    assert [(copied / name).read_bytes() for name in files] == original_outputs
+    for generation in (1, 2):
+        record = {"generation": generation}
+        ufc_danger.publish(copied, [record], stage, json.dumps(record))
+        assert json.loads((copied / "report.json").read_text()) == record
+        assert json.loads((copied / "labels.jsonl").read_text()) == record
+    assert (source / ".danger-current").readlink() == original_generation
+    assert set(source.iterdir()) == original_entries
+    assert [(source / name).read_bytes() for name in files] == original_outputs
 
 
 def test_g4_gates_paired_brier_and_displays_calibration():

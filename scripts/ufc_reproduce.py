@@ -107,7 +107,8 @@ def link_data(real, tree, copied):
         elif p.is_file():
             shutil.copy2(p, tree / p.name)
         elif keep == [p.name]:
-            shutil.copytree(p, tree / p.name)
+            # Danger's relative publication links must point to the copied generation.
+            shutil.copytree(p, tree / p.name, symlinks=p.name == "danger")
         else:  # a folder with one copied child: link its other children
             link_data(p, tree / p.name, [c[len(p.name) + 1 :] for c in keep])
 
