@@ -145,7 +145,8 @@ class PositionModel:
             p = POSITIONS[int(pos[i].argmax())]
             positions.append(p)
             if p == "apart":
-                controls.append("none"), confidence.append(float(pos[i].max()))
+                conf = float(pos[i].max())
+                controls.append("none" if conf >= self.threshold else None), confidence.append(conf)
                 continue
             if ctrl is None:
                 controls.append(None), confidence.append(0.0)
