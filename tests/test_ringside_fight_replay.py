@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ufc_analyzer import paper
+from ufc_analyzer import inplay, paper
 from ufc_analyzer.inplay_replay import Book
 from ufc_analyzer.ringside_fight import Fight
 
@@ -67,7 +67,8 @@ def snapshot(tmp_path):
     return json.loads(json.dumps(out, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o)))
 
 
-def test_recorded_timeline_matches_frozen_outputs(tmp_path):
+def test_recorded_timeline_matches_frozen_outputs(tmp_path, monkeypatch):
+    monkeypatch.setattr(inplay, "ROOT", tmp_path)  # local data/pbp_weights.json must not change the result
     got = snapshot(tmp_path)
     want = json.loads(GOLDEN.read_text())
     assert json.loads(json.dumps(got, sort_keys=True)) == want

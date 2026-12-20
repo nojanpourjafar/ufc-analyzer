@@ -176,7 +176,7 @@
    "day": "2026-03-07",
    "duration": 800.0,
    "errors": {},
-   "events": true,
+   "events": false,
    "fight": "fx",
    "history": [
     1500,
@@ -227,9 +227,9 @@
     "b": "no"
    },
    "risk": {
-    "finish60": 0.05946191368612353,
-    "submission": 0.19897889097895904,
-    "submission60": 0.014378605196172718
+    "finish60": 0.05232375381740385,
+    "submission": 0.13535810474653495,
+    "submission60": 0.012245692667598063
    },
    "seconds": 0,
    "stats": null,
@@ -270,7 +270,7 @@
    "day": "2026-03-07",
    "duration": 800.0,
    "errors": {},
-   "events": true,
+   "events": false,
    "fight": "fx",
    "history": [
     1500,
@@ -373,7 +373,7 @@
    "day": "2026-03-07",
    "duration": 800.0,
    "errors": {},
-   "events": true,
+   "events": false,
    "fight": "fx",
    "history": [
     1500,
@@ -476,7 +476,7 @@
    "day": "2026-03-07",
    "duration": 800.0,
    "errors": {},
-   "events": true,
+   "events": false,
    "fight": "fx",
    "history": [
     1500,
@@ -540,9 +540,9 @@
     "b": "no"
    },
    "risk": {
-    "finish60": 0.05845503006484399,
-    "submission": 0.15016211401851656,
-    "submission60": 0.013653099676416453
+    "finish60": 0.056947622202421735,
+    "submission": 0.10797736968095585,
+    "submission60": 0.01411152036392262
    },
    "seconds": 120,
    "stats": null,
@@ -583,7 +583,7 @@
    "day": "2026-03-07",
    "duration": 800.0,
    "errors": {},
-   "events": true,
+   "events": false,
    "fight": "fx",
    "history": [
     1500,
@@ -647,9 +647,9 @@
     "b": "no"
    },
    "risk": {
-    "finish60": 0.057227070119448435,
-    "submission": 0.10374458806664115,
-    "submission60": 0.012802341571789257
+    "finish60": 0.0632233858007243,
+    "submission": 0.08084659493314511,
+    "submission60": 0.016821806970334717
    },
    "seconds": 269,
    "stats": null,
@@ -690,7 +690,7 @@
    "day": "2026-03-07",
    "duration": 800.0,
    "errors": {},
-   "events": true,
+   "events": false,
    "fight": "fx",
    "history": [
     1500,
@@ -793,7 +793,7 @@
    "day": "2026-03-07",
    "duration": 800.0,
    "errors": {},
-   "events": true,
+   "events": false,
    "fight": "fx",
    "history": [
     1500,
@@ -897,7 +897,7 @@
    "day": "2026-03-07",
    "duration": 800.0,
    "errors": {},
-   "events": true,
+   "events": false,
    "fight": "fx",
    "history": [
     1500,
@@ -987,9 +987,9 @@
     "b": "no"
    },
    "risk": {
-    "finish60": 0.04220525386362626,
-    "submission": 0.09408581035222803,
-    "submission60": 0.010772862036975753
+    "finish60": 0.03932808463327428,
+    "submission": 0.07344865661576527,
+    "submission60": 0.009793006614333775
    },
    "seconds": 300,
    "stats": [
@@ -1059,7 +1059,7 @@
    "day": "2026-03-07",
    "duration": 800.0,
    "errors": {},
-   "events": true,
+   "events": false,
    "fight": "fx",
    "history": [
     1500,
@@ -1149,9 +1149,9 @@
     "b": "no"
    },
    "risk": {
-    "finish60": 0.04219914075859798,
-    "submission": 0.09384413788084339,
-    "submission60": 0.010768199741258807
+    "finish60": 0.03935629580512112,
+    "submission": 0.07330293988198443,
+    "submission60": 0.009804626362486695
    },
    "seconds": 301,
    "stats": [
@@ -1221,7 +1221,7 @@
    "day": "2026-03-07",
    "duration": 800.0,
    "errors": {},
-   "events": true,
+   "events": false,
    "fight": "fx",
    "history": [
     1500,
@@ -1311,9 +1311,9 @@
     "b": "no"
    },
    "risk": {
-    "finish60": 0.04196138883297177,
-    "submission": 0.0848436681617121,
-    "submission60": 0.010587918710030087
+    "finish60": 0.040471789684995374,
+    "submission": 0.06782378339558201,
+    "submission60": 0.010268600806357834
    },
    "seconds": 340,
    "stats": [
@@ -1382,7 +1382,7 @@
    "day": "2026-03-07",
    "duration": 800.0,
    "errors": {},
-   "events": true,
+   "events": false,
    "fight": "fx",
    "history": [
     1500,
@@ -1446,9 +1446,9 @@
     "b": "no"
    },
    "risk": {
-    "finish60": 0.059040419263483884,
-    "submission": 0.177318358142029,
-    "submission60": 0.014071805217596364
+    "finish60": 0.054205621460490794,
+    "submission": 0.1232994907049344,
+    "submission60": 0.012991525049437552
    },
    "seconds": 50,
    "stats": null,
@@ -1489,7 +1489,7 @@
    "day": "2026-03-07",
    "duration": 800.0,
    "errors": {},
-   "events": true,
+   "events": false,
    "fight": "fx",
    "history": [
     1500,
@@ -1607,7 +1607,7 @@
    "day": "2026-03-07",
    "duration": 800.0,
    "errors": {},
-   "events": true,
+   "events": false,
    "fight": "fx",
    "history": [
     1500,
@@ -1739,7 +1739,7 @@
    "day": "2026-03-07",
    "duration": 800.0,
    "errors": {},
-   "events": true,
+   "events": false,
    "fight": "fx",
    "history": [
     1500,
@@ -1828,9 +1828,9 @@
     "b": "no"
    },
    "risk": {
-    "finish60": 0.02979804573851506,
-    "submission": 0.041615110117084,
-    "submission60": 0.00806393826462471
+    "finish60": 0.029459815695285888,
+    "submission": 0.0385912472904692,
+    "submission60": 0.007827675303065726
    },
    "seconds": 600,
    "stats": [
@@ -1900,7 +1900,7 @@
    "day": "2026-03-07",
    "duration": 800.0,
    "errors": {},
-   "events": true,
+   "events": false,
    "fight": "fx",
    "history": [
     1500,
@@ -1989,9 +1989,9 @@
     "b": "no"
    },
    "risk": {
-    "finish60": 0.029710725416962604,
-    "submission": 0.03940880203220757,
-    "submission60": 0.007994234213838203
+    "finish60": 0.029889669540733018,
+    "submission": 0.03703202012645846,
+    "submission60": 0.008015900844889652
    },
    "seconds": 620,
    "stats": [
@@ -2061,7 +2061,7 @@
    "day": "2026-03-07",
    "duration": 800.0,
    "errors": {},
-   "events": true,
+   "events": false,
    "fight": "fx",
    "history": [
     1500,
@@ -2150,9 +2150,9 @@
     "b": "no"
    },
    "risk": {
-    "finish60": 0.029454573296584588,
-    "submission": 0.03353543985323196,
-    "submission60": 0.007792070569635755
+    "finish60": 0.031193443542576586,
+    "submission": 0.032777596517756254,
+    "submission60": 0.008597718837040453
    },
    "seconds": 679,
    "stats": [
@@ -2222,7 +2222,7 @@
    "day": "2026-03-07",
    "duration": 800.0,
    "errors": {},
-   "events": true,
+   "events": false,
    "fight": "fx",
    "history": [
     1500,
