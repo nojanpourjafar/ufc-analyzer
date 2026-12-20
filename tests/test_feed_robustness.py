@@ -11,7 +11,7 @@ import pytest
 from test_live_site import _tables
 
 from scripts import ufc_live
-from ufc_analyzer import espn
+from ufc_analyzer import espn, site
 from ufc_analyzer.live import read_log, train_live
 
 FEEDS = Path(__file__).parent / "fixtures" / "feeds"
@@ -53,11 +53,12 @@ def run(tmp_path, monkeypatch, model, scoreboard, odds=None, now="2099-03-10T12:
             if isinstance(scoreboard, str):
                 return json.loads(scoreboard)
             return copy.deepcopy(scoreboard)
-        reply = served.get(url.split("/competitions/")[1].split("/")[0])
+        fight_id = url.split("/competitions/")[1].split("/")[0]
+        if fight_id not in served:
+            raise urllib.error.HTTPError(url, 404, "no odds", {}, None)
+        reply = served[fight_id]
         if isinstance(reply, BaseException):
             raise reply
-        if reply is None:
-            raise urllib.error.HTTPError(url, 404, "no odds", {}, None)
         return reply
 
     monkeypatch.setattr(espn, "get_json", get_json)
@@ -110,6 +111,19 @@ def test_odds_malformed_json_does_not_stop_picks(tmp_path, monkeypatch, model):
 
 
 @pytest.mark.parametrize(
+    "malformed", [None, {"items": None}, {"items": [None]}], ids=["null", "null-items", "null-item"]
+)
+def test_bad_odds_shape_drops_only_affected_market(tmp_path, monkeypatch, model, malformed):
+    odds = both_odds() | {"7001": malformed}
+    log = run(tmp_path, monkeypatch, model, board(), odds)
+    assert sorted(log["fight_id"]) == ["7001", "7002"]
+    by_id = log.set_index("fight_id")
+    assert by_id.loc["7001", ["ml_1", "ml_2", "p_market_1"]].isna().all()
+    assert (by_id.loc["7002", "ml_1"], by_id.loc["7002", "ml_2"]) == (200, -250)
+    assert 0 < by_id.loc["7002", "p_market_1"] < 1
+
+
+@pytest.mark.parametrize(
     "feed",
     [urllib.error.HTTPError("u", 500, "boom", {}, None), TimeoutError(), json.JSONDecodeError("x", "{", 1)],
     ids=["http500", "timeout", "bad-json"],  # HTTPError breaks pytest id generation on 3.10
@@ -123,9 +137,15 @@ def test_empty_card_logs_nothing(tmp_path, monkeypatch, model, text):
     assert run(tmp_path, monkeypatch, model, text).empty
 
 
-@pytest.mark.parametrize("text", ["[]", "null", '{"events": null}', '{"events": [{"name": "no id"}]}'])
+@pytest.mark.parametrize("text", ["[]", "null", '{"events": null}'])
 def test_unexpected_scoreboard_shape_does_not_crash_or_log(tmp_path, monkeypatch, model, text):
     assert run(tmp_path, monkeypatch, model, text).empty
+
+
+def test_scoreboard_event_missing_id_does_not_crash_or_log(tmp_path, monkeypatch, model):
+    sb = board()
+    del sb["events"][0]["id"]
+    assert run(tmp_path, monkeypatch, model, sb, both_odds()).empty
 
 
 def test_bout_listed_twice_logs_once(tmp_path, monkeypatch, model):
@@ -144,6 +164,10 @@ def test_bout_listed_twice_with_fighters_flipped_logs_once(tmp_path, monkeypatch
     bouts(sb).append(dup)
     log = run(tmp_path, monkeypatch, model, sb, both_odds() | {"7003": line("11", "12")})
     assert len(log) == 2
+    path = tmp_path / "predictions/picks.csv"
+    before = path.read_bytes()
+    run(tmp_path, monkeypatch, model, sb, both_odds() | {"7003": line("11", "12")})
+    assert path.read_bytes() == before
 
 
 def test_event_already_started_is_skipped_whole(tmp_path, monkeypatch, model):
@@ -165,6 +189,7 @@ def test_nicknamed_accented_or_jr_rename_is_not_a_new_pick(tmp_path, monkeypatch
         c["athlete"]["displayName"] = names[c["athlete"]["displayName"]]
     log = run(tmp_path, monkeypatch, model, sb, both_odds())
     assert len(log) == 2
+    assert len(site.current_card(log, START, espn.parse_card(sb))) == 2
 
 
 def test_cancelled_then_replaced_opponent_is_a_new_pick_and_old_stays(tmp_path, monkeypatch, model):

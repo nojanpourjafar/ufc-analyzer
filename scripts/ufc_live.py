@@ -21,7 +21,6 @@ from ufc_analyzer.espn import fetch_card
 from ufc_analyzer.live import (
     LOG_COLUMNS,
     append_picks,
-    bout_day,
     grade_log,
     make_picks,
     open_bouts,
@@ -53,16 +52,22 @@ def main() -> None:
     now = pd.Timestamp.now(tz="UTC")
     picks = pd.DataFrame(columns=LOG_COLUMNS)
     if card is not None and len(card):
-        too_old = card["start"].map(bout_day) <= lm.trained_through.normalize()
-        upcoming = open_bouts(card, now)
-        for bout in card.loc[too_old & upcoming].itertuples():
+        upcoming = card.loc[open_bouts(card, now)]
+        days = upcoming["start"].dt.tz_convert("America/New_York").dt.tz_localize(None).dt.normalize()
+        too_old = days <= lm.trained_through.normalize()
+        for bout in upcoming.loc[too_old].itertuples():
             print(
                 f"Skipping {bout.fighter_1} vs. {bout.fighter_2}: "
                 "bout date is on or before the training cutoff."
             )
-        picks = make_picks(card.loc[upcoming & ~too_old], lm, now)
-    log, added = append_picks(Path(args.log), picks)
-    graded = grade_log(Path(args.log), log, tables["fights"], now)
+        eligible = upcoming.loc[~too_old].reset_index(drop=True)
+        picks = make_picks(eligible, lm, now).join(eligible.filter(["id_1", "id_2"]))
+    path = Path(args.log)
+    if path.exists() and not picks.empty:
+        log, added = append_picks(path, picks, tables["fights"])
+    else:
+        log, added = append_picks(path, picks)
+    graded = grade_log(path, log, tables["fights"], now)
 
     bt = run_backtest(tables)
     written = site.build(Path(args.site), tables, bt, lm, graded, now, roster=card)

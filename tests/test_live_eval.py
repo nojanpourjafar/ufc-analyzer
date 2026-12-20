@@ -111,3 +111,19 @@ def test_too_few_events_give_no_interval():
     )  # fmt: skip
     block = score_live(picks, {"elo": "p_elo_1"})["elo"]
     assert block["events"] < MIN_EVENTS and "paired_vs_model" not in block
+
+
+def test_torn_files_scored_without_repair(tmp_path):
+    log, fights = build(tmp_path, BOUTS)
+    lines = log.with_suffix(".lines.csv")
+    lines.write_text(
+        "fight_id,fighter_1,fighter_2,later_ml_1,later_ml_2,later_p_market_1,later_logged_at\n"
+        "1,Ccc Three,Ddd Four,-150,130,0.58,2026-03-06T12:00:00Z\n"
+    )
+    log.write_bytes(log.read_bytes() + b"invalid,row\n")
+    for file in (log, lines):
+        file.write_bytes(file.read_bytes() + b'2,"torn')
+    before = {p.name: p.read_bytes() for p in tmp_path.iterdir()}
+    report = live_eval.evaluate(log, fights, NOW)
+    assert report["n"] == 3 and report["vs_later_market"]["n"] == 1
+    assert {p.name: p.read_bytes() for p in tmp_path.iterdir()} == before

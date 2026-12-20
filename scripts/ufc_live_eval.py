@@ -16,7 +16,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ufc_analyzer.evaluate import score_live
-from ufc_analyzer.live import BOUT_COLUMNS, grade, read_log
+from ufc_analyzer.live import grade, read_log, with_settlements
 
 MIN_N = 100  # below this the intervals are too wide to separate skill from luck
 BENCHMARKS = {
@@ -27,12 +27,8 @@ BENCHMARKS = {
 
 
 def decisive_picks(log_path: Path, fights: pd.DataFrame, now: pd.Timestamp) -> pd.DataFrame:
-    log = read_log(log_path)
-    settled = log_path.with_suffix(".settlements.csv")
-    if settled.exists() and settled.stat().st_size:  # read-only: grade() uses these to keep old results
-        prior = pd.read_csv(settled, dtype=dict.fromkeys(BOUT_COLUMNS, str))
-        log = log.merge(prior, how="left", on=BOUT_COLUMNS, validate="one_to_one")
-    graded = grade(log, fights, now)
+    log = read_log(log_path, repair=False)
+    graded = grade(with_settlements(log_path, log), fights, now)
     won = graded[graded["status"].isin(["won", "lost"])]  # draws have result 0.5 and are excluded
     return won.assign(
         p_model=won["p_1"], result=won["result_1"], date=won["start"].dt.tz_convert(None).dt.normalize()

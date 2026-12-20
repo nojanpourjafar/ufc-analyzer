@@ -15,7 +15,7 @@ from ufc_analyzer.backtest import Backtest
 from ufc_analyzer.evaluate import accuracy, log_loss
 from ufc_analyzer.features import FEATURES, SIDE_FEATURES, keyed_fights
 from ufc_analyzer.layout import page
-from ufc_analyzer.live import LiveModel, _bout_keys
+from ufc_analyzer.live import LiveModel, _same_pair
 
 ET = "America/New_York"
 DIVISIONS = ["Heavyweight", "Light Heavyweight", "Middleweight", "Welterweight", "Lightweight", "Featherweight",
@@ -127,9 +127,15 @@ def fight_card(r) -> str:
 
 def current_card(log: pd.DataFrame, now: pd.Timestamp, roster: pd.DataFrame | None = None) -> pd.DataFrame:
     """The picks of the latest event that started within the last day or hasn't started yet."""
+    if "current_id" in log:
+        log = log.assign(fight_id=log["current_id"])
     if roster is not None:
-        active = set(_bout_keys(roster))
-        log = log.loc[[key in active for key in _bout_keys(log)]]
+        active = {r.fight_id: r for r in roster.itertuples()}
+        titles = [
+            active[p.fight_id].event if p.fight_id in active and _same_pair(p, active[p.fight_id]) else None
+            for p in log.itertuples()
+        ]
+        log = log.assign(event=titles).dropna(subset=["event"])
     recent = log[log["start"] >= now - pd.Timedelta(days=1)]
     if recent.empty:
         return recent
@@ -137,8 +143,6 @@ def current_card(log: pd.DataFrame, now: pd.Timestamp, roster: pd.DataFrame | No
     # ESPN may rename an event between runs: bouts within 12 h of the opener are the same card
     same = (log["event"] == first.event) | ((log["start"] - first.start).abs() <= pd.Timedelta(hours=12))
     card = log[same].drop_duplicates("fight_id", keep="last")  # the latest pairing per bout
-    if roster is not None and len(roster):
-        card = card.assign(event=roster["event"].iloc[0])
     order = card["bout_order"].rank(ascending=False, method="first").astype(int) - 1
     card = card.assign(rank_from_top=order, weight_class=card["weight_class"].astype(object).fillna(""))
     return card.sort_values("rank_from_top")

@@ -32,6 +32,7 @@ VERSION_COLUMNS = ["model_version", "train_cutoff", "inputs_sha", "logged_at"]
 LOG_COLUMNS = LEGACY_COLUMNS + VERSION_COLUMNS
 UTC_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 BOUT_COLUMNS = ["fight_id", "fighter_1", "fighter_2"]
+SCHEDULE_COLUMNS = ["current_id", "current_start", "current_event", "id_1", "id_2"]
 LINE_COLUMNS = ["later_ml_1", "later_ml_2", "later_p_market_1", "later_logged_at"]
 
 # Reasons shown with a pick: (expected sign, wording for the fighter it favours). A feature is only
@@ -202,23 +203,45 @@ def _person(name: str) -> str:
     return name_key(re.sub(r"[\s,]+(jr|sr|ii|iii|iv)\.?\s*$", "", plain.strip(), flags=re.IGNORECASE))
 
 
-def _is_repeat(picks: pd.DataFrame, log: pd.DataFrame) -> pd.Series:
-    """Picks for a bout already logged, or listed twice in this batch, under another name spelling or date.
+def _athletes(row) -> frozenset[str] | None:
+    ids = (getattr(row, "id_1", None), getattr(row, "id_2", None))
+    return frozenset(map(str, ids)) if all(pd.notna(i) for i in ids) else None
 
-    A logged pair on the same start with a new fight id stays a new pick (the log contract); a moved start does not.
-    """
-    seen = [
-        (frozenset((_person(a), _person(b))), s, i, False)
-        for a, b, s, i in zip(log["fighter_1"], log["fighter_2"], log["start"], log["fight_id"])
-    ]
-    flags = []
-    frame = picks.assign(start=pd.to_datetime(picks["start"], utc=True))
-    for a, b, s, i in zip(frame["fighter_1"], frame["fighter_2"], frame["start"], frame["fight_id"]):
-        pair = frozenset((_person(a), _person(b)))
-        near = [(t, j, mine) for p, t, j, mine in seen if p == pair and abs(s - t) <= pd.Timedelta(days=7)]
-        flags.append(any(mine or j == i or t != s for t, j, mine in near))
-        seen.append((pair, s, i, True))
-    return pd.Series(flags, index=picks.index)
+
+def _same_pair(a, b) -> bool:
+    left, right = _athletes(a), _athletes(b)
+    if left and right:
+        return left == right
+    return {_person(a.fighter_1), _person(a.fighter_2)} == {_person(b.fighter_1), _person(b.fighter_2)}
+
+
+def _prior(pick, rows, *, batch=False):
+    if pd.isna(pick.start):
+        return None
+    for row in rows:
+        if pd.isna(row.start) or abs(pick.start - row.start) > pd.Timedelta(days=7):
+            continue
+        same_id = pick.fight_id == getattr(row, "current_id", row.fight_id)
+        # A new id at exactly the same start is distinct across runs, but not within one feed.
+        if pd.notna(getattr(row, "result_1", None)) or (
+            not batch and not same_id and pick.start == row.start
+        ):
+            continue
+        if _same_pair(pick, row):
+            return row
+    return None
+
+
+def _is_repeat(picks: pd.DataFrame, log: pd.DataFrame | None = None) -> pd.Series:
+    """Collapse the incoming batch before removing bouts already in the archive."""
+    seen, flags = [], []
+    logged = list(log.itertuples()) if log is not None else []
+    for pick in picks.assign(start=pd.to_datetime(picks["start"], utc=True)).itertuples():
+        duplicate = _prior(pick, seen, batch=True) is not None
+        flags.append(duplicate or _prior(pick, logged) is not None)
+        if not duplicate:
+            seen.append(pick)
+    return pd.Series(flags, index=picks.index, dtype=bool)
 
 
 def _replace_bytes(path: Path, data: bytes) -> None:
@@ -233,7 +256,7 @@ def _replace_bytes(path: Path, data: bytes) -> None:
             tmp.unlink(missing_ok=True)
 
 
-def _read_csv(path: Path) -> pd.DataFrame:
+def _read_csv(path: Path, *, repair: bool) -> pd.DataFrame:
     raw = path.read_bytes()
     stream = BytesIO(raw)
     records = csv.reader((line.decode() for line in stream), strict=True)
@@ -251,6 +274,8 @@ def _read_csv(path: Path) -> pd.DataFrame:
         except (UnicodeDecodeError, csv.Error):
             if stream.tell() != len(raw):
                 raise
+            if not repair:
+                break
             tail = raw[start:]
             _replace_bytes(path.with_suffix(f".quarantine-{sha256(tail).hexdigest()}.bin"), tail)
             _replace_bytes(path, raw[:start])
@@ -272,11 +297,11 @@ def _numbers(column: pd.Series) -> pd.Series:
     return column.map(parse).astype(float).where(pd.to_numeric(column, errors="coerce").notna())
 
 
-def read_log(path: Path) -> pd.DataFrame:
+def read_log(path: Path, *, repair: bool = True) -> pd.DataFrame:
     if not path.exists() or path.stat().st_size == 0:
         return pd.DataFrame(columns=LOG_COLUMNS + LINE_COLUMNS)
     text_columns = ["fight_id", "event", "fighter_1", "fighter_2"]
-    log = _read_csv(path)
+    log = _read_csv(path, repair=repair)
     # Old writers also emitted full-width rows with four empty version fields.
     complete = log.pop("_width").isin([len(LEGACY_COLUMNS), len(LOG_COLUMNS)])
     log = log.reindex(columns=LOG_COLUMNS)
@@ -307,7 +332,7 @@ def read_log(path: Path) -> pd.DataFrame:
         & log["inputs_sha"].astype("string").str.fullmatch("[0-9a-f]{64}", na=False)
         & pd.to_datetime(log["logged_at"], format=UTC_FORMAT, errors="coerce").notna()
     )
-    if not valid.all():
+    if repair and not valid.all():
         # Keep the original bytes in the append-only log, and snapshot rejected rows once per sidecar.
         _replace_bytes(path.with_suffix(".quarantine.csv"), log.loc[~valid].to_csv(index=False).encode())
     log = log.assign(start=start, p_1=p_1, p_elo_1=p_elo_1, bout_order=order).loc[valid]
@@ -315,10 +340,21 @@ def read_log(path: Path) -> pd.DataFrame:
         log[column] = log[column].map(flags)
     # a bout an old file holds twice (fighters flipped) counts once, the first pick; the file is untouched
     log = log.loc[~pd.Series(_bout_keys(log), index=log.index).duplicated()]
+    schedule = path.with_suffix(".schedule.csv")
+    if schedule.exists() and schedule.stat().st_size:
+        moves = _read_csv(schedule, repair=repair)
+        moves["current_start"] = pd.to_datetime(moves["current_start"], utc=True, errors="coerce")
+        moves = moves.dropna(subset=["current_start", "current_id"]).drop_duplicates(
+            BOUT_COLUMNS, keep="last"
+        )
+        log = log.merge(moves[BOUT_COLUMNS + SCHEDULE_COLUMNS], how="left", on=BOUT_COLUMNS)
+        log["start"] = log.pop("current_start").fillna(log["start"])
+        log["event"] = log.pop("current_event").fillna(log["event"])
+        log["current_id"] = log["current_id"].fillna(log["fight_id"])
     lines_path = path.with_suffix(".lines.csv")
     if not lines_path.exists() or not lines_path.stat().st_size:
-        return log.reindex(columns=LOG_COLUMNS + LINE_COLUMNS)
-    lines = _read_csv(lines_path).drop(columns="_width")
+        return log.reindex(columns=[*log.columns, *LINE_COLUMNS])
+    lines = _read_csv(lines_path, repair=repair).drop(columns="_width")
     for column in LINE_COLUMNS[:3]:
         lines[column] = _numbers(lines[column])
     lines = lines.dropna()
@@ -365,20 +401,45 @@ def _append_lines(path: Path, log: pd.DataFrame, picks: pd.DataFrame) -> bool:
     return bool(rows)
 
 
-def append_picks(path: Path, picks: pd.DataFrame) -> tuple[pd.DataFrame, int]:
-    """Add picks for fights not yet in the log; existing rows are never rewritten. Returns (log, added)."""
+def append_picks(
+    path: Path, picks: pd.DataFrame, fights: pd.DataFrame | None = None
+) -> tuple[pd.DataFrame, int]:
+    """Append first forecasts only. Schedule changes stay keyed to the original forecast."""
     log = read_log(path)
-    # keyed on the fighters too: a late replacement keeps ESPN's fight id but is a new fight to predict
-    seen = set(_bout_keys(log))
-    keys = pd.Series(_bout_keys(picks), index=picks.index)
-    new = picks.loc[~keys.isin(seen) & ~keys.duplicated()]
-    new = new.loc[~_is_repeat(new, log)] if len(new) else new
+    if picks.empty:
+        return log, 0
+    picks = picks.assign(start=pd.to_datetime(picks["start"], utc=True)).dropna(subset=["start"])
+    batch = picks.loc[~_is_repeat(picks)]
+    prior = with_settlements(path, log)
+    if fights is not None and len(prior):
+        # Only recent bouts can be mistaken for a rematch before this run writes settlements.
+        recent = prior["start"] >= batch["start"].min() - pd.Timedelta(days=7)
+        if recent.any():
+            graded = grade(prior.loc[recent], fights, pd.Timestamp.now(tz="UTC"))
+            prior = prior.assign(result_1=graded["result_1"])
+    rows = list(prior.itertuples())
+    exact = dict(zip(_bout_keys(prior), rows))
+    additions, updates = [], []
+    for key, pick in zip(_bout_keys(batch), batch.itertuples()):
+        first = exact.get(key) or _prior(pick, rows)
+        additions.append(first is None)
+        original = first or pick
+        old = (getattr(original, "current_id", original.fight_id), original.start, original.event)
+        current = (pick.fight_id, pick.start, pick.event)
+        if old != current or (_athletes(pick) and not _athletes(first)):
+            source = pick if _athletes(pick) else original
+            ids = (getattr(source, "id_1", None), getattr(source, "id_2", None))
+            updates.append((original.fight_id, original.fighter_1, original.fighter_2, *current, *ids))
+    new = batch.loc[additions]
     updated = _append_lines(path, log, picks)
-    if new.empty:
-        return (read_log(path) if updated else log), 0
-    path.parent.mkdir(parents=True, exist_ok=True)
-    _append_csv(path, new.reindex(columns=LOG_COLUMNS))
-    return read_log(path), len(new)
+    if len(new):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _append_csv(path, new.reindex(columns=LOG_COLUMNS))
+    if updates:
+        _append_csv(
+            path.with_suffix(".schedule.csv"), pd.DataFrame(updates, columns=BOUT_COLUMNS + SCHEDULE_COLUMNS)
+        )
+    return (read_log(path) if updated or updates or len(new) else log), len(new)
 
 
 def grade(log: pd.DataFrame, fights: pd.DataFrame, now: pd.Timestamp) -> pd.DataFrame:
@@ -422,13 +483,18 @@ def grade(log: pd.DataFrame, fights: pd.DataFrame, now: pd.Timestamp) -> pd.Data
     return log.assign(result_1=results, status=status)
 
 
+def with_settlements(path: Path, log: pd.DataFrame) -> pd.DataFrame:
+    settlements = path.with_suffix(".settlements.csv")
+    if not settlements.exists() or not settlements.stat().st_size:
+        return log
+    prior = pd.read_csv(settlements, dtype=dict.fromkeys(BOUT_COLUMNS, str))
+    return log.merge(prior, how="left", on=BOUT_COLUMNS, validate="one_to_one")
+
+
 def grade_log(path: Path, log: pd.DataFrame, fights: pd.DataFrame, now: pd.Timestamp) -> pd.DataFrame:
     """Carry settlements between builds without rewriting the original forecasts."""
     settlements = path.with_suffix(".settlements.csv")
-    if settlements.exists():
-        prior = pd.read_csv(settlements, dtype=dict.fromkeys(BOUT_COLUMNS, str))
-        log = log.merge(prior, how="left", on=BOUT_COLUMNS, validate="one_to_one")
-    graded = grade(log, fights, now)
+    graded = grade(with_settlements(path, log), fights, now)
     settled = graded.loc[graded.status.isin(["won", "lost", "draw"]), BOUT_COLUMNS + ["status", "result_1"]]
     if not settled.empty or settlements.exists():
         _replace_bytes(settlements, settled.to_csv(index=False).encode())
