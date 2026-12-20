@@ -1,13 +1,14 @@
 """Offline checks for the shared layout and pre-fight site data."""
 
 import json
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
 
 from ufc_analyzer.backtest import Backtest
 from ufc_analyzer.layout import page
-from ufc_analyzer.site import current_card, fight_card, next_json, timemachine_page
+from ufc_analyzer.site import current_card, fight_card, index_page, next_json, timemachine_page
 
 NOW = pd.Timestamp("2030-02-03T20:00Z")
 EVENT = 'UFC <Toronto> & "Friends\' Night"'
@@ -114,3 +115,27 @@ def test_timemachine_page_embeds_newest_events_first_with_names_and_odds():
         ["2020-02-01", EVENT, [[FIGHTER, "Riley Lee", 0.654, 0.61, None, 1]]],
         ["2020-01-04", "UFC January", [["Alex Smith", "Sam Jones", 0.457, 0.402, 0.548, 0]]],
     ]
+
+
+def test_home_compares_only_matched_fights(pick_log):
+    scored = pd.DataFrame(
+        {
+            "date": pd.to_datetime(["2018-12-01", "2020-02-01", "2019-01-05"]),
+            "result": [1, 1, 1],
+            "p_model": [0.9, 0.6, 0.3],
+            "p_elo": [0.9, 0.3, 0.3],
+        }
+    )
+    matched = scored.iloc[1:].assign(p_market=0.8)
+    bt = Backtest(scored, matched, pd.DataFrame(), 32)
+    lm = SimpleNamespace(n_fights=3, trained_through=NOW)
+    hero, track = index_page(pick_log, bt, lm, NOW).split("Track record")
+    for section in (hero, track):
+        assert "2 matched fights" in section and "2019-01-05 to 2020-02-01" in section
+        assert "50.0%" in section and "bookmakers 100.0%" in section
+        assert "66.7%" not in section
+    assert "Elo alone 0.0%" in track
+
+    bt.matched = matched.iloc[:0]
+    html = index_page(pick_log, bt, lm, NOW)
+    assert "No matched fights" in html and "nan%" not in html

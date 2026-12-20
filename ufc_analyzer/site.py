@@ -60,22 +60,45 @@ def division(weight_class: str) -> str | None:
 # ---------------------------------------------------------------- next card
 
 
+NO_LINE = "No line at prediction time"
+
+
+def _forecast(r) -> str:
+    version = getattr(r, "model_version", None)
+    label = (
+        f"Model {escape(str(version))}" if pd.notna(version) and str(version).strip() else "legacy forecast"
+    )
+    timestamp = pd.to_datetime(getattr(r, "logged_at", None), utc=True, errors="coerce")
+    if pd.isna(timestamp):
+        timestamp = pd.to_datetime(getattr(r, "predicted_at", None), utc=True, errors="coerce")
+    return f"Picked {timestamp:%Y-%m-%d %H:%M:%S} UTC &middot; {label}" if pd.notna(timestamp) else label
+
+
+def _debuts(r) -> str:
+    return "".join(
+        f'<div class="note">{escape(name)} &middot; possible UFC debut</div>'
+        for name, known in (
+            (r.fighter_1, getattr(r, "known_1", None)),
+            (r.fighter_2, getattr(r, "known_2", None)),
+        )
+        if pd.notna(known) and not known
+    )
+
+
+def _edges(r) -> str:
+    return "".join(
+        f'<p class="edge"><b>{escape(n)}</b>: {escape(e)}</p>'
+        for n, e in ((r.fighter_1, getattr(r, "edge_1", None)), (r.fighter_2, getattr(r, "edge_2", None)))
+        if isinstance(e, str) and e
+    )
+
+
 def fight_card(r) -> str:
     fav_1 = r.p_1 >= 0.5
     pick, p = (r.fighter_1, r.p_1) if fav_1 else (r.fighter_2, 1 - r.p_1)
     p_elo = r.p_elo_1 if fav_1 else 1 - r.p_elo_1
     p_mkt = r.p_market_1 if fav_1 else 1 - r.p_market_1
     slot = {0: "Main event", 1: "Co-main"}.get(r.rank_from_top, "")
-    pills = "".join(
-        f'<span class="pill">{escape(n.split()[-1])}: UFC debut</span>'
-        for n, known in ((r.fighter_1, r.known_1), (r.fighter_2, r.known_2))
-        if not known
-    )
-    edges = "".join(
-        f'<p class="edge"><b>{escape(n)}</b>: {escape(e)}</p>'
-        for n, e in ((r.fighter_1, r.edge_1), (r.fighter_2, r.edge_2))
-        if isinstance(e, str) and e
-    )
     result = ""
     if r.status in ("won", "lost", "draw"):
         winner = r.fighter_1 if r.result_1 == 1 else r.fighter_2
@@ -89,7 +112,6 @@ def fight_card(r) -> str:
         result = (
             f'<div class="result {cls}">{mark}{"" if r.status == "draw" else f": {escape(winner)} won"}</div>'
         )
-    pills_row = f'<div style="display:flex;gap:6px;flex-wrap:wrap">{pills}</div>' if pills else ""
     top = f"<span>{escape(str(r.weight_class))}</span>{f'<span class=pill>{slot}</span>' if slot else ''}"
     return f"""<article class="game">
 <div class="game-top">{top}</div>
@@ -97,9 +119,9 @@ def fight_card(r) -> str:
 <div class="pick"><span class="team-name">{escape(pick)}</span><span class="big">{pct(p)}</span><span class="label">to win</span></div>
 {meter(p)}
 <dl class="odds"><div><dt>Model</dt><dd>{pct(p)}</dd></div><div><dt>Elo only</dt><dd>{pct(p_elo)}</dd></div>
-<div><dt>Market</dt><dd>{pct(p_mkt)}</dd></div></dl>
-{edges}{pills_row}{result}
-<p class="note">Picked {escape(str(r.predicted_at).replace("T", " ").rstrip("Z"))} UTC</p>
+<div><dt>Market</dt><dd>{pct(p_mkt) if pd.notna(p_mkt) else NO_LINE}</dd></div></dl>
+{_edges(r)}{_debuts(r)}{result}
+<p class="note">{_forecast(r)}</p>
 </article>"""
 
 
@@ -141,33 +163,28 @@ def _bar(label: str, p: float, cls: str = "") -> str:
 def main_event(r) -> str:
     """The focal card: the pick, with the model's probability set against the market's."""
     pick, other, p, p_elo, p_mkt = _sides(r)
-    mkt = (
-        _bar("Market", p_mkt, "mkt")
-        if pd.notna(p_mkt)
-        else '<p class="note cmp-none">No market line yet. It is added when ESPN posts one.</p>'
-    )
+    mkt = _bar("Market", p_mkt, "mkt") if pd.notna(p_mkt) else f'<p class="note cmp-none">{NO_LINE}</p>'
     return f"""<article class="focal"><h2 class="focal-h">Main event <span>{escape(str(r.weight_class))}</span></h2>
 <div class="matchup">{escape(r.fighter_1)}<span class="vs">vs</span>{escape(r.fighter_2)}</div>
 <div class="focal-pick"><span class="big">{pct(p)}</span><span>Model picks <b>{escape(pick)}</b> to beat {escape(other)}</span></div>
 <p class="note cmp-cap">Chance {escape(pick)} wins</p>
 {_bar("Model", p)}{mkt}{_bar("Elo only", p_elo, "elo")}
-{_result_mark(r)}</article>"""
+{_debuts(r)}{_edges(r)}{_result_mark(r)}
+<p class="note">{_forecast(r)}</p></article>"""
 
 
 def lineup_row(r, market: bool) -> str:
     pick, _, p, _, p_mkt = _sides(r)
     names = [f"<b>{escape(n)}</b>" if n == pick else escape(n) for n in (r.fighter_1, r.fighter_2)]
-    edges = "".join(
-        f'<p class="edge"><b>{escape(n)}</b>: {escape(e)}</p>'
-        for n, e in ((r.fighter_1, r.edge_1), (r.fighter_2, r.edge_2))
-        if isinstance(e, str) and e
-    )
+    edges = _edges(r)
+    missing = f" &middot; {NO_LINE}" if pd.isna(p_mkt) else ""
     why = f"<details><summary>Why</summary>{edges}</details>" if edges else ""
     slot = "Co-main &middot; " if r.rank_from_top == 1 else ""
     mkt = f'<span class="row-p">{pct(p_mkt)}</span>' if market else ""
     return (
         f'<li class="row"><div class="row-m"><span class="row-wc">{slot}{escape(str(r.weight_class))}</span>'
-        f'{names[0]}<span class="vs">vs</span>{names[1]} {_result_mark(r)}{why}</div>'
+        f'{names[0]}<span class="vs">vs</span>{names[1]} {_result_mark(r)}{_debuts(r)}'
+        f'<div class="note">{_forecast(r)}{missing}</div>{why}</div>'
         f'<span class="row-p">{pct(p)}</span>{mkt}</li>'
     )
 
@@ -175,10 +192,20 @@ def lineup_row(r, market: bool) -> str:
 def index_page(
     log: pd.DataFrame, bt: Backtest, lm: LiveModel, now: pd.Timestamp, roster: pd.DataFrame | None = None
 ) -> str:
-    s, m = bt.scored, bt.matched
-    acc = accuracy(s["p_model"].to_numpy(), s["result"].to_numpy())
-    acc_elo = accuracy(s["p_elo"].to_numpy(), s["result"].to_numpy())
-    acc_mkt = accuracy(m["p_market"].to_numpy(), m["result"].to_numpy())
+    m = bt.matched
+    comparison = "No matched fights with odds"
+    backtest = f"<dt>Backtest accuracy</dt><dd>{comparison}</dd>"
+    if not m.empty:
+        y = m["result"].to_numpy()
+        acc = accuracy(m["p_model"].to_numpy(), y)
+        acc_elo = accuracy(m["p_elo"].to_numpy(), y)
+        acc_mkt = accuracy(m["p_market"].to_numpy(), y)
+        sample = f"{len(m):,} matched fights, {m['date'].min():%Y-%m-%d} to {m['date'].max():%Y-%m-%d}"
+        comparison = f"Backtest on {sample} &middot; model {acc:.1%} vs bookmakers {acc_mkt:.1%}"
+        backtest = (
+            f"<dt>Backtest accuracy on {sample}</dt><dd>Model {acc:.1%}</dd>"
+            f"<dd>Elo alone {acc_elo:.1%} &middot; bookmakers {acc_mkt:.1%}</dd>"
+        )
     graded = log[log["status"].isin(["won", "lost"])]
     won = int((graded["status"] == "won").sum())
     record_tile = (
@@ -221,12 +248,12 @@ def index_page(
                 f"<dd>{escape(name)}</dd><dd>model {pct(pm)}, market {pct(pk)}</dd></div>"
             )
     live = f"{won}–{len(graded) - won} live" if len(graded) else "No graded picks yet"
-    status = f'<p class="status">{live} &middot; backtest {acc:.1%} against bookmakers at {acc_mkt:.1%}</p>'
+    status = f'<p class="status">{live} &middot; {comparison}</p>'
     return f"""<section class="hero">{hero}{status}</section>
 <section class="section">{body}</section>
 <section class="section"><h2 class="lineup-h">Track record</h2>
 <dl class="strip">
-<div><dt>Backtest accuracy, {len(s):,} fights</dt><dd>{acc:.1%}</dd><dd>Elo alone {acc_elo:.1%} &middot; bookmakers {acc_mkt:.1%}</dd></div>
+<div>{backtest}</div>
 <div><dt>Live record</dt>{record_tile}</div>
 {disagree}
 </dl>
@@ -375,11 +402,12 @@ def record_page(log: pd.DataFrame, bt: Backtest) -> str:
             "won": '<span class="ok" title="Won"><span aria-hidden="true">✓</span><span class="sr">Won</span></span>',
             "lost": '<span class="miss" title="Lost"><span aria-hidden="true">✗</span><span class="sr">Lost</span></span>',
         }.get(r.status, f'<span class="note">{escape(r.status.replace("_", " "))}</span>')
+        market = pct(flip(r.p_market_1)) if pd.notna(r.p_market_1) else NO_LINE
         return (
             f"<tr role=row><td role=cell class=d>{r.start.tz_convert(ET):%b %d}</td><td role=cell class=f>{escape(r.fighter_1)} vs {escape(r.fighter_2)}</td>"
-            f"<td role=cell class=p>{escape(pick)}</td><td role=cell class='num m' data-label=Model>{pct(flip(r.p_1))}</td>"
+            f"<td role=cell class=p>{escape(pick)}<br><small>{_forecast(r)}</small></td><td role=cell class='num m' data-label=Model>{pct(flip(r.p_1))}</td>"
             f"<td role=cell class='num e' data-label=Elo>{pct(flip(r.p_elo_1))}</td>"
-            f"<td role=cell class='num k' data-label=Market>{pct(flip(r.p_market_1))}</td><td role=cell class=r>{mark}</td></tr>"
+            f"<td role=cell class='num k' data-label=Market>{market}</td><td role=cell class=r>{mark}</td></tr>"
         )
 
     shown = log[log["status"] != "pending"].sort_values("start", ascending=False)
@@ -638,21 +666,22 @@ def about_page(bt: Backtest) -> str:
 <p>The question: from public data only, how well can you call a UFC fight before it happens, and is that good enough to
 beat the bookmakers? The answer: <b>{acc(s, "p_model"):.1%}</b> over {len(s):,} fights since 2010, against
 {acc(s, "p_elo"):.1%} for plain Elo ratings, and no, the bookmakers are still clearly better.</p>
-<div class="callout">Every number on this site comes from a walk-forward test: each year is predicted by a model fitted only on
-earlier years, so nothing from the future leaks in.</div>
+<div class="callout">Each annual fit uses earlier years. But we chose features after reviewing this history,
+and current profiles can include information missing on fight night. Future cards will give a cleaner test.</div>
 {picture("scoreboard", "Accuracy and log loss of coin flip, Elo, model and market")}
 <h2>What goes in</h2>
-<p>Results, per-round fight stats and fighter profiles for every UFC fight since 1993 come from ufcstats.com. For each
-fight the model describes both fighters using only their <i>earlier</i> fights: an Elo rating, age, reach and height, strikes
-landed and absorbed per minute, accuracy and defence, takedowns, control time, finish rates, experience, recent form and
-time since the last fight. It then learns how much each difference matters with a regularised logistic regression. Height, reach
-and birth date come from each fighter's current profile, not as of the fight, so a later profile edit can reach back into the
-backtest (live picks are not affected).</p>
-<h2>Three traps it avoids</h2>
+<p>Results, per-round fight stats and fighter profiles for every UFC fight since 1993 come from ufcstats.com. Earlier fights
+supply Elo ratings, striking and grappling rates, experience, recent form and time since the last fight. Current fighter
+profiles supply height, reach and birth date for calculating age at the fight. A regularised logistic regression learns
+how much each difference between fighters matters.</p>
+<p>In a 2026-12-19 check on 7,620 decisive fights, refitting without profiles raised log loss from 0.65395 to 0.66384
+(lower is better). That measures the value of all three profile inputs together. It cannot tell us how much came
+from later edits. <a href="https://github.com/nojanpourjafar/ufc-analyzer/blob/main/docs/MODEL_CARD.md#profile-sensitivity">Reproduce the comparison</a>.</p>
+<h2>Backtest safeguards</h2>
 <ul><li><b>Winner-first ordering.</b> ufcstats.com lists the winner first in about 64% of fights. Keep that order and a model
 "learns" to pick the first name. Fighters are put in alphabetical order before anything else.</li>
 <li><b>Same-night leaks.</b> Every fight on a card is predicted before any result from that card updates a rating.</li>
-<li><b>Tuning on the test.</b> Even the Elo K factor is chosen from earlier years only.</li></ul>
+<li><b>Elo tuning.</b> Only earlier years inform the choice of K.</li></ul>
 <h2>What matters</h2>
 {picture("features", "Model weights per feature")}
 <p>Elo carries the most weight, then age: with everything else equal, the younger fighter has a real edge. Absorbing
@@ -670,8 +699,8 @@ wherever it disagreed with the market by 5 points or more would have lost {-bets
 about injuries, camp changes, weight cuts and fights outside the UFC, none of which is in public stats.</p>
 {picture("bankroll", "Cumulative paper betting profit")}
 <h2>Going live</h2>
-<p>A scheduled job predicts every upcoming card with the same model, records the DraftKings line next to each pick, commits
-both before the first fight, and grades them the day after. The <a href="record.html">record</a> builds up one card at a
+<p>A scheduled job saves each pick before the card along with the DraftKings line if available.
+It keeps the original snapshot even if odds appear later and grades picks the day after. The <a href="record.html">record</a> builds up one card at a
 time.</p>
 <p class="note">Code, data sources and tests: <a href="https://github.com/nojanpourjafar/ufc-analyzer">github.com/nojanpourjafar/ufc-analyzer</a>.</p>
 </div>"""

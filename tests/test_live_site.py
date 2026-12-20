@@ -160,8 +160,32 @@ def test_site_builds_every_page(tmp_path):
     } <= names
     index = (tmp_path / "index.html").read_text()
     assert "UFC 999: A vs. B" in index and "F000" in index
+    assert "No line at prediction time" in index and "when ESPN posts one" not in index
+    assert "2030-01-05 20:00:00 UTC" in index
     assert json.loads((tmp_path / "api" / "next.json").read_text())["fights"][0]["status"] == "pending"
     # the matchup tool's embedded model must parse as JSON
     html = (tmp_path / "matchup.html").read_text()
     blob = html.split('id="model-data">')[1].split("</script>")[0]
     assert len(json.loads(blob)["coef"]) == len(json.loads(blob)["features"])
+
+
+def test_case_study_discloses_profile_sensitivity():
+    html = site.about_page(run_backtest(_tables(), first_year=2008))
+    assert "nothing from the future leaks in" not in html
+    assert "current profiles" in html and "chose features after" in html
+    assert "without profiles" in html and "0.65395" in html and "0.66384" in html
+    assert "7,620" in html and "MODEL_CARD.md" in html
+
+
+def test_record_keeps_version_and_time_per_pick():
+    tables = _tables()
+    now = pd.Timestamp("2030-01-05T20:00Z")
+    card = parse_card(SCOREBOARD).assign(ml_1=np.nan, ml_2=np.nan)
+    old = make_picks(card, train_live(tables), now).assign(
+        status="no result", model_version=np.nan, logged_at=np.nan
+    )
+    new = old.assign(model_version="v2", logged_at="2030-01-05T20:01:02+00:00")
+    html = site.record_page(pd.concat([old, new]), run_backtest(tables, first_year=2008))
+    assert "legacy forecast" in html and "2030-01-05 20:00:00 UTC" in html
+    assert "v2" in html and "2030-01-05 20:01:02 UTC" in html
+    assert html.count("No line at prediction time") == 2
