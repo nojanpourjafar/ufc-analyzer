@@ -29,6 +29,27 @@ We ran `run_backtest` before and after on 7,620 decisive bouts at 658 events fro
 | Brier score | 0.23368 [0.23096, 0.23649] | 0.23081 [0.22785, 0.23387] | −0.00288 [−0.00421, −0.00149] |
 | Accuracy (%) | 60.64 [59.50, 61.73] | 61.85 [60.71, 62.97] | +1.21 pp [+0.39, +2.02] |
 
+### Profile sensitivity
+
+We used current profiles because we lack fight-night snapshots. Later additions or corrections can affect a historical prediction. We also chose features after reviewing the same history, so the annual training cutoff alone cannot rule out bias.
+
+On 2026-12-19 we refit the model without profiles on the same 7,620 decisive fights. Log loss rose from **0.65395** with profiles to **0.66384** without them (lower is better). This measures sensitivity to removing age, height and reach together. It cannot isolate the effect of later edits. The full-model baseline here comes from this paired rerun, which differs slightly from the earlier 0.65388 above.
+
+Run from the repository root with the local CSVs and code at `f1f6480`. The SHA-256 prefixes for `fights.csv`, `fight_stats.csv` and `fighters.csv` were `3a41053723da`, `ebb336cf0294` and `80e2e779946a`. Refreshing the inputs can change the scores.
+
+```python
+from ufc_analyzer.backtest import run_backtest
+from ufc_analyzer.data import load_tables
+from ufc_analyzer.evaluate import log_loss
+
+tables = load_tables()
+profiles = tables["fighters"]
+for fighters in (profiles, profiles.iloc[:0]):
+    scored = run_backtest(dict(tables, fighters=fighters)).scored
+    loss = log_loss(scored.p_model.to_numpy(), scored.result.to_numpy())
+    print(len(scored), f"{loss:.5f}")
+```
+
 ### Calibration at high probabilities
 
 Bins use fighter A's predicted win probability, including the lower endpoint. Membership changes with the model. Only 10 of the 15 fighters assigned at least 90% by the revised model won.
