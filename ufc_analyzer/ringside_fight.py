@@ -5,6 +5,7 @@ import math
 import time
 from threading import Lock
 from types import SimpleNamespace
+from typing import Any, Literal, NotRequired, TypedDict
 
 import numpy as np
 
@@ -19,7 +20,47 @@ MOVE = 0.02  # a mid-to-mid price move this big (dollars) counts as the market r
 METHODS = {"Submission": "sub", "KO/TKO/DQ": "ko"}
 
 
-def rank(probs, quotes, now, replay=False):
+class Quote(TypedDict):
+    """One stored or live two-sided price; the dict shape the HTTP layer sends unchanged."""
+
+    ts: float
+    bid: float
+    ask: float
+    size: float
+    status: str
+    close: NotRequired[float]
+    ticker: NotRequired[str | None]
+
+
+class Reason(TypedDict):
+    list: str | None
+    model_p: float
+    price: float
+    text: str
+    edge: NotRequired[float]
+
+
+class Trade(TypedDict):
+    """A paper-ledger row as `paper.Ledger.trade` returns it."""
+
+    ts: float
+    clock: str
+    action: Literal["buy", "sell"]
+    side: str
+    ticker: str
+    qty: int
+    price: float
+    fee: float
+    reason: Reason
+
+
+Quotes = dict[str, Quote]
+Payouts = dict[str, float]  # settlement inputs: contract ticker -> dollars paid per contract
+
+
+def rank(
+    probs: dict[str, float], quotes: Quotes, now: float, replay: bool = False
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     rows = []
     for side, q in quotes.items():
         if now >= q.get("close", math.inf) or not Book([q]).at(now, 59 if replay else 5):
@@ -43,7 +84,7 @@ def rank(probs, quotes, now, replay=False):
     )
 
 
-def buy_ask(p):
+def buy_ask(p: float) -> int | None:
     """Highest ask in cents that still clears the five-point net margin, or None."""
     for cents in range(98, 0, -1):
         limit = (cents + 1) / 100
@@ -52,7 +93,7 @@ def buy_ask(p):
     return None
 
 
-def vision(now):
+def vision(now: float) -> dict[str, Any]:
     """Current vision-stage outputs. Placeholders stay marked untrained until real models replace them."""
     try:
         from ufc_analyzer.vision import stages
@@ -84,7 +125,9 @@ def vision(now):
     }
 
 
-def clock(plays: list[tuple[float, str, int]], now: float):
+def clock(
+    plays: list[tuple[float, str, int]], now: float
+) -> tuple[int, int, str, float | None, np.ndarray | None]:
     phase = "Waiting"
     n = 0
     seconds = 0
@@ -137,25 +180,26 @@ class Fight:
         self.pbp = json.loads(path.read_text()) if path.exists() else {}
         if any(day[:4] < w["cutoff"] for w in (self.weights, self.clock_weights, self.pbp) if w):
             raise ValueError("Weight cutoff after bout")
-        self.rounds = {}
-        self.plays = []
-        self.quotes = {}
-        self.receipts = {}
-        self.latency = {}
-        self.errors = {}
-        self.start = None
+        self.rounds: dict[int, tuple[float, np.ndarray]] = {}
+        self.plays: list[tuple[float, str, int]] = []
+        self.quotes: Quotes = {}
+        self.receipts: dict[str, float] = {}
+        self.latency: dict[str, Any] = {}
+        self.errors: dict[str, str] = {}
+        self.start: float | None = None
         self.lock = Lock()
-        self.stats = None
+        self.stats: np.ndarray | None = None
         self.cutoff = day
-        self.cached = None
-        self.end = None
-        self.ledger = None
+        self.cached: dict[str, Any] | None = None
+        self.end: float | None = None
+        self.ledger: paper.Ledger | None = None
         self.results = {}  # side -> "yes"/"no"/"scalar" from the winner markets
-        self.tickers = {}  # replay side -> contract ticker
-        self.payouts = {}  # contract ticker -> dollars paid per contract
-        self.methods = {}  # (side, "ko"/"sub") -> Book
+        self.tickers: dict[str, str | None] = {}  # replay side -> contract ticker
+        self.payouts: Payouts = {}  # contract ticker -> dollars paid per contract
+        self.books: dict[str, Book] = {}  # replay side -> quote book
+        self.methods: dict[tuple[str, str], Book] = {}  # (side, "ko"/"sub") -> Book
 
-    def method_view(self, now):
+    def method_view(self, now: float) -> dict[str, Any]:
         """KO and submission quotes per fighter, or the reason there is none."""
         if self.start is None:
             return {"note": "Live mode reads winner markets only, so no method prices.", "a": {}, "b": {}}
@@ -181,7 +225,7 @@ class Fight:
             view["note"] = "Method markets exist for this fight but no prices were stored for them."
         return view
 
-    def outcome(self):
+    def outcome(self) -> dict[str, str | None] | None:
         """Winner side and method from the stored settlements, or None where they are not stored."""
         won = [side for side, r in self.results.items() if r == "yes"]
         if len(won) != 1:
@@ -196,7 +240,7 @@ class Fight:
             method = "decision"
         return {"winner": winner, "method": method}
 
-    def settle(self):
+    def settle(self) -> None:
         """Once the replay reaches the official result, close open paper positions at what Kalshi paid."""
         if self.ledger is None or self.start is None or not self.payouts:
             return
@@ -205,17 +249,17 @@ class Fight:
         clock = f"R{s['n']} {left // 60}:{left % 60:02d}"
         self.ledger.settle(clock, self.end, payouts=self.payouts)
 
-    def market_tickers(self):
+    def market_tickers(self) -> dict[str, str | None]:
         if self.start is not None:
             return self.tickers
         return {side: q.get("ticker") for side, q in self.quotes.items()}
 
-    def rewind(self):
+    def rewind(self) -> None:
         """Start a new ledger session when the replay jumps back, so timelines never mix."""
         if self.ledger is not None and self.ledger.trades:
             self.ledger = self.ledger.fork()
 
-    def delays(self, marks, o):
+    def delays(self, marks: list[float], o: float) -> dict[str, Any]:
         """Per mark, seconds until the winner price moved by MOVE or more, using only quotes up to offset o."""
         rows = [q for q in self.books["a"].quotes.values() if q] if "a" in self.books else []
         now = self.at(o)
@@ -227,11 +271,11 @@ class Fight:
             "median": paper.median(got),
         }
 
-    def at(self, o):
+    def at(self, o: float) -> float:
         """Fight time for a replay offset, or now when live."""
         return min(self.end, self.start + o) if self.start is not None else time.time()
 
-    def state(self, now):
+    def state(self, now: float) -> dict[str, Any]:
         replay = self.start is not None
         n, seconds, phase, last, actions = clock(self.plays, now)
         ages = {k: round(now - v, 1) for k, v in self.receipts.items() if v <= now}
@@ -333,7 +377,7 @@ class Fight:
             "duration": self.end - self.start if replay and self.end else None,
         }
 
-    def paper(self, now=None):
+    def paper(self, now: float | None = None) -> dict[str, Any] | None:
         if self.ledger is None:
             return None
         state = self.state(self.at(now) if now is not None else time.time())
@@ -341,7 +385,7 @@ class Fight:
             {k: v["bid"] for k, v in state["market"].items()}, tickers=self.market_tickers()
         )
 
-    def trade(self, action, side, qty, source, o):
+    def trade(self, action: str, side: str, qty: int, source: str, o: float) -> Trade:
         """Paper fill at the server's own quote. The browser only names the side, size and list."""
         if self.ledger is None:
             raise ValueError("Paper ledger is off")
@@ -385,7 +429,7 @@ class Fight:
         self.ledger = ledger
         return row
 
-    def timeline(self, step=15):
+    def timeline(self, step: int = 15) -> dict[str, Any]:
         """Replay-only series for the whole-fight plot, from the same causal state used on screen."""
         if self.cached is None:
             points = []
