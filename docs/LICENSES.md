@@ -13,7 +13,7 @@ A generic person and pose detector locates bodies and joints. It knows nothing a
 
 What the files themselves show: each folder holds `deploy.json`, `detail.json`, `pipeline.json` and `end2end.onnx`, and `detail.json` names the mmpose 1.2.0 codebase and the checkpoint above. They contain **no licence text**, so the Apache-2.0 statement rests on the founder-approved download from OpenMMLab's official release and on upstream's published licence, not on a file here. RTMO-m was downloaded on 2026-12-18 from https://download.openmmlab.com/mmpose/v1/projects/rtmo/onnx_sdk/rtmo-m_16xb16-600e_body7-640x640-39e78cc4_20231211.zip; the sha256 above is the check for the file on disk. Weights are ignored by git (`*.onnx`) and not redistributed.
 
-`data/mobilenet.onnx` (an ImageNet-trained classifier) is also on disk and ignored by git. No code in this repository loads it and no fighting model may use it (see MODEL_CARD.md); its licence has not been checked, so it must not be redistributed or used.
+`data/mobilenet.onnx` (an ImageNet-trained classifier) is also on disk and ignored by git. The MobileNet loader has been deleted, a test fails if any code mentions it, and no fighting model may use it (see MODEL_CARD.md); its licence has not been checked, so it must not be redistributed or used.
 
 `data/models/broadcast_templates.npz` is not a third-party model: it holds crops of the supplied broadcasts that the score-bug reader matches against. It is local footage under the Footage section below, ignored by git, and never published.
 

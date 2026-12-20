@@ -55,14 +55,7 @@ Use one constant-frame-rate H.264 MP4 per fight under `data/videos/`, preferably
 [{"fight":"EXAMPLE","video":"example.mp4","year":2025,"rounds":[[12,312],[373,520]],"continuous":true,"reviewed":false}]
 ```
 
-```sh
-.venv/bin/python -m scripts.ufc_feedback scan
-.venv/bin/python -m scripts.ufc_feedback train
-```
-
-Run scan again after training and restart the monitor to load the model. Scan queues pre-2026 ESPN attempt neighborhoods and uncertain model windows. Without either source, start with manual marks. Training uses three causal samples at 1 Hz and pooled [MobileNet v2](https://github.com/onnx/models/blob/main/validated/vision/classification/mobilenet/model/mobilenetv2-7.onnx) features with class centroids. On a fresh machine save that ONNX file as `data/mobilenet.onnx` (SHA-256 `c1c513582d56afceff8516c73804e484c81c6a830712ab6d682253f4a3cd042f`, [repository license Apache 2.0](https://github.com/onnx/models/blob/main/LICENSE)). Weak ESPN attempts contribute at most 10% of the positive attempt centroid. Threats require trusted labels. Scores are uncalibrated whole-frame associations. Fighter identity through camera cuts is unverified.
-
-`data/vision_report.json` compares warnings to a 30-second periodic baseline by whole reviewed fight. A score of 0.5 triggers a warning with a 10-second cooldown. Each warning can match one onset 0–10 seconds later in the same round. Report precision, recall, false alarms per round and median lead time separately for possible and attempted submissions. No authorized clips or trusted marks were available. Only the pipeline ran on synthetic frames, with median warm extraction of 8.25 ms over 14 samples. Never feed these outputs into paper probabilities without an independent held-out improvement.
+The labeling workflow is unchanged: marks, undo and the review queue live in `scripts/ufc_feedback.py` and the ringside keys, and play-by-play proposals are queued by `scripts.ufc_fightvision`. The old whole-frame centroid pilot (`scan`/`train`, pooled ImageNet features) is retired: no ImageNet-pretrained features enter any fighting model (only person and pose detection are pretrained), `data/mobilenet.onnx` is never read, and a leftover `data/vision_model.json` is ignored. The live monitor therefore reports `experimental · untrained` until a model passes the gates in `docs/MODEL_CARD.md`. Weak ESPN attempts have no attacker or video time and are never trusted labels. Never feed video outputs into paper probabilities without an independent held-out improvement.
 
 ## Official UFC viewing references
 
