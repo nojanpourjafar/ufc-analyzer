@@ -47,7 +47,7 @@ def main() -> None:
 
     try:
         card = fetch_card()
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, TypeError) as e:
         print(f"Could not read the next card from ESPN ({e}); grading and rebuilding only.")
         card = None
     now = pd.Timestamp.now(tz="UTC")

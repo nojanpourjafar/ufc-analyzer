@@ -23,8 +23,10 @@ def get_json(url: str, timeout: float = 30) -> dict:
 
 def parse_card(scoreboard: dict) -> pd.DataFrame:
     """One row per fight on the events in the scoreboard. bout_order counts up to the main event."""
+    if not isinstance(scoreboard, dict):
+        raise TypeError("ESPN scoreboard is not a JSON object")
     rows = []
-    for event in scoreboard.get("events", []):
+    for event in scoreboard.get("events") or []:
         for order, comp in enumerate(event.get("competitions", [])):
             fighters = sorted(comp.get("competitors", []), key=lambda c: c.get("order", 0))
             if len(fighters) != 2:
