@@ -274,9 +274,10 @@ footer { border-top: 1px solid var(--border); margin-top: 48px; }
   .no-mkt.lineup-head, .lineup.no-mkt .row { grid-template-columns: 1fr 52px; }
   .strip { gap: 16px; }
   h1 { font-size: 27px; }
-  .topbar-inner { gap: 10px; padding: 0 12px; }
+  .topbar { position: static; }
+  .topbar-inner { gap: 10px; padding: 6px 12px; height: auto; flex-wrap: wrap; }
   .brand-text { display: none; }
-  .nav { -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent); mask-image: linear-gradient(90deg, #000 88%, transparent); padding-right: 18px; }
+  .nav { order: 3; width: 100%; flex-wrap: wrap; overflow: visible; }
   .mu-controls input { min-width: 0; width: 100%; }
   .card { padding: 14px; }
   th, td { padding: 8px 4px; font-size: 13px; }
