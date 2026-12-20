@@ -1,0 +1,9 @@
+{
+  "items": [
+    {
+      "provider": {"name": "DraftKings"},
+      "homeAthleteOdds": {"moneyLine": -150, "athlete": {"$ref": "http://core/athletes/{home}?lang=en"}},
+      "awayAthleteOdds": {"moneyLine": 130, "athlete": {"$ref": "http://core/athletes/{away}?lang=en"}}
+    }
+  ]
+}

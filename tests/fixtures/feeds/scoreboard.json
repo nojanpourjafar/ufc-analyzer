@@ -1,0 +1,31 @@
+{
+  "events": [
+    {
+      "id": "700",
+      "name": "UFC 900: Alpha vs. Beta",
+      "date": "2099-03-14T22:00Z",
+      "competitions": [
+        {
+          "id": "7001",
+          "date": "2099-03-14T23:00Z",
+          "type": {"abbreviation": "Lightweight"},
+          "status": {"type": {"state": "pre"}},
+          "competitors": [
+            {"id": "11", "order": 1, "athlete": {"displayName": "Joao Alpha"}},
+            {"id": "12", "order": 2, "athlete": {"displayName": "Ben Beta"}}
+          ]
+        },
+        {
+          "id": "7002",
+          "date": "2099-03-14T22:00Z",
+          "type": {"abbreviation": "Welterweight"},
+          "status": {"type": {"state": "pre"}},
+          "competitors": [
+            {"id": "13", "order": 1, "athlete": {"displayName": "Cal Gamma"}},
+            {"id": "14", "order": 2, "athlete": {"displayName": "Dan Delta"}}
+          ]
+        }
+      ]
+    }
+  ]
+}
