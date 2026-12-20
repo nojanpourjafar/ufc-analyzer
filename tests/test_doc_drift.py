@@ -1,5 +1,6 @@
 """Fail when the docs describe keys, versions, scripts or flags the code no longer has."""
 
+import json
 import re
 from pathlib import Path
 
@@ -157,6 +158,39 @@ def script_errors(docs):
                     if flag != "--help" and not defines(source, flag)
                 ]
     return errors
+
+
+def report_errors(readme):
+    """README figures that come from reports/*.json must match the committed reports."""
+    text = readme.read_text()
+    live = json.loads((ROOT / "reports/live_eval.json").read_text())
+    back = json.loads((ROOT / "reports/ufc_backtest.json").read_text())
+    n, wins = live["n"], round(live["model"]["accuracy"] * live["n"])
+    expected = {
+        f"{n} decided fights from one card ({wins}–{n - wins}, model log loss "
+        f"{live['model']['log_loss']:.3f} against {live['vs_market_at_prediction']['benchmark']['log_loss']:.3f}": "live eval",
+        f"{back['matched']['fights']:,} decisive fights with odds": "matched fights",
+        f"({back['all']['fights']:,} fights, {back['all']['events']} events;": "all fights",
+    }
+    errors = [
+        f"{rel(readme)}: expected {s!r} ({what} in reports/*.json)"
+        for s, what in expected.items()
+        if s not in text
+    ]
+    if live["events"] != 1:
+        errors.append("reports/live_eval.json has more than one event but README says 'from one card'")
+    return errors
+
+
+def test_readme_figures_match_reports():
+    assert not (errors := report_errors(ROOT / "README.md")), "\n" + "\n".join(errors)
+
+
+def test_report_check_catches_a_stale_figure(tmp_path):
+    copy = edited(
+        tmp_path, ROOT / "README.md", "3,905 decisive fights with odds", "3,900 decisive fights with odds"
+    )
+    assert any("matched fights" in e for e in report_errors(copy))
 
 
 def test_documented_keys_exist_on_pages():
