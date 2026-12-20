@@ -66,6 +66,41 @@ def test_one_minute_of_stats_is_shrunk_toward_fifteen_prior_minutes():
     assert {key: side[key] for key in expected} == pytest.approx(expected)
 
 
+@pytest.mark.parametrize("fought", [False, True])
+def test_zero_attempts_return_accuracy_and_defence_priors(fought):
+    hist = FighterHistory(PROFILES, k=32)
+    first = pd.Timestamp("2024-01-01")
+    if fought:
+        zero_stats = dict.fromkeys(STATS_A, 0)
+        hist.update("A", "B", 1.0, first, "KO/TKO", 1.0, zero_stats, zero_stats)
+
+    priors = {"sig_accuracy": 0.45, "sig_defence": 0.55, "td_accuracy": 0.40, "td_defence": 0.60}
+    side = hist.side("A", first + pd.Timedelta(days=1))
+    assert {key: side[key] for key in priors} == pytest.approx(priors)
+
+
+def test_sparse_accuracy_and_defence_use_prior_attempts_in_either_corner():
+    hist = FighterHistory(PROFILES, k=32)
+    first = pd.Timestamp("2024-01-01")
+    second = first + pd.Timedelta(days=1)
+    hist.update("A", "B", 1.0, first, "KO/TKO", 1.0, STATS_A, STATS_B)
+    expected = {
+        "sig_accuracy": (20 + 50 * 0.45) / (30 + 50),
+        "sig_defence": 1 - (10 + 50 * 0.45) / (25 + 50),
+        "td_accuracy": (2 + 5 * 0.40) / (4 + 5),
+        "td_defence": 1 - (1 + 5 * 0.40) / (3 + 5),
+    }
+    side = hist.side("A", second)
+    assert {key: side[key] for key in expected} == pytest.approx(expected)
+
+    forward = hist.features("A", "C", second)
+    reverse = hist.features("C", "A", second)
+    debut = hist.side("C", second)
+    for key, value in expected.items():
+        assert forward[f"{key}_diff"] == pytest.approx(value - debut[key])
+        assert reverse[f"{key}_diff"] == -forward[f"{key}_diff"]
+
+
 def test_update_decays_every_stat_total_and_keeps_career_record():
     hist = FighterHistory(PROFILES, k=32)
     first = pd.Timestamp("2020-01-01")
@@ -85,8 +120,8 @@ def test_update_decays_every_stat_total_and_keeps_career_record():
     assert hist.record["A"] == {"fights": 3, "wins": 1.5, "finish_wins": 1, "finished": 1}
 
 
-@pytest.mark.parametrize("change_stats", [False, True])
-def test_perturbing_a_fight_only_changes_features_after_that_date(change_stats):
+@pytest.mark.parametrize("changed_stat", [None, "sig", "td"])
+def test_perturbing_a_fight_only_changes_features_after_that_date(changed_stat):
     # A fights twice on the same date so a sequential update would leak within the card.
     fights = pd.DataFrame(
         [
@@ -110,8 +145,8 @@ def test_perturbing_a_fight_only_changes_features_after_that_date(change_stats):
     for fight in fights.itertuples():
         changed = fights.copy()
         changed_stats = stats.copy()
-        if change_stats:
-            changed_stats.loc[stats["bout"] == fight.bout, "sig_landed"] += 5
+        if changed_stat:
+            changed_stats.loc[stats["bout"] == fight.bout, f"{changed_stat}_landed"] += 1
         else:
             changed.loc[fight.Index, "result"] = float(fight.result != 1)
         rebuilt, _ = build_features(changed, changed_stats, PROFILES, k=32)
@@ -121,4 +156,10 @@ def test_perturbing_a_fight_only_changes_features_after_that_date(change_stats):
             baseline.loc[through_date], rebuilt.loc[through_date], check_exact=True, obj=fight.bout
         )
         if not through_date.all():
-            assert not baseline.loc[~through_date].equals(rebuilt.loc[~through_date]), fight.bout
+            before, after = baseline.loc[~through_date], rebuilt.loc[~through_date]
+            if changed_stat:
+                for measure in ("accuracy", "defence"):
+                    key = f"{changed_stat}_{measure}_diff"
+                    assert not before[key].equals(after[key]), (fight.bout, key)
+            else:
+                assert not before.equals(after), fight.bout

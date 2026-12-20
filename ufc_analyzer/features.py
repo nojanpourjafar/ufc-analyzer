@@ -89,6 +89,10 @@ def _rate(total: float, minutes: float, prior: float) -> float:
     return (total + 15 * prior) / (minutes + 15)
 
 
+def _accuracy(landed: float, attempted: float, prior_attempts: int, prior_accuracy: float) -> float:
+    return (landed + prior_attempts * prior_accuracy) / (attempted + prior_attempts)
+
+
 def keyed_fights(fights: pd.DataFrame) -> pd.DataFrame:
     """Use athlete IDs internally, leaving the source names available for stats and display."""
     keyed = fights.copy()
@@ -143,11 +147,11 @@ class FighterHistory:
             "reach_in": prof.get("reach_in", np.nan),
             "sig_landed_pm": _rate(tot["sig_landed"], mins, 4),
             "sig_absorbed_pm": _rate(tot["sig_absorbed"], mins, 4),
-            "sig_accuracy": _ratio(tot["sig_landed"], tot["sig_attempted"]),
-            "sig_defence": 1 - _ratio(tot["sig_absorbed"], tot["sig_faced"]),
+            "sig_accuracy": _accuracy(tot["sig_landed"], tot["sig_attempted"], 50, 0.45),
+            "sig_defence": 1 - _accuracy(tot["sig_absorbed"], tot["sig_faced"], 50, 0.45),
             "td_per15": _rate(15 * tot["td_landed"], mins, 1.5),
-            "td_accuracy": _ratio(tot["td_landed"], tot["td_attempted"]),
-            "td_defence": 1 - _ratio(tot["td_allowed"], tot["td_faced"]),
+            "td_accuracy": _accuracy(tot["td_landed"], tot["td_attempted"], 5, 0.40),
+            "td_defence": 1 - _accuracy(tot["td_allowed"], tot["td_faced"], 5, 0.40),
             "sub_att_per15": _rate(15 * tot["sub_att"], mins, 0.5),
             "kd_per15": _rate(15 * tot["kd"], mins, 0.3),
             "ctrl_share": _rate(tot["ctrl_sec"] / 60, mins, 0.2),
