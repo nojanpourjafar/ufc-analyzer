@@ -115,6 +115,60 @@ def current_card(log: pd.DataFrame, now: pd.Timestamp, roster: pd.DataFrame | No
     return card.assign(rank_from_top=order).sort_values("rank_from_top")
 
 
+def _sides(r) -> tuple[str, str, float, float, float]:
+    """Pick, opponent, and the pick's model, Elo and market probabilities."""
+    fav_1 = r.p_1 >= 0.5
+    flip = (lambda x: x) if fav_1 else (lambda x: 1 - x)
+    pick, other = (r.fighter_1, r.fighter_2) if fav_1 else (r.fighter_2, r.fighter_1)
+    return pick, other, flip(r.p_1), flip(r.p_elo_1), flip(r.p_market_1)
+
+
+def _result_mark(r) -> str:
+    if r.status not in ("won", "lost", "draw"):
+        return ""
+    cls, mark = {"won": ("ok", "✓ Right"), "lost": ("miss", "✗ Wrong")}.get(r.status, ("", "Draw"))
+    winner = "" if r.status == "draw" else f": {escape(r.fighter_1 if r.result_1 == 1 else r.fighter_2)} won"
+    return f'<span class="result {cls}">{mark}{winner}</span>'
+
+
+def _bar(label: str, p: float, cls: str = "") -> str:
+    fill = f'<div class="fill {cls}" style="width:{p * 100:.1f}%"></div>' if pd.notna(p) else ""
+    return f'<div class="cmp"><span class="cmp-l">{label}</span><div class="track">{fill}</div><b class="cmp-v">{pct(p)}</b></div>'
+
+
+def main_event(r) -> str:
+    """The focal card: the pick, with the model's probability set against the market's."""
+    pick, other, p, p_elo, p_mkt = _sides(r)
+    mkt = (
+        _bar("Market", p_mkt, "mkt")
+        if pd.notna(p_mkt)
+        else '<p class="note cmp-none">No market line yet. It is added when ESPN posts one.</p>'
+    )
+    return f"""<article class="focal"><h2 class="focal-h">Main event <span>{escape(str(r.weight_class))}</span></h2>
+<div class="matchup">{escape(r.fighter_1)}<span class="vs">vs</span>{escape(r.fighter_2)}</div>
+<div class="focal-pick"><span class="big">{pct(p)}</span><span>Model picks <b>{escape(pick)}</b> to beat {escape(other)}</span></div>
+{_bar("Model", p)}{mkt}{_bar("Elo only", p_elo, "elo")}
+{_result_mark(r)}</article>"""
+
+
+def lineup_row(r, market: bool) -> str:
+    pick, _, p, _, p_mkt = _sides(r)
+    names = [f"<b>{escape(n)}</b>" if n == pick else escape(n) for n in (r.fighter_1, r.fighter_2)]
+    edges = "".join(
+        f'<p class="edge"><b>{escape(n)}</b>: {escape(e)}</p>'
+        for n, e in ((r.fighter_1, r.edge_1), (r.fighter_2, r.edge_2))
+        if isinstance(e, str) and e
+    )
+    why = f"<details><summary>Why</summary>{edges}</details>" if edges else ""
+    slot = "Co-main &middot; " if r.rank_from_top == 1 else ""
+    mkt = f'<span class="row-p">{pct(p_mkt)}</span>' if market else ""
+    return (
+        f'<li class="row"><div class="row-m"><span class="row-wc">{slot}{escape(str(r.weight_class))}</span>'
+        f'{names[0]}<span class="vs">vs</span>{names[1]} {_result_mark(r)}{why}</div>'
+        f'<span class="row-p">{pct(p)}</span>{mkt}</li>'
+    )
+
+
 def index_page(
     log: pd.DataFrame, bt: Backtest, lm: LiveModel, now: pd.Timestamp, roster: pd.DataFrame | None = None
 ) -> str:
@@ -125,22 +179,30 @@ def index_page(
     graded = log[log["status"].isin(["won", "lost"])]
     won = int((graded["status"] == "won").sum())
     record_tile = (
-        f'<div class="value">{won}–{len(graded) - won}</div><div class="delta">{won / len(graded):.0%} of decided fights</div>'
+        f"<dd>{won}–{len(graded) - won}</dd><dd>{won / len(graded):.0%} of decided fights</dd>"
         if len(graded)
-        else '<div class="value">0–0</div><div class="delta">The first card is still to be graded</div>'
+        else "<dd>0–0</dd><dd>The first card is still to be graded</dd>"
     )
     card = current_card(log, now, roster)
+    disagree = ""
     if card.empty:
-        body_card = '<div class="card"><p>No card announced yet. Picks appear here once ESPN lists the next event.</p></div>'
-        hero = '<div class="kicker">Next card</div><h1>Waiting for the next card</h1>'
-        disagree = ""
+        hero = '<h1>Waiting for the next card</h1><p class="sub">Picks appear here once ESPN lists the next event.</p>'
+        body = ""
     else:
         first = card.iloc[0]
         hero = (
-            f'<div class="kicker">Next card</div><h1>{escape(first.event)}</h1>'
+            f"<h1>{escape(first.event)}</h1>"
             f'<p class="sub">{when_et(card["start"].min())} &middot; {len(card)} fights</p>'
         )
-        body_card = '<div class="games">' + "".join(fight_card(r) for r in card.itertuples()) + "</div>"
+        market = bool(card["p_market_1"].notna().any())  # drop the Market column until a line exists
+        body = main_event(first) + (
+            '<h2 class="lineup-h">Rest of the card</h2>'
+            f'<div class="lineup-head{"" if market else " no-mkt"}" aria-hidden="true"><span>Fight</span>'
+            f"<span>Model</span>{'<span>Market</span>' if market else ''}</div>"
+            f'<ol class="lineup{"" if market else " no-mkt"}">'
+            + "".join(lineup_row(r, market) for r in card.iloc[1:].itertuples())
+            + "</ol>"
+        )
         with_mkt = card.dropna(subset=["p_market_1"])
         if len(with_mkt):
             gap = (with_mkt["p_1"] - with_mkt["p_market_1"]).abs()
@@ -151,19 +213,19 @@ def index_page(
                 else (r.fighter_2, 1 - r.p_1, 1 - r.p_market_1)
             )
             disagree = (
-                f'<div class="tile"><div class="label">Biggest disagreement with the market</div>'
-                f'<div class="headline">{escape(name)}</div><div class="delta">model {pct(pm)}, market {pct(pk)}</div></div>'
+                f"<div><dt>Biggest disagreement with the market</dt>"
+                f"<dd>{escape(name)}</dd><dd>model {pct(pm)}, market {pct(pk)}</dd></div>"
             )
-        else:
-            disagree = ""
-    return f"""<section class="hero">{hero}
-<div class="tiles">
-<div class="tile"><div class="label">Backtest accuracy, {len(s):,} fights</div><div class="value">{acc:.1%}</div>
-<div class="delta">Elo alone {acc_elo:.1%} &middot; bookmakers {acc_mkt:.1%}</div></div>
-<div class="tile"><div class="label">Live record</div>{record_tile}</div>
+    live = f"{won}–{len(graded) - won} live" if len(graded) else "No graded picks yet"
+    status = f'<p class="status">{live} &middot; backtest {acc:.1%} against bookmakers at {acc_mkt:.1%}</p>'
+    return f"""<section class="hero">{hero}{status}</section>
+<section class="section">{body}</section>
+<section class="section"><h2 class="lineup-h">Track record</h2>
+<dl class="strip">
+<div><dt>Backtest accuracy, {len(s):,} fights</dt><dd>{acc:.1%}</dd><dd>Elo alone {acc_elo:.1%} &middot; bookmakers {acc_mkt:.1%}</dd></div>
+<div><dt>Live record</dt>{record_tile}</div>
 {disagree}
-</div></section>
-<section class="section">{body_card}
+</dl>
 <p class="note" style="margin-top:12px">Model: logistic regression on Elo, age, reach and striking and grappling rates from
 earlier UFC fights, refit on all {lm.n_fights:,} fights through {lm.trained_through:%b} {lm.trained_through.day}, {lm.trained_through.year}. Market: DraftKings moneyline via ESPN
 when the pick was made, bookmaker margin removed. <a href="about.html">How it works</a>.</p></section>"""
