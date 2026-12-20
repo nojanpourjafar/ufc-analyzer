@@ -57,22 +57,15 @@ def test_non_finite_features_never_become_a_confident_label(bad):
     model = PositionModel().fit(m, pos, ctrl)
     shared = m.shared.copy()
     shared[0, 0] = bad
-    try:
-        got, control, _ = model.predict(Matrix(shared, m.a, m.b, m.has_data))
-    except ValueError:
-        return
+    got, control, _ = model.predict(Matrix(shared, m.a, m.b, m.has_data))
     assert got[0] is None and control[0] is None
 
 
 def test_non_finite_training_features_are_refused():
     m, pos, ctrl, _ = matrix()
     m.shared[3, 2] = np.nan
-    model = PositionModel()
-    try:
-        model.fit(m, pos, ctrl)
-    except ValueError:
-        return
-    assert np.isfinite(model.position_probs(matrix()[0])).all()
+    with pytest.raises(ValueError, match="NaN or infinity"):
+        PositionModel().fit(m, pos, ctrl)
 
 
 def test_trained_swap_symmetry_on_asymmetric_data():
