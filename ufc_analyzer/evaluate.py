@@ -5,6 +5,9 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+RESAMPLES = 5_000
+BOOTSTRAP_SEED = 42
+
 
 def brier(p: np.ndarray, y: np.ndarray) -> float:
     """Mean squared error of probabilities. Lower is better; a coin flip scores 0.25."""
@@ -13,12 +16,42 @@ def brier(p: np.ndarray, y: np.ndarray) -> float:
 
 def log_loss(p: np.ndarray, y: np.ndarray, eps: float = 1e-12) -> float:
     """Lower is better; a coin flip scores ~0.693."""
+    return float(np.mean(_losses(p, y, eps)))
+
+
+def _losses(p: np.ndarray, y: np.ndarray, eps: float = 1e-12) -> np.ndarray:
     p = np.clip(p, eps, 1 - eps)
-    return float(-np.mean(y * np.log(p) + (1 - y) * np.log(1 - p)))
+    return -(y * np.log(p) + (1 - y) * np.log(1 - p))
 
 
 def accuracy(p: np.ndarray, y: np.ndarray) -> float:
     return float(np.mean((p >= 0.5) == (y == 1)))
+
+
+def paired_bootstrap(fights: pd.DataFrame, benchmark: str) -> dict:
+    """Model minus benchmark on the same decisive fights, with event percentile intervals."""
+    if fights.empty or fights["event"].isna().any():
+        raise ValueError("paired bootstrap requires fights with event names")
+    model, base, y = (fights[c].to_numpy(float) for c in ("p_model", benchmark, "result"))
+    if not np.isin(y, [0, 1]).all() or not all(((0 <= p) & (p <= 1)).all() for p in (model, base)):
+        raise ValueError("expected decisive results and paired probabilities in [0, 1]")
+
+    event, names = pd.factorize(fights["event"], sort=True)
+    n = len(names)
+    draws = np.random.default_rng(BOOTSTRAP_SEED).integers(n, size=(RESAMPLES, n))
+    # A sampled card contributes every fight, including when drawn multiple times.
+    counts = np.bincount(event)[draws].sum(axis=1)
+    correct = (model >= 0.5) == (y == 1)
+    baseline_correct = (base >= 0.5) == (y == 1)
+    result = {}
+    for metric, diff in (
+        ("log_loss", _losses(model, y) - _losses(base, y)),
+        ("accuracy", correct.astype(int) - baseline_correct),
+    ):
+        totals = np.bincount(event, weights=diff)
+        samples = totals[draws].sum(axis=1) / counts
+        result[metric] = {"delta": float(diff.mean()), "ci95": np.quantile(samples, [0.025, 0.975]).tolist()}
+    return result
 
 
 def calibration_table(p: np.ndarray, y: np.ndarray, bins: int = 10) -> pd.DataFrame:
