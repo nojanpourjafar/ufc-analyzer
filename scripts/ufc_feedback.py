@@ -593,12 +593,6 @@ def _contact_append(row, request_id):
     return {"saved": True}
 
 
-def swap_ab(row):
-    """The same label with fighters A and B exchanged (for symmetric training pairs)."""
-    flip = {"A": "B", "B": "A"}
-    return {**row, "control": flip.get(row["control"], row["control"])}
-
-
 class Signal:
     """Live-monitor placeholder: reads no frames and loads no model."""
 

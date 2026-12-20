@@ -74,18 +74,6 @@ def test_torn_last_line_is_skipped_and_marks_survive(entries):
     assert [r["position"] for r in feedback.contact_active().values()] == ["clinch", "scramble"]
 
 
-def test_swap_ab_exchanges_control_only(entries):
-    plan = feedback.contact_plan(entries)
-    feedback.contact_save(plan, plan[0]["key"], "back", "A", request_id=rid(1))
-    row = next(iter(feedback.contact_active().values()))
-    swapped = feedback.swap_ab(row)
-    assert swapped["control"] == "B" and feedback.swap_ab(swapped) == row
-    assert feedback.swap_ab({**row, "control": "unclear"})["control"] == "unclear"
-    assert {k: v for k, v in swapped.items() if k != "control"} == {
-        k: v for k, v in row.items() if k != "control"
-    }
-
-
 def test_submission_details_are_optional_validated_and_dropped_without_submission(entries):
     plan = feedback.contact_plan(entries)
     save = feedback.contact_save

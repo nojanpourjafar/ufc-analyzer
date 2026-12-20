@@ -155,8 +155,6 @@ def test_one_fight_bootstrap_has_zero_width_so_nothing_can_pass():
 def test_horizon_boundary_is_open_at_the_start_and_closed_at_thirty_seconds():
     assert dg.attempt_target(100.0, [130.0]) and not dg.attempt_target(100.0, [130.001])
     assert not dg.attempt_target(100.0, [100.0])
-    assert dg.finish_target(0.0, 30.0) and not dg.finish_target(0.0, 30.001)
-    assert not dg.finish_target(0.0, None)
     rows = [{"round": 1, "active": 10.0}]
     assert dg.score_fight(rows, [1.0], 0.5, [40.0])["warned"] == 1
     assert dg.score_fight(rows, [1.0], 0.5, [40.5])["warned"] == 0

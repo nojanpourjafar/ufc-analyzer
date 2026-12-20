@@ -162,10 +162,6 @@ def attempt_target(a, times, horizon=HORIZON):
     return any(a < t <= a + horizon for t in times)
 
 
-def finish_target(a, finish, horizon=HORIZON):
-    return finish is not None and a < finish <= a + horizon
-
-
 def possible_label(row, founder):
     """Match the exact labeled interval. Unlabeled windows are never negatives."""
     for e in founder:
