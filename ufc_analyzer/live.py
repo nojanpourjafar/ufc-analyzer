@@ -7,6 +7,7 @@ have started are skipped, and the commit that adds a row is the public proof it 
 from __future__ import annotations
 
 import csv
+import re
 import subprocess
 from dataclasses import dataclass
 from hashlib import sha256
@@ -195,6 +196,31 @@ def _bout_keys(log: pd.DataFrame) -> list[tuple]:
     ]
 
 
+def _person(name: str) -> str:
+    """name_key without a quoted nickname or a Jr./Sr./II-IV suffix, which ESPN adds and drops between runs."""
+    plain = re.sub(r"[\"“”][^\"“”]*[\"“”]", " ", name)
+    return name_key(re.sub(r"[\s,]+(jr|sr|ii|iii|iv)\.?\s*$", "", plain.strip(), flags=re.IGNORECASE))
+
+
+def _is_repeat(picks: pd.DataFrame, log: pd.DataFrame) -> pd.Series:
+    """Picks for a bout already logged, or listed twice in this batch, under another name spelling or date.
+
+    A logged pair on the same start with a new fight id stays a new pick (the log contract); a moved start does not.
+    """
+    seen = [
+        (frozenset((_person(a), _person(b))), s, i, False)
+        for a, b, s, i in zip(log["fighter_1"], log["fighter_2"], log["start"], log["fight_id"])
+    ]
+    flags = []
+    frame = picks.assign(start=pd.to_datetime(picks["start"], utc=True))
+    for a, b, s, i in zip(frame["fighter_1"], frame["fighter_2"], frame["start"], frame["fight_id"]):
+        pair = frozenset((_person(a), _person(b)))
+        near = [(t, j, mine) for p, t, j, mine in seen if p == pair and abs(s - t) <= pd.Timedelta(days=7)]
+        flags.append(any(mine or j == i or t != s for t, j, mine in near))
+        seen.append((pair, s, i, True))
+    return pd.Series(flags, index=picks.index)
+
+
 def _replace_bytes(path: Path, data: bytes) -> None:
     tmp = None
     try:
@@ -346,6 +372,7 @@ def append_picks(path: Path, picks: pd.DataFrame) -> tuple[pd.DataFrame, int]:
     seen = set(_bout_keys(log))
     keys = pd.Series(_bout_keys(picks), index=picks.index)
     new = picks.loc[~keys.isin(seen) & ~keys.duplicated()]
+    new = new.loc[~_is_repeat(new, log)] if len(new) else new
     updated = _append_lines(path, log, picks)
     if new.empty:
         return (read_log(path) if updated else log), 0
