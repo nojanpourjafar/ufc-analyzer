@@ -77,3 +77,35 @@ def summarize(p: np.ndarray, y: np.ndarray) -> dict[str, dict[str, float]]:
         name: {"accuracy": accuracy(q, y), "brier": brier(q, y), "log_loss": log_loss(q, y)}
         for name, q in (("elo", p), ("coin_flip", base))
     }
+
+
+MIN_EVENTS = 5
+
+
+def score_live(picks: pd.DataFrame, benchmarks: dict[str, str]) -> dict:
+    """Score logged picks (columns p_model, result, event, date, plus the benchmark columns) on one cohort.
+
+    Each benchmark is scored only on the rows where it exists, and the model is re-scored on those same rows,
+    so every difference is paired. Returns accuracy, log loss, Brier, N and event-bootstrap intervals.
+    """
+    out = {"n": len(picks), "events": int(picks["event"].nunique())}
+    if picks.empty:
+        return out
+    out["start"], out["end"] = str(picks["date"].min())[:10], str(picks["date"].max())[:10]
+    out["model"] = summarize_one(picks["p_model"].to_numpy(float), picks["result"].to_numpy(float))
+    for name, col in benchmarks.items():
+        rows = picks[picks[col].notna()]
+        block = {"n": len(rows), "events": int(rows["event"].nunique())}
+        if len(rows):
+            y = rows["result"].to_numpy(float)
+            block["model"] = summarize_one(rows["p_model"].to_numpy(float), y)
+            block["benchmark"] = summarize_one(rows[col].to_numpy(float), y)
+            # resampling fewer than MIN_EVENTS events gives a falsely narrow interval, so give none
+            if block["events"] >= MIN_EVENTS:
+                block["paired_vs_model"] = paired_bootstrap(rows, col)  # model minus benchmark
+        out[name] = block
+    return out
+
+
+def summarize_one(p: np.ndarray, y: np.ndarray) -> dict[str, float]:
+    return {"accuracy": accuracy(p, y), "brier": brier(p, y), "log_loss": log_loss(p, y)}

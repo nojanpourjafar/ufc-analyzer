@@ -1,0 +1,44 @@
+{
+  "n": 12,
+  "events": 1,
+  "start": "2026-12-12",
+  "end": "2026-12-13",
+  "model": {
+    "accuracy": 0.5833333333333334,
+    "brier": 0.28024955416666664,
+    "log_loss": 0.774808090949714
+  },
+  "vs_elo": {
+    "n": 12,
+    "events": 1,
+    "model": {
+      "accuracy": 0.5833333333333334,
+      "brier": 0.28024955416666664,
+      "log_loss": 0.774808090949714
+    },
+    "benchmark": {
+      "accuracy": 0.5,
+      "brier": 0.27921660666666664,
+      "log_loss": 0.7550873970031265
+    }
+  },
+  "vs_market_at_prediction": {
+    "n": 12,
+    "events": 1,
+    "model": {
+      "accuracy": 0.5833333333333334,
+      "brier": 0.28024955416666664,
+      "log_loss": 0.774808090949714
+    },
+    "benchmark": {
+      "accuracy": 0.5,
+      "brier": 0.25988817666666664,
+      "log_loss": 0.7085666100874928
+    }
+  },
+  "vs_later_market": {
+    "n": 0,
+    "events": 0
+  },
+  "note": "Only 12 decisive graded picks: too few to conclude anything either way."
+}
