@@ -37,8 +37,7 @@ def score_table(df, columns: dict[str, str]) -> None:
         print(f"  {name:<12} {accuracy(p, y):>9.1%} {brier(p, y):>8.4f} {log_loss(p, y):>9.4f}")
 
 
-def report_intervals(scored, matched) -> None:
-    path = Path("reports/ufc_backtest.json")
+def report_intervals(scored, matched, path=Path("reports/ufc_backtest.json")) -> None:
     report = {"resamples": RESAMPLES, "seed": BOOTSTRAP_SEED, "method": "paired event percentile"}
     print(f"\nPaired event bootstrap (95% CIs, {RESAMPLES:,} resamples, seed {BOOTSTRAP_SEED})")
     for cohort, fights, benchmarks in (("all", scored, ("elo",)), ("matched", matched, ("elo", "market"))):
@@ -55,7 +54,7 @@ def report_intervals(scored, matched) -> None:
             for metric, values in summary[key].items():
                 lo, hi = values["ci95"]
                 print(f"    {key} {metric}: {values['delta']:+.5f} [{lo:+.5f}, {hi:+.5f}]")
-    path.parent.mkdir(exist_ok=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
     print(f"  Saved {path}")
 
@@ -88,7 +87,7 @@ def main() -> None:
             f"{m['date'].max():%Y-%m-%d}  (n={len(m)})\n"
         )
         score_table(m, {"coin flip": None, "elo": "p_elo", "model": "p_model", "market": "p_market"})
-    report_intervals(s, m)
+    report_intervals(s, m, Path(args.data_dir).resolve().parent / "reports" / "ufc_backtest.json")
 
     roi = bets["profit"].sum() / len(bets) if len(bets) else float("nan")
     print(
