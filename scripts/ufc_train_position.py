@@ -84,8 +84,11 @@ def main(argv=None):
             f"{args.videos} is missing: it indexes your own footage, which the repo does not ship "
             '(see INPLAY.md "Fight vision" to create it)'
         )
-    index = json.loads(Path(args.videos).read_text())
-    athletes = {e["fight_id"]: e["athlete_ids"] for e in index}
+    try:
+        index = json.loads(Path(args.videos).read_text())
+        athletes = {e["fight_id"]: e["athlete_ids"] for e in index}
+    except (ValueError, TypeError, KeyError) as error:
+        raise SystemExit(f"{args.videos} is not a valid footage index: {error!r}")
     backup(args.labels)
     backup(Path(args.labels).with_name("audit.json"))
     labels = read_labels(args.labels)
