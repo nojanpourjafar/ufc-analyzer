@@ -175,7 +175,10 @@ def main(argv=None):
             f"{args.audit} is missing: it is created when you first label footage "
             '(python -m scripts.ufc_ringside --contact --open, needs your own footage in data/videos/index.json; see INPLAY.md "Fight vision")'
         )
-    s = status(args.labels, args.audit)
+    try:
+        s = status(args.labels, args.audit)
+    except ValueError as error:
+        raise SystemExit(f"{args.audit} is not a valid audit file: {error}")
     print(json.dumps(s, indent=1) if args.json else render(s))
 
 
