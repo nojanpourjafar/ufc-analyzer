@@ -8,15 +8,18 @@ withheld, with the missing pilot minimums listed, until enough labels exist.
 
 import argparse
 import json
+import os
 import shutil
+import tempfile
 from datetime import date
 from pathlib import Path
 
 import numpy as np
 
-from scripts.ufc_windows import load_all
+from scripts.ufc_windows import current_labels, load_all
 from ufc_analyzer.vision import agreement, gates
 from ufc_analyzer.vision import contact_features as cf
+from ufc_analyzer.vision.danger import write_atomic
 from ufc_analyzer.vision.dataset import INDEX
 from ufc_analyzer.vision.position_model import (
     CONTROLS,
@@ -56,7 +59,17 @@ def backup(path):
         folder.mkdir(exist_ok=True)
         target = folder / f"{path.stem}-{date.today():%Y%m%d}{path.suffix}"
         if not target.exists():  # a day's first copy is kept, never overwritten
-            shutil.copy2(path, target)
+            # stage then rename, so an interrupted copy leaves no half file that blocks the day's backup
+            fd, staged = tempfile.mkstemp(dir=folder, prefix=".partial-")
+            try:
+                with os.fdopen(fd, "wb") as out, open(path, "rb") as src:
+                    shutil.copyfileobj(src, out)
+                    out.flush()
+                    os.fsync(out.fileno())
+                shutil.copystat(path, staged)
+                os.replace(staged, target)
+            finally:
+                Path(staged).unlink(missing_ok=True)
 
 
 def fold_threshold(m, position, control, rows, train):
@@ -92,7 +105,15 @@ def main(argv=None):
     backup(args.labels)
     backup(Path(args.labels).with_name("audit.json"))
     labels = read_labels(args.labels)
-    rows, m, missing = build(labels, load_all(args.videos))
+    try:
+        tracks = load_all(args.videos)
+    except ValueError as error:
+        raise SystemExit(f"{args.videos} is not a valid footage index: {error}")
+    if hasattr(tracks, "shas"):
+        labels, skipped = current_labels(labels, tracks.shas)
+        if skipped:
+            print(f"skipped {skipped} labels made on different footage than the index now holds")
+    rows, m, missing = build(labels, tracks)
     report = {
         "labels": len(labels),
         "usable": len(rows),
@@ -109,7 +130,7 @@ def main(argv=None):
 
     def withhold():
         Path(args.out).mkdir(parents=True, exist_ok=True)  # the accuracy page shows these counts
-        (Path(args.out) / "pilot.json").write_text(json.dumps(report, indent=1))
+        write_atomic(Path(args.out) / "pilot.json", json.dumps(report, indent=1))
         print(
             "Gate results withheld. Missing pilot minimums:"
             if "protocols" not in report
@@ -164,14 +185,15 @@ def main(argv=None):
         "never_score_on_audit": True,
         "folds": "folds/<fight>: out-of-fold models for the danger feed",
     }
-    (folder / "report.json").write_text(json.dumps(report, indent=1, default=float))
-    (folder / "model_card.md").write_text(
+    write_atomic(folder / "report.json", json.dumps(report, indent=1, default=float))
+    write_atomic(
+        folder / "model_card.md",
         f"# Position and control model {version}\n\nRegularized logistic regression on symmetric geometry, motion and "
         f"pose-fragment features of a trailing {cf.WINDOW_SECONDS:g} s window. Trained on {len(proposals)} "
         f"non-audit proposals; seed {SEED}; data hash {digest}.\n\nScored leave-one-fight-out and "
         "leave-out-all-fights-sharing-a-fighter on frozen audit windows only. Scores come from "
         "out-of-fold predictions. Scores: report.json. "
-        "A pass covers these fights, not new cameras or lighting.\n"
+        "A pass covers these fights, not new cameras or lighting.\n",
     )
     print(f"wrote {folder}")
     return 0
