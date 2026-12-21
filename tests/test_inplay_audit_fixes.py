@@ -52,7 +52,7 @@ def test_fight_state_stages_both_outputs_before_replacing(cards, monkeypatch):
     weights.write_text("previous")
     report.write_text("previous")
     monkeypatch.setattr(sys, "argv", ["ufc_fight_state", "--out", "missing/report.json"])
-    with pytest.raises(FileNotFoundError):
+    with pytest.raises(SystemExit, match="does not exist"):  # was an uncaught FileNotFoundError after the run
         runpy.run_path(state.__file__, run_name="__main__")
     assert weights.read_text() == "previous"
     with weights.open() as old_weights, report.open() as old_report:
