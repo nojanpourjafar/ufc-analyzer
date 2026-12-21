@@ -157,14 +157,24 @@ def test_in_round_swap_symmetry():
 
 def test_future_plays_never_change_output_at_t():
     rng = np.random.default_rng(0)
-    shuffled = [dict(p) for p in PLAYS]
-    for p in shuffled:  # move every play after t=120 to a random later time and shuffle the order
-        if p["period"]["number"] == 1 and p["clock"]["value"] < 180:
-            p["clock"] = {"value": float(rng.uniform(0, 179))}
-    rng.shuffle(shuffled)
+    # plays that happen after t=120 (countdown clock under 180 s), in a random order
+    later = [
+        {
+            "id": f"f{i}",
+            "type": {"text": k},
+            "period": {"number": 1},
+            "clock": {"value": float(rng.uniform(0, 179))},
+        }
+        for i, k in enumerate(["Takedown", "Knockdown", "Takedown", "Knockdown"])
+    ]
     a = state(in_round(fight(A, B, [])), 1, 120.0)
-    b = state(in_round(fight(A, B, []), shuffled), 1, 120.0)
+    b = state(in_round(fight(A, B, []), [*PLAYS, *later]), 1, 120.0)
     assert a.win == b.win and a.reasons == b.reasons
+    # control: once the clock reaches them the same plays do move the forecast
+    assert (
+        state(in_round(fight(A, B, []), [*PLAYS, *later]), 1, 299.0).win
+        != state(in_round(fight(A, B, [])), 1, 299.0).win
+    )
 
 
 def test_reason_names_the_plays_that_moved_it():
