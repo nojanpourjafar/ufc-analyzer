@@ -75,7 +75,11 @@ def main():
     )
     args = p.parse_args()
     if args.action == "score":
-        print(json.dumps(predict(json.loads(args.input.read_text())), indent=2))
+        try:
+            item = json.loads(args.input.read_text())
+        except (OSError, ValueError) as error:
+            p.error(f"cannot read {args.input}: {error}")
+        print(json.dumps(predict(item), indent=2))
     elif args.action == "train-all":
         gone = [f for f in FILES if not (ROOT / f).exists()]
         if gone:
