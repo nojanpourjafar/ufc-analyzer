@@ -93,6 +93,8 @@ def fight_rows(item, tracks, labels=(), model=None):
             "a": a.tolist(),
             "b": b.tolist(),
         }
+        if item.get("sha256"):
+            row["sha256"] = item["sha256"]  # lets later readers refuse marks made on other footage
         if lab := by_window.get((w["fight"], w["t0"], w["t1"])):
             row |= {
                 "key": lab["key"],
@@ -114,10 +116,18 @@ def fight_rows(item, tracks, labels=(), model=None):
 def current_labels(labels, shas):
     """Split labels into those made on the indexed footage and those whose recorded hash names other footage.
 
-    A label without a recorded hash predates hashing and is kept.
+    A label without a recorded hash predates hashing and is kept. So is a label whose fight the index no
+    longer lists: absent is not replaced, so callers report it with missing_fights instead.
     """
-    kept = [r for r in labels if r.get("sha256", shas.get(r["fight"])) == shas.get(r["fight"])]
+    kept = [
+        r for r in labels if r["fight"] not in shas or r.get("sha256", shas[r["fight"]]) == shas[r["fight"]]
+    ]
     return kept, len(labels) - len(kept)
+
+
+def missing_fights(labels, shas):
+    """Fights that have labels but no index entry: the audit is incomplete, never a pass."""
+    return sorted({r["fight"] for r in labels} - shas.keys())
 
 
 def jsonl(rows):
@@ -143,14 +153,18 @@ def main(argv=None):
             '(add it with python -m scripts.ufc_fightvision add; see INPLAY.md "Fight vision")'
         )
     folds = args.model / "folds" if args.model else None
-    labels = read_labels(args.labels)
+    labels = read_labels(args.labels, require_window=True)
     try:
         items = load_index(args.index)
     except ValueError as error:
         raise SystemExit(f"{args.index} is not a valid footage index: {error}")
-    labels, skipped = current_labels(labels, {i["fight_id"]: i.get("sha256") for i in items})
+    shas = {i["fight_id"]: i.get("sha256") for i in items}
+    labels, skipped = current_labels(labels, shas)
     if skipped:
         print(f"skipped {skipped} labels made on different footage than the index now holds")
+    gone = missing_fights(labels, shas)
+    if gone:
+        print(f"labels kept, but these fights are missing from the index: {', '.join(gone)}")
     (args.out / "windows").mkdir(parents=True, exist_ok=True)
     stale, danger = [], []
     for item in items:
@@ -180,7 +194,9 @@ def main(argv=None):
                         del window["position"], window["control"]
                     danger.append(window)
         print(f"{fight}: {len(rows)} windows, {sum(r['has_data'] for r in rows)} with samples")
-    if folds is not None:
+    if folds is not None and (stale or gone):
+        print("incomplete export: the danger feed was left as it was")
+    elif folds is not None:
         (args.out / "danger").mkdir(exist_ok=True)
         feed = args.out / "danger" / "windows.jsonl"
         if args.fight and feed.exists():  # a partial run replaces only its own fights
@@ -191,7 +207,7 @@ def main(argv=None):
         print(f"danger feed: {len(danger)} rows")
     for fight in stale:
         print(f"no current cache for {fight}: python -m scripts.ufc_fightvision cache {fight}")
-    return 1 if stale else 0
+    return 1 if stale or gone else 0
 
 
 if __name__ == "__main__":
