@@ -62,6 +62,7 @@ def test_video_ranges(serve, clip):
 def test_player_and_contact_modes_serve_only_known_paths(serve, clip):
     s = serve(SimpleNamespace(player={"a": 1}, path=clip, key="k"))
     assert json.loads(call(s, "GET", "/state")[2]) == {"a": 1}
+    assert call(s, "GET", "/state")[1]["X-Content-Type-Options"] == "nosniff"
     assert call(s, "GET", "/etc/passwd")[0] == 404
     assert call(s, "GET", "/favicon.ico")[0] == 204
     c = serve(
