@@ -109,7 +109,9 @@ A [GitHub Actions job](.github/workflows/live.yml) runs every 3 hours. It downlo
 
 Each pick is an append-only row in [`predictions/picks.csv`](predictions/picks.csv). A fight's first pick is never changed, and fights within 5 minutes of starting are skipped, so the commit history proves every pick came first.
 
-If ESPN later moves a bout (a new start time, event or fight ID) or supplies athlete IDs, the change goes into `predictions/picks.schedule.csv`, not into `picks.csv`, which is never edited. Fighters are matched by athlete ID when it is known, so a respelled name or a flipped corner does not log a second pick. Later lines and settled results sit in `picks.lines.csv` and `picks.settlements.csv` beside it, and rows that fail validation are copied to `picks.quarantine.csv`. All of these are created on first use, so a fresh checkout may lack some of them.
+Schedule changes, athlete IDs and name corrections go in `predictions/picks.schedule.csv`. Within a bout, either corner order can match. Each fighter needs a shared ESPN ID or a matching normalized name, including previously recorded aliases. When either listing lacks an ID, name matching also ignores quoted nicknames and Jr., Sr. and II–IV suffixes. A shared ID alone cannot identify the opponent.
+
+Later odds and results go in `picks.lines.csv` and `picks.settlements.csv`. During repair, parsed picks that fail validation are copied to `picks.quarantine.csv`. An undecodable or unparseable final record is saved as `picks.quarantine-<hash>.bin`. Blank, overwide and already sealed records are skipped. These files are created as needed.
 
 
 ## Quick start

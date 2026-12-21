@@ -125,11 +125,19 @@ def test_bad_odds_shape_drops_only_affected_market(tmp_path, monkeypatch, model,
 
 @pytest.mark.parametrize(
     "feed",
-    [urllib.error.HTTPError("u", 500, "boom", {}, None), TimeoutError(), json.JSONDecodeError("x", "{", 1)],
-    ids=["http500", "timeout", "bad-json"],  # HTTPError breaks pytest id generation on 3.10
+    [
+        urllib.error.HTTPError("u", 500, "boom", {}, None),
+        TimeoutError(),
+        json.JSONDecodeError("x", "{", 1),
+        KeyError("athlete"),
+        AttributeError("get"),
+    ],
+    # HTTPError breaks pytest id generation on 3.10
+    ids=["http500", "timeout", "bad-json", "missing-key", "bad-object"],
 )
-def test_scoreboard_failure_logs_nothing_and_job_completes(tmp_path, monkeypatch, model, feed):
+def test_scoreboard_failure_logs_nothing_and_job_completes(tmp_path, monkeypatch, model, feed, capsys):
     assert run(tmp_path, monkeypatch, model, feed).empty
+    assert "Site:" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("text", ["{}", '{"events": []}', '{"events": [{"id": "1", "competitions": []}]}'])
@@ -146,6 +154,50 @@ def test_scoreboard_event_missing_id_does_not_crash_or_log(tmp_path, monkeypatch
     sb = board()
     del sb["events"][0]["id"]
     assert run(tmp_path, monkeypatch, model, sb, both_odds()).empty
+
+
+@pytest.mark.parametrize(
+    "fighter",
+    [
+        None,
+        {},
+        {"athlete": None},
+        {"athlete": []},
+        {"athlete": {}},
+        {"athlete": {"displayName": None}},
+        {"athlete": {"displayName": "  "}},
+        {"athlete": {"displayName": 42}},
+    ],
+)
+def test_bad_fighter_blocks_whole_event_until_complete(tmp_path, monkeypatch, model, fighter, capsys):
+    sb = board()
+    bouts(sb)[1]["competitors"][1] = fighter
+    assert run(tmp_path, monkeypatch, model, sb).empty
+    output = capsys.readouterr().out
+    assert sb["events"][0]["name"] in output and "Site:" in output
+    log = run(tmp_path, monkeypatch, model, board())
+    assert sorted(log["fight_id"]) == ["7001", "7002"]
+
+
+@pytest.mark.parametrize("missing", ["competitor", "id", "athlete", "displayName"])
+def test_incomplete_event_is_named_and_healthy_event_still_logs(
+    tmp_path, monkeypatch, model, missing, capsys
+):
+    sb = board()
+    sb["events"].append({"id": "701", "name": "Healthy", "competitions": [bouts(sb).pop()]})
+    bout = bouts(sb)[0]
+    if missing == "competitor":
+        bout["competitors"].pop()
+    elif missing == "id":
+        del bout["id"]
+    elif missing == "athlete":
+        del bout["competitors"][0]["athlete"]
+    else:
+        del bout["competitors"][0]["athlete"]["displayName"]
+    log = run(tmp_path, monkeypatch, model, sb)
+    assert log["fight_id"].tolist() == ["7002"]
+    diagnostics = [line for line in capsys.readouterr().out.splitlines() if "incomplete" in line.lower()]
+    assert len(diagnostics) == 1 and sb["events"][0]["name"] in diagnostics[0]
 
 
 def test_bout_listed_twice_logs_once(tmp_path, monkeypatch, model):

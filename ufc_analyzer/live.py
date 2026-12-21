@@ -203,11 +203,9 @@ def _person(name: str) -> str:
     return name_key(re.sub(r"[\s,]+(jr|sr|ii|iii|iv)\.?\s*$", "", plain.strip(), flags=re.IGNORECASE))
 
 
-def _athletes(row) -> tuple[str, str] | None:
+def _athletes(row) -> tuple[str | None, str | None]:
     ids = (getattr(row, "id_1", None), getattr(row, "id_2", None))
-    if any(pd.isna(i) or not str(i).strip() for i in ids):
-        return None
-    return str(ids[0]).strip(), str(ids[1]).strip()
+    return tuple(str(i).strip() or None if pd.notna(i) else None for i in ids)
 
 
 def _names(row):
@@ -221,16 +219,28 @@ def _pairs(row):
         yield from aliases
 
 
-def _same_pair(a, b) -> bool:
+def _orientation(a, b) -> bool | None:
+    """Return whether b reverses a's corners, or None for a different pair."""
     left, right = _athletes(a), _athletes(b)
-    if left and right:
-        # A corrected athlete ID with unchanged names still owns the same archive key.
+    if all(left) and all(right):
         if left == right or left == right[::-1]:
-            return True
+            return left == right[::-1]
+        # Corrected IDs can still match unchanged names, but keep Jr./Sr. distinct.
         key = name_key
     else:
         key = _person
-    return any(set(map(key, x)) == set(map(key, y)) for x in _pairs(a) for y in _pairs(b))
+    for x in _pairs(a):
+        for y in _pairs(b):
+            for flipped in (False, True):
+                ids = right[::-1] if flipped else right
+                names = y[::-1] if flipped else y
+                if all((left[i] and left[i] == ids[i]) or key(x[i]) == key(names[i]) for i in (0, 1)):
+                    return flipped
+    return None
+
+
+def _same_pair(a, b) -> bool:
+    return _orientation(a, b) is not None
 
 
 def _prior(pick, rows, *, batch=False):
@@ -316,7 +326,7 @@ def _record_lines(stream: BytesIO, schedule: bool):
 def _read_csv(path: Path, header: list[str], *, repair: bool) -> pd.DataFrame:
     raw = path.read_bytes()
     stream = BytesIO(raw)
-    stream.readline()
+    legacy = stream.readline().rstrip(b"\r\n") == ",".join(LEGACY_COLUMNS).encode()
     schedule = header == SCHEDULE_HEADER
     lines = _record_lines(stream, schedule)
     records = csv.reader((line.decode() for line in lines), strict=True)
@@ -330,13 +340,19 @@ def _read_csv(path: Path, header: list[str], *, repair: bool) -> pd.DataFrame:
                 break
             if row and len(row) <= len(header):
                 fields = OLD_SCHEDULE if schedule and len(row) == len(OLD_SCHEDULE) else header
-                # A legacy-width record the file ends in may be a versioned row cut after predicted_at.
+                # A versioned record cut after predicted_at looks like a complete legacy pick.
+                if len(row) == len(LOG_COLUMNS):
+                    legacy = False
                 torn = (
-                    len(row) == len(LEGACY_COLUMNS) and stream.tell() == len(raw) and not raw.endswith(b"\n")
+                    header == LOG_COLUMNS
+                    and not legacy
+                    and len(row) == len(LEGACY_COLUMNS)
+                    and stream.tell() == len(raw)
+                    and not raw.endswith(b"\n")
                 )
-                rows.append(
-                    dict(zip(fields, row)) | {"_width": 0 if torn and header == LOG_COLUMNS else len(row)}
-                )
+                if torn and repair:
+                    _replace_bytes(path, raw + TORN_PICK_END)
+                rows.append(dict(zip(fields, row)) | {"_width": 0 if torn else len(row)})
         except (UnicodeDecodeError, csv.Error):
             if stream.tell() != len(raw):
                 raise
@@ -425,10 +441,7 @@ def read_log(path: Path, *, repair: bool = True) -> pd.DataFrame:
             & moves["current_start"].notna()
             & moves["current_id"].astype("string").str.strip().fillna("").ne("")
             & moves["current_event"].astype("string").str.strip().fillna("").ne("")
-            & (
-                ids.isna().all(axis=1)
-                | ids.apply(lambda c: c.astype("string").str.isdecimal().fillna(False)).all(axis=1)
-            )
+            & ids.apply(lambda c: c.astype("string").str.isdecimal().fillna(True)).all(axis=1)
         )
         moves = moves.loc[valid].copy()
         aliases = {}
@@ -481,9 +494,7 @@ def _append_csv(path: Path, batch: pd.DataFrame) -> None:
             if tail and (not tail.endswith(b"\n") or tail.count(b'"') % 2):
                 original += TORN_SCHEDULE_END
         elif not original.endswith(b"\n"):
-            tail = original.rpartition(b"\n")[2].decode(errors="replace")
-            torn = columns == LOG_COLUMNS and len(next(csv.reader([tail]), [])) == len(LEGACY_COLUMNS)
-            original += TORN_PICK_END if torn else b"\n"
+            original += b"\n"
     _replace_bytes(path, original + batch.to_csv(header=not original, index=False).encode())
 
 
@@ -508,8 +519,10 @@ def append_picks(
     known = np.array(
         [_prior(p, by_id.get(p.fight_id, ())) is not None for p in picks.itertuples()], dtype=bool
     )
-    ordered = pd.concat([picks[known], picks[~known]])
-    batch = ordered.loc[~_is_repeat(ordered)]
+    ordered = pd.concat([picks[known], picks[~known]], ignore_index=True)
+    # A replacement must outlive the stale listing's start. Preserve feed order across bouts.
+    latest = ordered.sort_values("start", ascending=False, kind="stable")
+    batch = ordered.loc[~_is_repeat(latest)]
     additions, updates, lines = [], [], []
     for pick in batch.itertuples():
         candidates = by_id.get(pick.fight_id, ())
@@ -523,17 +536,15 @@ def append_picks(
             archive += "@" + pick.predicted_at
         key = (archive, *_names(original))
         ids, incoming = _athletes(first), _athletes(pick)
-        if ids and incoming and set(ids) == set(incoming):
-            flipped = ids == incoming[::-1]
-        else:
-            flipped = not any(_person(a) == _person(pick.fighter_1) for a, b in _pairs(original))
+        flipped = first is not None and _orientation(first, pick)
         names = _names(pick)[::-1] if flipped else _names(pick)
-        if incoming and flipped:
+        if flipped:
             incoming = incoming[::-1]
+        incoming = tuple(new or old for new, old in zip(incoming, ids))
         old = (getattr(original, "current_id", original.fight_id), original.start, original.event)
         current = (pick.fight_id, pick.start, pick.event)
-        if old != current or (incoming and incoming != ids) or names not in _pairs(original):
-            updates.append((*key, *current, *names, *(incoming or ids or (None, None))))
+        if old != current or incoming != ids or names not in _pairs(original):
+            updates.append((*key, *current, *names, *incoming))
         if (
             first
             and pd.isna(first.p_market_1)
@@ -602,24 +613,31 @@ def grade(log: pd.DataFrame, fights: pd.DataFrame, now: pd.Timestamp) -> pd.Data
             forecast = pd.Timestamp(getattr(picks[i], "predicted_at", pd.NaT))
             if pd.notna(forecast) and source < bout_day(forecast):
                 continue
+            # Reserve all aliases together. An explicit conflict blocks every fallback.
+            outcomes = set()
             for first, second in names:
                 key = (source, frozenset((first, second)))
-                hit = available.pop(key) if key in available else None
-                if hit:
-                    result_days[i] = source
+                if key not in available:
+                    continue
+                hit = available.pop(key)
+                if hit is None:
+                    outcomes.add(None)
+                else:
                     a, result = hit
-                    matched[i] = result if first == a else 1 - result
-                    break
+                    outcomes.add(result if first == a else 1 - result)
+            if outcomes:
+                matched[i] = outcomes.pop() if len(outcomes) == 1 else None
+                result_days[i] = source if matched[i] is not None else pd.NaT
 
     results, status = [], []
     for i, p in enumerate(picks):
-        if i in matched:
+        if matched.get(i) is not None:
             r = matched[i]
             results.append(r)
             status.append("draw" if r == 0.5 else ("won" if (r == 1) == (p.p_1 >= 0.5) else "lost"))
         else:
             stale = pd.isna(latest) or latest < bout_day(p.start)
-            if getattr(p, "status", None) in ("won", "lost", "draw"):
+            if i not in matched and getattr(p, "status", None) in ("won", "lost", "draw"):
                 results.append(p.result_1)
                 status.append(p.status)
                 continue
@@ -637,7 +655,7 @@ def with_settlements(path: Path, log: pd.DataFrame) -> pd.DataFrame:
         return log
     columns = BOUT_COLUMNS + ["status", "result_1", "result_day"]
     try:
-        prior = pd.read_csv(settlements, dtype=dict.fromkeys(BOUT_COLUMNS, str))
+        prior = pd.read_csv(settlements, dtype=dict.fromkeys([*BOUT_COLUMNS, "result_day"], str))
     except ValueError:
         return log
     if not set(columns) <= set(prior.columns):
@@ -646,9 +664,11 @@ def with_settlements(path: Path, log: pd.DataFrame) -> pd.DataFrame:
     ok = (
         prior["status"].isin(["won", "lost", "draw"])
         & prior["result_1"].isin([0, 0.5, 1])
-        & pd.to_datetime(prior["result_day"], errors="coerce").notna()
+        & prior["result_day"].str.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+        & pd.to_datetime(prior["result_day"], format="%Y-%m-%d", errors="coerce").notna()
     )
-    return _join(log.drop(columns=["result_1", "status", "result_day"], errors="ignore"), prior[ok])
+    prior = prior[ok].drop_duplicates().drop_duplicates(BOUT_COLUMNS, keep=False)
+    return _join(log.drop(columns=["result_1", "status", "result_day"], errors="ignore"), prior)
 
 
 def grade_log(path: Path, log: pd.DataFrame, fights: pd.DataFrame, now: pd.Timestamp) -> pd.DataFrame:

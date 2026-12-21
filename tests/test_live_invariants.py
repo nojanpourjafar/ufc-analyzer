@@ -487,3 +487,133 @@ def test_truncated_sidecar_headers_never_crash(tmp_path, suffix):
         evaluate(path, feed, START + 4 * DAY)
         target.write_bytes(data[:cut])
         assert len(live.append_picks(path, snapshot(entries, START - DAY)[1])[0]) == 1
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_replacement_after_stale_start(tmp_path, seed):
+    rng = random.Random(seed)
+    path = tmp_path / "picks.csv"
+    stale = ("7001", START, PAIR[::-1])
+    fresh = ("7101", START + rng.randint(2, 6) * DAY, PAIR)
+    if seed % 2:
+        live.append_picks(path, snapshot([stale], START - 9 * DAY)[1])
+    entries = [stale, fresh][:: 1 if seed < 4 else -1]
+    live.append_picks(path, snapshot(entries, START - 8 * DAY)[1])
+    before = path.read_bytes()
+    card, picks = snapshot([fresh], START + DAY)
+    log, added = live.append_picks(path, picks.assign(p_1=0.81))
+    assert added == 0 and path.read_bytes() == before
+    assert site.current_card(log, START + DAY, card).start.tolist() == [fresh[1]]
+    feed = outcome(live.bout_day(fresh[1]), "Joao Alpha", "Ben Beta", 1)
+    assert len(evaluate(path, feed, fresh[1] + DAY)) == 1
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_partial_identity_rename(tmp_path, seed):
+    rng = random.Random(seed)
+    path = tmp_path / "picks.csv"
+    missing = rng.choice([None, "", " "])
+    pair = [PAIR[0], (missing, "Ben Beta")]
+    original = pair if seed < 4 else PAIR
+    live.append_picks(path, snapshot([("7001", START, original)], START - 2 * DAY)[1])
+    renamed = [("11", "John Alpha"), pair[1]]
+    card, picks = snapshot([("7101", START, renamed[::-1] if seed % 2 else renamed)], START - DAY, True)
+    log, added = live.append_picks(path, picks)
+    assert added == 0 and len(site.current_card(log, START - DAY, card)) == 1
+    assert log.later_ml_1.tolist() == [130 if seed % 2 else -150]
+    assert settled(path, outcome("2099-03-14", "John Alpha", "Ben Beta", 1), START + DAY) == [1]
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_incomplete_athlete_recovery(seed, capsys):
+    rng = random.Random(seed)
+    sb = board()
+    fighter = rng.choice(bouts(sb))["competitors"][rng.randrange(2)]
+    original = fighter["athlete"]
+    fighter["athlete"] = [None, {}, {"displayName": " "}, []][seed]
+    assert espn.parse_card(sb).empty
+    assert sb["events"][0]["id"] in capsys.readouterr().out
+    fighter["athlete"] = original
+    assert len(espn.parse_card(sb)) == 2
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_multiline_cut_after_timestamp(tmp_path, seed):
+    path = tmp_path / "picks.csv"
+    _, picks = snapshot([("7001", START, PAIR)], START - DAY)
+    picks["event"] = 'UFC, "Main"' + "\n" * (seed + 1) + "Card"
+    live.append_picks(path, picks)
+    prefix = path.read_bytes().split(b",v1,")[0]
+    path.write_bytes(prefix)
+    assert live.read_log(path, repair=False).empty
+    log, added = live.append_picks(path, picks.assign(model_version="v2", inputs_sha="b" * 64))
+    assert path.read_bytes().startswith(prefix)
+    assert added == 1 and log.model_version.tolist() == ["v2"]
+    assert log.inputs_sha.tolist() == ["b" * 64]
+
+
+@pytest.mark.parametrize("ending", ["\n", "\r\n"])
+def test_legacy_archive_without_final_lf(tmp_path, ending):
+    path = tmp_path / "picks.csv"
+    entries = [(str(i), START, [(None, f"A {chr(65 + i)}"), (None, "Ben Beta")]) for i in range(27)]
+    _, picks = snapshot(entries, START - DAY)
+    prefix = picks.iloc[:-1][live.LEGACY_COLUMNS].to_csv(index=False, lineterminator=ending).encode()[:-1]
+    path.write_bytes(prefix)
+    assert live.read_log(path, repair=False).fight_id.tolist() == picks.fight_id.tolist()[:-1]
+    log, added = live.append_picks(path, picks.iloc[-1:])
+    assert added == 1 and path.read_bytes().startswith(prefix)
+    assert log.fight_id.tolist() == picks.fight_id.tolist()
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_conflict_overrides_other_matches(tmp_path, seed):
+    rng = random.Random(seed)
+    path = tmp_path / "picks.csv"
+    for name in ("Joao Alpha", "John Alpha"):
+        pair = [("11", name), PAIR[1]]
+        live.append_picks(path, snapshot([("7001", START, pair)], START - 2 * DAY)[1])
+    day = pd.Timestamp("2099-03-14")
+    now = START + 4 * DAY
+    clean = outcome(day, "Joao Alpha", "Ben Beta", 1)
+    if seed % 2:
+        assert settled(path, clean, now) == [1]
+    name, alias = ("Joao Alpha", "John Alpha") if seed < 4 else ("John Alpha", "Joao Alpha")
+    rows = [(day, name, "Ben Beta", 1), (day, "Ben Beta", name, 1)]
+    if seed % 4 >= 2:
+        rows.append((day, alias, "Ben Beta", 1))
+    else:
+        rows.append((day + rng.choice([-1, 1]) * DAY, name, "Ben Beta", 1))
+    rng.shuffle(rows)
+    feed = pd.DataFrame(rows, columns=EMPTY.columns)
+    assert evaluate(path, feed, now).empty
+    assert pd.isna(settled(path, feed, now)[0])
+    assert evaluate(path, EMPTY, now).empty
+    assert settled(path, clean.assign(result=0), now) == [0]
+
+
+@pytest.mark.parametrize("damage", ["2099-03-1", "2099-3-14", "2099-03-14T00:00", "duplicate", "disagree"])
+def test_settlement_corruption(tmp_path, damage):
+    path = tmp_path / "picks.csv"
+    live.append_picks(path, snapshot([("7001", START, PAIR)], START - DAY)[1])
+    feed = outcome("2099-03-14", "Joao Alpha", "Ben Beta", 1)
+    now = START + DAY
+    assert settled(path, feed, now) == [1]
+    target = path.with_suffix(".settlements.csv")
+    header, row = target.read_text().splitlines()
+    if damage in ("duplicate", "disagree"):
+        row += "\n" + (row if damage == "duplicate" else row.replace("won,1", "lost,0"))
+    else:
+        row = row.replace("2099-03-14", damage)
+    target.write_text(f"{header}\n{row}\n")
+    assert evaluate(path, EMPTY, now).result.tolist() == ([1] if damage == "duplicate" else [])
+    assert settled(path, feed.assign(result=0), now) == [0]
+
+
+def test_opposite_results_across_aliases(tmp_path):
+    path = tmp_path / "picks.csv"
+    for name in ("Joao Alpha", "John Alpha"):
+        pair = [("11", name), PAIR[1]]
+        live.append_picks(path, snapshot([("7001", START, pair)], START - DAY)[1])
+    feed = outcome("2099-03-14", "Joao Alpha", "Ben Beta", 1)
+    conflicting = pd.concat([feed, feed.assign(fighter_a="John Alpha", result=0)])
+    assert evaluate(path, conflicting, START + DAY).empty

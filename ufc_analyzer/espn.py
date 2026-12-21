@@ -21,6 +21,21 @@ def get_json(url: str, timeout: float = 30) -> dict:
         return json.load(resp)
 
 
+def _complete_bout(comp: dict) -> bool:
+    if not isinstance(comp, dict) or not str(comp.get("id") or "").strip():
+        return False
+    fighters = comp.get("competitors")
+    if not isinstance(fighters, list) or len(fighters) != 2:
+        return False
+    for fighter in fighters:
+        if not isinstance(fighter, dict) or not isinstance(fighter.get("athlete"), dict):
+            return False
+        name = fighter["athlete"].get("displayName")
+        if not isinstance(name, str) or not name.strip():
+            return False
+    return True
+
+
 def parse_card(scoreboard: dict) -> pd.DataFrame:
     """One row per fight on the events in the scoreboard. bout_order counts up to the main event."""
     if not isinstance(scoreboard, dict):
@@ -30,14 +45,15 @@ def parse_card(scoreboard: dict) -> pd.DataFrame:
         event_id = event.get("id")
         competitions = event.get("competitions", [])
         # Dropping just one bout could make an event in progress look safe to predict.
-        if any(
-            not str(c.get("id") or "").strip() or len(c.get("competitors") or []) != 2 for c in competitions
+        if (
+            event_id is None
+            or not isinstance(competitions, list)
+            or not all(map(_complete_bout, competitions))
         ):
+            print(f"ESPN skipped incomplete event {event.get('name', '')!r} (ID {event_id!r})")
             continue
         for order, comp in enumerate(competitions):
             fighters = sorted(comp["competitors"], key=lambda c: c.get("order", 0))
-            if event_id is None:
-                raise ValueError("ESPN event is missing its ID")
             ids = [str(c.get("id") or "").strip() or None for c in fighters]
             rows.append(
                 {
