@@ -149,12 +149,12 @@ def overlay(frame, row, memory, ctx, elapsed, paused, ts):
 def monitor(
     source, boxes=None, context=None, seconds=None, pose=None, model=None, output=None, limit=None, fight=None
 ):
+    if not source.startswith("camera:") and not Path(source).is_file():
+        raise ValueError("expected authorized local file or camera:N")  # checked before cv2 loads
     import cv2
 
     camera = source.startswith("camera:")
     video = f"camera-{time.time_ns()}.mp4" if camera else Path(source).name
-    if not camera and not Path(source).is_file():
-        raise ValueError("expected authorized local file or camera:N")
     if output and (Path(output).exists() or Path(output).suffix.lower() != ".avi"):
         raise ValueError("choose a new .avi file")
     ctx = json.loads(Path(context).read_text()) if context else None
@@ -245,4 +245,8 @@ if __name__ == "__main__":
     for arg in ("pose", "model", "output"):
         parser.add_argument("--" + arg)
     parser.add_argument("--limit", type=int)
-    print(monitor(**vars(parser.parse_args())), "frames processed")
+    args = parser.parse_args()
+    try:
+        print(monitor(**vars(args)), "frames processed")
+    except ValueError as error:
+        parser.error(str(error))
