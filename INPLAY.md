@@ -43,7 +43,7 @@ The first live command requires a unique active 2026 ESPN bout. The second demon
 
 ## Feedback and video pilot
 
-Choose an authorized local file or camera in Ringside. For an older fight use `.venv/bin/python scripts/ufc_ringside.py --review 600055376/401806336 --open`. Camera mode does not record. Keep an independently authorized, synchronized copy with the displayed filename if reusing those marks. Loopback frame and label requests stay on this Mac. Public data calls are GET only.
+Choose an authorized local file or camera in Ringside. For an older fight use `.venv/bin/python scripts/ufc_ringside.py --review 600055376/401806336 --open`. Camera mode does not record. Keep an independently authorized, synchronized copy with the displayed filename if reusing those marks. Loopback frame and label requests stay on this Mac. Public data calls are GET only. Every local server answers only requests whose Host and Origin are its own loopback address (a POST without an Origin, or a cross-site fetch, gets 403), limits the request body, and sends `X-Content-Type-Options: nosniff`.
 
 Press **U** at the onset of a possible submission. **1** or **2** assigns fighter A or B to this tab's newest saved mark (after a page reload, mark a moment first), **T** steps through the type (rear naked choke, guillotine, armbar, triangle, other), **X** rejects a false alarm, **Z** removes the mark this tab saved, by id, so two open tabs never undo each other. Saves and undos run in the order pressed. **M** saves a moment, **E** the finish and **Q** opens the review queue for this file. Marks include fight ID, video basename, media seconds and receipt time, in `data/feedback.json` (`data/index_feedback.jsonl` for indexed fights). Position and control labels are made in the contact labeler below, not here.
 
@@ -55,7 +55,7 @@ Use one constant-frame-rate H.264 MP4 per fight under `data/videos/`, preferably
 [{"path":"example.mp4","fight_id":"0","date":"2025-01-01","athlete_ids":["1","2"],"source":"supplied by owner","license":"local use only","start_offset":0,"names":["Fighter A","Fighter B"],"boxes":[[10,10,80,200],[120,10,80,200]],"live":[[12,312],[373,520]]}]
 ```
 
-Never relabel an old recording as a new fight or split the same fight across cohorts.
+Never relabel an old recording as a new fight or split the same fight across cohorts. The loader also refuses a fight id that looks like a path, a repeated fight id or a repeated video file. Each entry is tied to its file's SHA-256; if you replace the footage, marks and labels made on the old file are skipped (see Fight vision).
 
 ## Official UFC viewing references
 
@@ -237,7 +237,7 @@ Saves go to `data/labels/contact.jsonl`, the real label file. To try the labeler
 
 Keys: position **A** apart, **C** clinch, **G** ground, **B** back, **S** scramble. Control **1** fighter A, **2** fighter B, **3** none, **4** unclear. A and B are the fighters as first seen, left and right. **X** marks a submission as possible, **F** a false alarm; after X, **Q**/**W** pick the attacker and **5** choke, **6** arm lock, **7** leg lock, **8** other. **Enter** saves, **Space** plays, **R** replays, **U** undoes the last save. Labels go to `data/labels/contact.jsonl`.
 
-Windows are ordered by likely contact across all fights, the next clip is preloaded, and a progress line shows the distance to the pilot minimums. **L** repeats the previous label. About 10% of windows return blind so the labeler's own consistency can be measured. Every write is locked and validated. Check progress and what to label next at any time, read-only:
+Windows are ordered by likely contact across all fights, the next clip is preloaded, and a progress line shows the distance to the pilot minimums. **L** repeats the previous label. About 10% of the audit windows return blind, at least 40 answers after the original, so the labeler's own consistency can be measured. Every write is locked and validated; labels are read back through the same checks. A label made on footage that has since been replaced (its recorded SHA-256 no longer matches the index) is skipped, and the retrain commands say how many. **The labeler refuses to start** (`Not serving the labeling session: …`) if the frozen audit file `data/labels/audit.json` names footage that has changed or is missing from `data/videos/index.json`; the file stays frozen, so restore the original footage rather than editing it. `ufc_train_position` copies the label file and `audit.json` to `data/labels/backups/` once a day, under the same lock and via a temporary file, so an interrupted copy leaves nothing half-written; Ringside and the labeler take a similar locked copy of `data/index_feedback.jsonl` on start. Check progress and what to label next at any time, read-only:
 
 ```sh
 .venv/bin/python -m scripts.ufc_label_status [--json]
@@ -245,9 +245,9 @@ Windows are ordered by likely contact across all fights, the next clip is preloa
 
 It prints counts against the minimums, the fights that would reach them soonest, blind-repeat consistency once there are 10 pairs, and an hours-left estimate from your saved pace.
 
-**Ringside prices and paper trading.** KO and submission prices per fighter come from stored Kalshi method markets; collect them for archived fights with `.venv/bin/python scripts/ufc_inplay.py methods [--since YYYY-MM-DD] [--limit N]`. A fight with no stored price shows "no quote yet" or "no method market for this fight". Paper positions settle per contract at what Kalshi paid (a tie or no contest pays 50c on both sides); a cancelled fight stays unsettled. The server accepts settlement only by POST, from a matching Host and Origin on loopback.
+**Ringside prices and paper trading.** KO and submission prices per fighter come from stored Kalshi method markets; collect them for archived fights with `.venv/bin/python scripts/ufc_inplay.py methods [--since YYYY-MM-DD] [--limit N]`. A fight with no stored price shows "no quote yet" or "no method market for this fight". Paper positions settle per contract at what Kalshi paid (a tie or no contest pays 50c on both sides); a cancelled fight stays unsettled. The server accepts settlement only by POST, from a matching Host and Origin on loopback. A live sell needs a Kalshi quote under five seconds old and a two-sided active market; otherwise it is refused. One paper order is 1 to 1,000 contracts; Sell all closes the whole position, and may be larger than 1,000, as one row.
 
-**Retrain.** From the project root, after a labeling session. Each step reads the previous one's output:
+**Retrain.** From the project root, after a labeling session. Each step reads the previous one's output. Tracker version 11 (`TRACKER_VERSION` in `ufc_analyzer/vision/pipeline.py`) does not read caches built by older versions: run the `cache` step for every fight first, and expect `scripts.ufc_doctor` to warn "no cache for tracker v11" until you do. Until then Ringside shows no skeletons for that fight and the labeler gets no pose-based proposals from it.
 
 ```sh
 for f in $(.venv/bin/python -c "from ufc_analyzer.vision.dataset import INDEX, load_index; print(' '.join(i['fight_id'] for i in load_index(INDEX)))"); do
@@ -262,7 +262,7 @@ done
 .venv/bin/python -m scripts.ufc_proof                        # local accuracy page from the saved reports (serves on port 8770)
 ```
 
-Gate verdicts require the pilot minimums and complete held-out scoring: a verdict is withheld if any held-out window is unscored, audit labels never train, scores are out-of-fold only, and windows with unreadable or non-finite features abstain. G5 requires a named runner other than the commit author. Add `UFC_FULL=1` to the test command to make a missing video decoder a failure.
+Gate verdicts require the pilot minimums and complete held-out scoring: a verdict is withheld if any held-out window is unscored, if a labeled fight is missing from the index or has replaced footage, if a fold is skipped or untrainable, or if a supported class is missing from the scored rows; audit labels never train, scores are out-of-fold only, and windows with unreadable or non-finite features abstain. G5 requires a named runner other than the commit author. Add `UFC_FULL=1` to the test command to make a missing video decoder a failure.
 
 **Docs.** `docs/MODEL_CARD.md` (inputs, gates, status), `docs/DATASET.md` (footage, labels, splits, seeds), `docs/LICENSES.md` (pose models, packages, footage).
 
@@ -302,10 +302,10 @@ Given a fight video it follows both fighters, finds where they are in contact, e
 
 Code in `ufc_analyzer/vision/`, with fixed data types between stages:
 
-1. **Decode** frames at one sample per second.
+1. **Decode** frames at one sample per second. Inside each live stretch of a round the first sample is 3 s in and the regular one-per-second grid starts at 6 s, so the first seconds of every round are sampled sparsely.
 2. **Pose and tracking:** a generic pretrained person and pose detector (RTMO-s, Apache-2.0) finds bodies and joints; a tracker keeps each fighter's identity across frames and camera cuts. Nothing pretrained knows about fighting; ImageNet features are banned from every fighting model.
 3. **Contact region:** when fighters touch, skeletons stop being reliable, so a clinch or ground exchange is tracked as one shared region.
-4. **Position and control model:** regularised logistic regression on symmetric geometry, motion and pose features, labelled apart, clinch, ground, back or scramble, plus who is in control. Swapping fighters A and B swaps the output exactly (tested).
+4. **Position and control model:** regularised logistic regression on symmetric geometry, motion and pose features, labelled apart, clinch, ground, back or scramble, plus who is in control. Control gives no answer (it abstains) when identity is lost in contact, when two fighters tie exactly, or when confidence is under the tuned threshold; unanswered windows count against coverage, never as correct. Swapping fighters A and B swaps the output exactly (tested).
 5. **Danger:** separate heads for "this position allows a submission" and "an attempt is happening", over a 30 second horizon.
 6. **Fight state:** win chances and momentum (change in win chance over 60 active seconds). Video is not used here yet; this is still the round model.
 7. **Paper trading:** decisions against market prices, settled at the result in a persisted paper ledger. No real money.
@@ -338,7 +338,7 @@ Run on one fight not used for tuning, at one sample per second and 640x360 (`scr
 
 These are speed and robustness checks on untrained stages; the trading quotes in that run were synthetic, so its decisions are not evidence. Three other measurements:
 
-- **Contact region.** In a hand check, tracker v6 enclosed the contact in 77 of 93 frames (82.8%). After two runs missed the 90% target, I switched to full frames. [Tracker v10](ufc_analyzer/vision/containment.json) drew a region on 82 of 93 contact frames and 13 of 107 apart frames. Those counts measure how often a box appeared, leaving its placement unverified.
+- **Contact region.** In a hand check, tracker v6 enclosed the contact in 77 of 93 frames (82.8%). After two runs missed the 90% target, I switched to full frames. [Tracker v10](ufc_analyzer/vision/containment.json) drew a region on 82 of 93 contact frames and 13 of 107 apart frames. Those counts measure how often a box appeared, leaving its placement unverified. They were taken at tracker version 10 and have not been remeasured at 11. `scripts.ufc_containment` stores its recorded detections as `.npz` with JSON metadata (no pickle); an old `.pkl` cache is refused, so run `record` again.
 - **Score-bug reader** (template matching, no OCR package): on 40 frames checked by eye, bug present or absent was right 40 of 40. On the 30 frames with a bug, round 30 of 30, clock within a second 30 of 30, names 27 of 30. The templates were cut from other frames of the same eight broadcasts, so this shows it works on this footage, not on an unseen layout.
 - **Tracking in contact:** with RTMO-s and RTMO-m, no checked ground frame had both fighters (0 of 12), and clinch 1 of 28. This is why contact is handled as a region.
 
@@ -415,5 +415,5 @@ Model card and dataset record: [docs/MODEL_CARD.md](docs/MODEL_CARD.md), [docs/D
 - The in-round model now trains on out-of-fold predictions. The round model excludes the fight’s entire date when making each training prediction.
 - The submission test (G3) counts a fresh alert every 30 seconds while a warning stays active, including for both baselines. There are still too few labeled attempts for a verdict.
 - Position weights, danger outputs and the reproduction report now save atomically.
-- Missing-data errors give the fetch command in one line. GitHub Actions links test failures to the file and line.
+- Scripts print a one-line error, with the fix where there is one, instead of a traceback. Missing-data errors give the fetch command. GitHub Actions links test failures to the file and line.
 
