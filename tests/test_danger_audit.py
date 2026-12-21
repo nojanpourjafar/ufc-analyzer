@@ -9,6 +9,40 @@ from ufc_analyzer.vision import danger as dg
 from ufc_analyzer.vision.types import Perception, Tracks
 
 
+@pytest.mark.parametrize(
+    ("order", "sha256", "expected"),
+    [
+        (("positive", "stale"), "current", True),
+        (("stale", "positive"), "current", True),
+        (("positive", "stale", "undo_stale"), "current", True),
+        (("positive", "stale", "undo_positive"), "current", None),
+        (("positive", "stale", "clear"), "current", False),
+        (("positive", "stale", "clear", "undo_clear"), "current", True),
+        (("positive", "stale"), None, False),
+        (("clear", "stale", "positive"), None, True),
+        (("positive", "legacy_clear"), "current", False),
+        (("positive", "invalid_hash"), "current", True),
+    ],
+)
+def test_possible_label_selects_latest_matching_footage(tmp_path, order, sha256, expected):
+    path = tmp_path / "contact.jsonl"
+    interval = {"fight": "1", "t0": 488, "t1": 491}
+    mark = interval | {"source": "person", "origin": "proposal", "key": "same", "position": "ground"}
+    answers = {
+        "positive": mark | {"sha256": "current", "submission": True},
+        "clear": mark | {"sha256": "current", "submission": False},
+        "stale": mark | {"sha256": "stale", "submission": False},
+        "legacy_clear": mark | {"submission": False},
+        "invalid_hash": mark | {"sha256": ["current"], "submission": False},
+        "undo_clear": {"undo": "clear"},
+        "undo_positive": {"undo": "positive"},
+        "undo_stale": {"undo": "stale"},
+    }
+    path.write_text("\n".join(json.dumps(answers[name] | {"id": name}) for name in order))
+    row = interval | ({"sha256": sha256} if sha256 else {})
+    assert dg.possible_label(row, dg.founder_events(path)) is expected
+
+
 def test_uninformative_scorer_cannot_win_by_alerting_once_per_round():
     rows, events, _ = synthetic(2)
     times = dg.attempt_times(events, "0")

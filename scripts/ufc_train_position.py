@@ -107,14 +107,16 @@ def main(argv=None):
     except (ValueError, TypeError, KeyError) as error:
         raise SystemExit(f"{args.videos} is not a valid footage index: {error!r}")
     backup(args.labels)
-    backup(Path(args.labels).with_name("audit.json"))
+    audit = Path(args.labels).with_name("audit.json")
+    backup(audit)
     try:
         tracks = load_all(args.videos)
     except ValueError as error:
         raise SystemExit(f"{args.videos} is not a valid footage index: {error}")
     shas = getattr(tracks, "shas", {})
-    labels, replaced = indexed_labels(args.labels, shas)
-    gone = missing_fights(labels, shas) if hasattr(tracks, "shas") else []
+    frozen = json.loads(audit.read_text())["windows"] if audit.exists() else []
+    labels, replaced = indexed_labels(args.labels, shas, frozen)
+    gone = missing_fights(labels + frozen, shas) if hasattr(tracks, "shas") else []
     rows, m, missing = build(labels, tracks)
     report = {
         "labels": len(labels),
@@ -130,7 +132,7 @@ def main(argv=None):
         short.append("audit windows lost to replaced footage: " + ", ".join(replaced))
         report["fights_with_replaced_audit_footage"] = replaced
     if gone:  # absent footage is an incomplete audit, not a smaller one
-        short.append("labeled fights missing from the index: " + ", ".join(gone))
+        short.append("labeled or frozen audit fights missing from the index: " + ", ".join(gone))
         report["fights_missing_from_index"] = gone
     report["missing_minimums"] = short
     report["label_consistency"] = consistency = agreement.consistency(agreement.read_rows(args.labels))

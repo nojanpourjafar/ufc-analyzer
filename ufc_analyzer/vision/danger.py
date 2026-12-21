@@ -87,11 +87,18 @@ def add_dwell(rows):
 
 
 def founder_events(path):
-    """Founder marks as events on video time. Unmarked windows are kept as 'clear' so they can be negatives."""
-    out = []
-    for r in read_labels(path):
+    """Latest founder marks per key and footage, in log order. Unmarked windows are 'clear'."""
+    out, seen = [], set()
+    for r in reversed(read_labels(path, latest_only=False)):
         if r.get("origin") != "proposal" or "t0" not in r or "t1" not in r:
             continue
+        sha256 = r.get("sha256") or ""
+        if not isinstance(sha256, str):
+            continue
+        key = (r["key"], sha256)
+        if key in seen:
+            continue
+        seen.add(key)
         kind = "possible" if r.get("submission") else "false_alarm" if r.get("false_alarm") else "clear"
         out.append(
             {
@@ -104,8 +111,9 @@ def founder_events(path):
                 "source": "person",
                 "axis": "video",
             }
-            | ({"sha256": r["sha256"]} if r.get("sha256") else {})
+            | ({"sha256": sha256} if sha256 else {})
         )
+    out.reverse()
     return out
 
 
@@ -164,8 +172,8 @@ def attempt_target(a, times, horizon=HORIZON):
 
 
 def possible_label(row, founder):
-    """Match the exact labeled interval. Unlabeled windows are never negatives."""
-    for e in founder:
+    """Use the latest compatible mark for the exact interval. Unlabeled windows never count as negatives."""
+    for e in reversed(founder):
         if (e["fight"], e["t0"], e["t1"]) == (row["fight"], row.get("t0"), row.get("t1")):
             if e.get("sha256") and row.get("sha256") and e["sha256"] != row["sha256"]:
                 continue  # a mark made on other footage never matches by time alone

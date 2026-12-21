@@ -126,8 +126,8 @@ def current_labels(labels, shas):
     return kept, len(labels) - len(kept)
 
 
-def indexed_labels(path, shas):
-    """Pick the latest matching answer per key, and flag audits left without an answer."""
+def indexed_labels(path, shas, frozen=()):
+    """Pick the latest matching answer per key and flag replaced footage even on unanswered audits."""
     live = read_labels(path, require_window=True, latest_only=False)
     kept, skipped = current_labels(live, shas)
     if skipped:
@@ -137,7 +137,9 @@ def indexed_labels(path, shas):
         return {(r["fight"], r["key"]) for r in rows if r["origin"] == "audit"}
 
     lost = audits(live) - audits(kept) if skipped else set()
-    return list(label_log.latest(kept).values()), sorted({fight for fight, _ in lost})
+    replaced = {fight for fight, _ in lost}
+    replaced.update(w["fight"] for w in frozen if w["fight"] in shas and w.get("sha256") != shas[w["fight"]])
+    return list(label_log.latest(kept).values()), sorted(replaced)
 
 
 def missing_fights(labels, shas):
