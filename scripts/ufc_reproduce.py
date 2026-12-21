@@ -44,7 +44,7 @@ REPORTS = {
         "saved": "models/position/*/report.json",
         "fresh": "data/models/position/*/report.json",
         "inputs": ["labels/contact.jsonl", "models/position/*/report.json"],
-        "copied": ["models/position"],
+        "copied": ["models/position", "labels"],  # training writes label backups
         "seed": "20261218 (ufc_train_position.SEED)",
     },
 }
@@ -208,6 +208,7 @@ def main(argv=None):
         if out.resolve() == global_path.resolve():
             ap.error("--only cannot overwrite the global reproduction record")
     record = reproduce(only=args.only, ran_by=args.ran_by)
+    out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out.parent) as staging:
         tmp = Path(staging) / out.name
         tmp.write_text(json.dumps(record, indent=1, default=str) + "\n")
