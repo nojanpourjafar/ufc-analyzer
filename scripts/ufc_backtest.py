@@ -27,6 +27,7 @@ from ufc_analyzer.evaluate import (
 )
 from ufc_analyzer.features import FEATURES, build_features
 from ufc_analyzer.model import coefficients, fit
+from ufc_analyzer.vision.danger import write_atomic
 
 
 def score_table(df, columns: dict[str, str]) -> None:
@@ -55,7 +56,7 @@ def report_intervals(scored, matched, path=Path("reports/ufc_backtest.json")) ->
                 lo, hi = values["ci95"]
                 print(f"    {key} {metric}: {values['delta']:+.5f} [{lo:+.5f}, {hi:+.5f}]")
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
+    write_atomic(path, json.dumps(report, indent=2, allow_nan=False) + "\n")
     print(f"  Saved {path}")
 
 
