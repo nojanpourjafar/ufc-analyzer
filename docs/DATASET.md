@@ -47,7 +47,7 @@ Every row records its source.
 
 ## Retraining
 
-Use caches built by the current tracker (`TRACKER_VERSION` in `ufc_analyzer/vision/pipeline.py`, 10 now; a cache from another version is never read) and enough labeled windows to meet the pilot minimums.
+Use caches built by the current tracker (`TRACKER_VERSION` in `ufc_analyzer/vision/pipeline.py`, 11 now; a cache from another version is never read) and enough labeled windows to meet the pilot minimums.
 
 ```sh
 .venv/bin/python -m scripts.ufc_train_position

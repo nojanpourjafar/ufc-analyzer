@@ -233,7 +233,9 @@ def test_key_check_catches_an_undocumented_labeler_key(tmp_path):
 
 
 def test_tracker_check_catches_a_stale_version(tmp_path):
-    copy = edited(tmp_path, DATASET, "10 now", "7 now")
+    from ufc_analyzer.vision.pipeline import TRACKER_VERSION
+
+    copy = edited(tmp_path, DATASET, f"{TRACKER_VERSION} now", "7 now")
     assert any("DATASET.md:50" in e and "is 7" in e for e in tracker_errors(copy))
 
 
