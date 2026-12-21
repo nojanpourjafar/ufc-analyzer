@@ -52,3 +52,25 @@ def test_label_status_reports_a_malformed_audit_file(tmp_path, junk):
     labels = tmp_path / "contact.jsonl"
     labels.write_text("")
     clean_failure(run(tmp_path, "ufc_label_status", "--labels", labels, "--audit", junk))
+
+
+@pytest.mark.parametrize("contents", ["[]", "{}"])
+def test_inplay_score_rejects_wrong_json_shape(tmp_path, contents):
+    path = tmp_path / "score.json"
+    path.write_text(contents)
+    result = run(tmp_path, "ufc_inplay", "score", path)
+    clean_failure(result)
+    assert len(result.stderr.splitlines()) == 1
+    assert "expected" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "contents", ["[]", "{}", '{"windows": {}, "repeats": []}', '{"windows": [], "repeats": {}}']
+)
+def test_label_status_rejects_wrong_json_shape(tmp_path, contents):
+    audit = tmp_path / "audit.json"
+    audit.write_text(contents)
+    result = run(tmp_path, "ufc_label_status", "--labels", tmp_path / "contact.jsonl", "--audit", audit)
+    clean_failure(result)
+    assert len(result.stderr.splitlines()) == 1
+    assert "expected" in result.stderr

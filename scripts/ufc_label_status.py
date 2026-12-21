@@ -76,6 +76,11 @@ def need_fights(table, rows, count, wanted):
 
 def status(labels, audit_path):
     audit = json.loads(Path(audit_path).read_text())
+    if not isinstance(audit, dict):
+        raise TypeError("expected a JSON object")
+    for field in ("windows", "repeats"):
+        if not isinstance(audit.get(field), list):
+            raise TypeError(f"expected {field} to be an array")
     rows = read_labels(labels)
     p = gates.pilot_progress(rows)
     m = gates.MINIMUMS
@@ -177,7 +182,7 @@ def main(argv=None):
         )
     try:
         s = status(args.labels, args.audit)
-    except ValueError as error:
+    except (TypeError, ValueError) as error:
         raise SystemExit(f"{args.audit} is not a valid audit file: {error}")
     print(json.dumps(s, indent=1) if args.json else render(s))
 

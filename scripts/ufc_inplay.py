@@ -77,8 +77,12 @@ def main():
     if args.action == "score":
         try:
             item = json.loads(args.input.read_text())
-        except (OSError, ValueError) as error:
-            p.error(f"cannot read {args.input}: {error}")
+            if not isinstance(item, dict):
+                raise TypeError("expected a JSON object")
+            if not {"prior_a", "prior_b", "total"} <= item.keys() or not {"rounds", "seconds"} & item.keys():
+                raise ValueError("expected prior_a, prior_b, total, and either rounds or seconds")
+        except (OSError, TypeError, ValueError) as error:
+            raise SystemExit(f"cannot read {args.input}: {error}") from None
         print(json.dumps(predict(item), indent=2))
     elif args.action == "train-all":
         gone = [f for f in FILES if not (ROOT / f).exists()]
