@@ -300,6 +300,30 @@ def test_buy_sell_pnl_in_cents(tmp_path, monkeypatch, serve):
     assert call(s, "GET", "/state?760")[1]["paper"]["pnl"] == p["pnl"]
 
 
+def test_sell_all_closes_accumulated_position(tmp_path, monkeypatch):
+    from io import BytesIO
+
+    f = archive(tmp_path, monkeypatch)
+    for qty in (1000, 10):
+        f.trade("buy", "a", qty, "likely", 740)
+    with pytest.raises(ValueError, match="1 to 1000"):
+        f.trade("sell", "a", 1010, "sell", 760)
+    with pytest.raises(ValueError):
+        f.trade("sell", "a", 1001, "sell all", 760)
+    handler = screen.Handler.__new__(screen.Handler)
+    handler.server = SimpleNamespace(fight=f)
+    handler.path = "/paper/sellall"
+    body = b'{"o":760}'
+    handler.headers = {"Content-Length": str(len(body))}
+    handler.rfile = BytesIO(body)
+    replies = []
+    handler.send = replies.append
+    handler.post()
+    assert replies[0]["positions"] == []
+    assert replies[0]["realized"] == pytest.approx(60.60)
+    assert paper.Ledger(tmp_path / "paper", "sess").positions() == {}
+
+
 def test_refusals_leave_ledger_untouched(tmp_path, monkeypatch, serve):
     f = archive(tmp_path, monkeypatch)
     s = serve(f)
@@ -504,6 +528,46 @@ def test_live_poll_with_failed_and_garbled_feeds_shows_stale_state(monkeypatch, 
     live_feeds(monkeypatch, f, {})
     run_polls(monkeypatch, f, 1)
     assert f.errors == {}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"ts": 355.99},
+        {"close": 361},
+        {"status": "suspended"},
+        {"size": 0},
+        {"bid": 0.46},
+        {"ticker": TB},
+    ],
+)
+def test_live_sell_requires_current_executable_quote(tmp_path, monkeypatch, change):
+    monkeypatch.setattr(time, "time", lambda: 361)
+    f = live_fight()
+    live_feeds(monkeypatch, f, {})
+    run_polls(monkeypatch, f, 1)
+    f.ledger = paper.Ledger(tmp_path, "live")
+    f.ledger.trade("buy", "a", 10, 0.45, {}, "R1", 360, ticker=TA)
+    quote = f.quotes["a"]
+    f.quotes["a"] = {**quote, **change}
+    with pytest.raises(ValueError):
+        f.trade("sell", "a", 10, "sell all", 0)
+    assert len(f.ledger.trades) == 1
+    f.quotes["a"] = quote
+    assert f.trade("sell", "a", 10, "sell all", 0)["price"] == 0.40
+
+
+def test_failed_live_poll_blocks_sale_at_retained_bid(tmp_path, monkeypatch):
+    monkeypatch.setattr(time, "time", lambda: 361)
+    f = live_fight()
+    f.ledger = paper.Ledger(tmp_path, "live")
+    f.ledger.trade("buy", "a", 10, 0.45, {}, "R1", 360, ticker=TA)
+    live_feeds(monkeypatch, f, {})
+    run_polls(monkeypatch, f, 2, fail_after=(1, {"/markets": OSError("down")}))
+    assert f.quotes["a"]["bid"] == 0.40
+    with pytest.raises(ValueError):
+        f.trade("sell", "a", 10, "sell", 0)
+    assert len(f.ledger.trades) == 1
 
 
 def test_live_trades_use_the_polled_quote(tmp_path, monkeypatch, serve):

@@ -64,12 +64,16 @@ Quotes = dict[str, Quote]
 Payouts = dict[str, float]  # settlement inputs: contract ticker -> dollars paid per contract
 
 
+def _executable(q: Quote, now: float, replay: bool) -> bool:
+    return now < q.get("close", math.inf) and Book([q]).at(now, 59 if replay else 5) is not None
+
+
 def rank(
     probs: dict[str, float], quotes: Quotes, now: float, replay: bool = False
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     rows = []
     for side, q in quotes.items():
-        if now >= q.get("close", math.inf) or not Book([q]).at(now, 59 if replay else 5):
+        if not _executable(q, now, replay):
             continue
         limit = round(q["ask"] + 0.01, 6)
         if limit >= 1:
@@ -281,6 +285,9 @@ class Fight:
         """Fight time for a replay offset, or now when live."""
         return min(self.end, self.start + o) if self.start is not None else time.time()
 
+    def _fresh(self, feed: str, now: float) -> bool:
+        return feed not in self.errors and 0 <= now - self.receipts.get(feed, -math.inf) <= 5
+
     def state(self, now: float) -> dict[str, Any]:
         replay = self.start is not None
         n, seconds, phase, last, actions = clock(self.plays, now)
@@ -328,10 +335,7 @@ class Fight:
         else:
             if self.stats is not None:
                 stats = self.stats.tolist()
-            if self.errors or any(
-                not 0 <= now - self.receipts.get(k, -math.inf) <= 5
-                for k in ("ESPN", "Stats A", "Stats B", "Kalshi")
-            ):
+            if any(not self._fresh(k, now) for k in ("ESPN", "Stats A", "Stats B", "Kalshi")):
                 reason = "Missing or stale feed"
         market = {}
         for side, q in quotes.items():
@@ -422,6 +426,10 @@ class Fight:
                 "text": paper.reason_text(row["p"], price, edge, source),
             }
         else:
+            if self.start is None and (
+                not self._fresh("Kalshi", now) or not _executable(self.quotes[side], now, False)
+            ):
+                raise ValueError("No fresh, active two-sided market")
             price = q["bid"]
             reason = {"list": None, "model_p": s["p"][side], "price": price, "text": "Manual " + source}
         ticker = self.market_tickers().get(side)
@@ -430,7 +438,9 @@ class Fight:
         ledger = self.ledger
         if ledger.trades and now < ledger.trades[-1]["ts"]:
             ledger = ledger.fork()
-        row = ledger.trade(action, side, qty, float(price), reason, clock, now, ticker=ticker)
+        row = ledger.trade(
+            action, side, qty, float(price), reason, clock, now, ticker=ticker, sell_all=source == "sell all"
+        )
         self.ledger = ledger
         return row
 

@@ -169,12 +169,12 @@ class Ledger:
                 h["cost"] += cost
         return {side: {"qty": h["qty"], "avg": h["cost"] / h["qty"]} for side, h in sides.items()}
 
-    def trade(self, action, side, qty, price, reason, clock, now, *, ticker):
+    def trade(self, action, side, qty, price, reason, clock, now, *, ticker, sell_all=False):
         if not isinstance(ticker, str) or not ticker.strip():
             raise ValueError("No contract ticker")
         if action not in ("buy", "sell") or side not in SIDES:
             raise ValueError("Unknown trade")
-        if type(qty) is not int or not 0 < qty <= 1000:
+        if type(qty) is not int or qty < 1 or (qty > 1000 and not (action == "sell" and sell_all)):
             raise ValueError("Quantity must be 1 to 1000")
         if not isinstance(price, float) or not math.isfinite(price) or not 0 < price < 1:
             raise ValueError("No usable price")
@@ -185,7 +185,10 @@ class Ledger:
                 raise ValueError("Session is settled")
             if action == "sell":
                 held, _ = self._holdings()
-                if qty > held.get((side, ticker), (0, 0.0))[0]:
+                available = held.get((side, ticker), (0, 0.0))[0]
+                if sell_all and qty != available:
+                    raise ValueError("Sell all must match the current position")
+                if qty > available:
                     raise ValueError("Not enough contracts to sell")
             return self._append(
                 {
