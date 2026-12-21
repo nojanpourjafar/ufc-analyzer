@@ -117,9 +117,13 @@ def main(argv=None):
         )
     folds = args.model / "folds" if args.model else None
     labels = read_labels(args.labels)
+    try:
+        items = load_index(args.index)
+    except ValueError as error:
+        raise SystemExit(f"{args.index} is not a valid footage index: {error}")
     (args.out / "windows").mkdir(parents=True, exist_ok=True)
     stale, danger = [], []
-    for item in load_index(args.index):
+    for item in items:
         fight = item["fight_id"]
         if args.fight and fight not in args.fight:
             continue
