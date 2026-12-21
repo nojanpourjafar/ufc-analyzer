@@ -2,6 +2,7 @@
 
 import csv
 import random
+from itertools import permutations
 
 import pandas as pd
 import pytest
@@ -676,3 +677,87 @@ def test_versioned_retry_keeps_every_legacy_row(tmp_path, seed):
     log, added = live.append_picks(path, picks.iloc[count:])
     assert (added, len(log), path.read_bytes().startswith(legacy)) == (1, count + 1, True)
     assert log.model_version.notna().tolist() == [False] * count + [True]
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_simultaneous_aliases(tmp_path, seed):
+    rng = random.Random(seed)
+    path = tmp_path / "picks.csv"
+    anon = [(None, name) for _, name in PAIR]
+    live.append_picks(path, snapshot([("7001", START, anon)], START - 3 * DAY)[1])
+    renamed = [("11", "John Alpha"), PAIR[1]]
+    entries = [("7002", START, PAIR), ("7101", START, renamed[::-1] if seed % 2 else renamed)]
+    _, picks = snapshot(entries[:: 1 if seed < 2 else -1], START - DAY)
+    log, added = live.append_picks(path, picks)
+    assert (added, len(log)) == (0, 1)
+    day = "2099-03-14"
+    rows = [(day, "Joao Alpha", "Ben Beta", 1), (day, "Ben Beta", "John Alpha", 1)]
+    rng.shuffle(rows)
+    feed = pd.DataFrame(rows, columns=EMPTY.columns)
+    assert evaluate(path, feed, START + DAY).empty
+    assert pd.isna(settled(path, feed, START + DAY)[0])
+    assert settled(path, outcome(day, "John Alpha", "Ben Beta", 1), START + DAY) == [1]
+
+
+@pytest.mark.parametrize("order", list(permutations(range(3))))
+@pytest.mark.parametrize("seed", range(2))
+def test_connected_listings(tmp_path, order, seed):
+    rng = random.Random(seed)
+    path = tmp_path / "picks.csv"
+    anon = [(None, name) for _, name in PAIR]
+    if seed:
+        live.append_picks(path, snapshot([("7000", START, anon)], START - 4 * DAY)[1])
+    pairs = [anon, [PAIR[0], anon[1]], [("11", "John Alpha"), PAIR[1]]]
+    entries = [(str(7001 + i), START + i * DAY, pairs[i][:: rng.choice([-1, 1])]) for i in order]
+    card, picks = snapshot(entries, START - DAY)
+    log, added = live.append_picks(path, picks)
+    assert (added, len(log)) == (1 - seed, 1)
+    assert site.current_card(log, START, card).start.tolist() == [START + 2 * DAY]
+    day = "2099-03-16"
+    conflict = pd.concat(
+        [outcome(day, "Joao Alpha", "Ben Beta", 1), outcome(day, "John Alpha", "Ben Beta", 0)]
+    )
+    assert evaluate(path, conflict, START + 3 * DAY).empty
+    before = path.read_bytes()
+    for entry in entries:
+        assert live.append_picks(path, snapshot([entry], START - DAY)[1])[1] == 0
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("seed", range(7))
+def test_malformed_legacy_marker(tmp_path, seed, capsys):
+    rng = random.Random(seed)
+    path = tmp_path / "picks.csv"
+    entries = [(str(7000 + i), START, [(None, f"A {chr(65 + i)}"), PAIR[1]]) for i in range(26)]
+    _, picks = snapshot(entries, START - DAY)
+    picks["event"] = "UFC\nOpen"
+    raw = picks[live.LEGACY_COLUMNS].to_csv(index=False).encode().rstrip(b"\n")
+    path.write_bytes(raw)
+    marker = path.with_suffix(".legacy")
+    inside = raw.index(b"Open")
+    marker.write_bytes(
+        [b"oops", b"\xff", b"", b"-1", str(len(raw) + 1).encode(), b"100", str(inside).encode()][seed]
+    )
+    i = rng.randrange(26)
+    feed = outcome("2099-03-14", f"A {chr(65 + i)}", "Ben Beta", 1)
+    assert evaluate(path, feed, START + DAY).result.tolist() == [1]
+    report = capsys.readouterr().out
+    assert "picks.legacy" in report and str(len(raw)) in report
+    assert len(live.read_log(path)) == 26
+    assert path.read_bytes() == raw
+
+
+@pytest.mark.parametrize("seed", range(2))
+def test_schedule_bridges_duplicate_listings(tmp_path, seed):
+    path = tmp_path / "picks.csv"
+    for name in ("Joao Alpha", "John Alpha"):
+        pair = [("11", name), PAIR[1]]
+        live.append_picks(path, snapshot([("7001", START, pair)], START - 4 * DAY)[1])
+    # These two have no direct match, but both spellings are in the same schedule.
+    stale = ("7001", START, [(None, "Joao Alpha"), (None, "Ben Beta")])
+    later = ("7002", START + DAY, [(None, "Ben Beta"), (None, "John Alpha")])
+    _, picks = snapshot([stale, later][:: 1 if seed else -1], START - DAY, True)
+    log, added = live.append_picks(path, picks)
+    assert (added, len(log)) == (0, 1)
+    assert log.start.tolist() == [START + DAY]
+    assert log.later_ml_1.tolist() == [130]
