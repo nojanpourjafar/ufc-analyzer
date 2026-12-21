@@ -889,7 +889,8 @@ def test_replay_history_adds_draws_and_no_contests_without_rating_them(tmp_path,
     _store(tmp_path, monkeypatch, BOUTS + extra)
     rows = {f.fighter_a: f for f, *_ in hist.replay_history()}
     assert {"Alpha", "Bravo", "Gus"} <= set(rows)
-    assert np.isnan(rows["Gus"].result) and rows["Alpha"].result in (0, 1) or True
+    assert np.isnan(rows["Gus"].result)
+    assert rows["Alpha"].result == 0.5  # the later Alpha row is the draw: a half result, not a win or loss
     later = [("E4", "2020-04-01", "Gus vs. Hal", "W/L", "Submission", 1, "1:00", THREE)]
     _store(tmp_path, monkeypatch, BOUTS + extra + later)
     last = next((f, a, b) for f, _, _, a, b in hist.replay_history() if f.event == "E4")
