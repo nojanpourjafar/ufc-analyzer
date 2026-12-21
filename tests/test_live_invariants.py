@@ -555,7 +555,10 @@ def test_multiline_cut_after_timestamp(tmp_path, seed):
 @pytest.mark.parametrize("ending", ["\n", "\r\n"])
 def test_legacy_archive_without_final_lf(tmp_path, ending):
     path = tmp_path / "picks.csv"
-    entries = [(str(i), START, [(None, f"A {chr(65 + i)}"), (None, "Ben Beta")]) for i in range(27)]
+    entries = [
+        (str(i), START, [(None, f"A {chr(65 + i % 26)}{chr(65 + i // 26)}"), (None, "Ben Beta")])
+        for i in range(27)
+    ]
     _, picks = snapshot(entries, START - DAY)
     prefix = picks.iloc[:-1][live.LEGACY_COLUMNS].to_csv(index=False, lineterminator=ending).encode()[:-1]
     path.write_bytes(prefix)
@@ -617,3 +620,59 @@ def test_opposite_results_across_aliases(tmp_path):
     feed = outcome("2099-03-14", "Joao Alpha", "Ben Beta", 1)
     conflicting = pd.concat([feed, feed.assign(fighter_a="John Alpha", result=0)])
     assert evaluate(path, conflicting, START + DAY).empty
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_archive_identity_spans_the_duplicate_group(tmp_path, seed):
+    rng = random.Random(seed)
+    path = tmp_path / "picks.csv"
+    live.append_picks(
+        path, snapshot([("7001", START, [(None, "Joao Alpha"), (None, "Ben Beta")])], START - 8 * DAY)[1]
+    )
+    later = START + rng.randint(2, 6) * DAY
+    entries = [
+        (rng.choice(["7001", "7002"]), later, [("11", "Joao Alpha"), ("12", "Ben Beta")]),
+        ("7101", later, [("11", "John Alpha"), ("12", "Ben Beta")]),
+    ]
+    rng.shuffle(entries)
+    log, added = live.append_picks(path, snapshot(entries, START - 5 * DAY)[1])
+    assert (added, len(log)) == (0, 1)
+    feed = outcome(live.bout_day(later).tz_localize(None), "Joao Alpha", "Ben Beta", 1)
+    assert settled(path, feed, later + 3 * DAY) == [1]
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_neighbour_settlement_yields_to_exact_day_results(tmp_path, seed):
+    rng = random.Random(seed)
+    path = tmp_path / "picks.csv"
+    live.append_picks(path, snapshot([("7001", START, PAIR)], START - DAY)[1])
+    day = pd.Timestamp("2099-03-14")
+    now = START + 4 * DAY
+    neighbour = outcome(day + rng.choice([-1, 1]) * DAY, "Joao Alpha", "Ben Beta", 1)
+    assert settled(path, neighbour, now) == [1]
+    conflict = seed % 2 == 0
+    rows = [(day, "Joao Alpha", "Ben Beta", 1 if conflict else 0), (day, "Ben Beta", "Joao Alpha", 1)]
+    rng.shuffle(rows)
+    feed = pd.concat([neighbour, pd.DataFrame(rows[: 2 if conflict else 1], columns=EMPTY.columns)])
+    assert evaluate(path, feed, now).result.tolist() == ([] if conflict else [0])
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_versioned_retry_keeps_every_legacy_row(tmp_path, seed):
+    rng = random.Random(seed)
+    path = tmp_path / "picks.csv"
+    count = rng.randint(1, 30)
+    entries = [
+        (str(7000 + i), START, [(None, f"A {chr(65 + i % 26)}{chr(65 + i // 26)}"), (None, "Ben Beta")])
+        for i in range(count + 1)
+    ]
+    _, picks = snapshot(entries, START - DAY)
+    picks.iloc[:count][live.LEGACY_COLUMNS].to_csv(path, index=False)
+    legacy = path.read_bytes()
+    live.append_picks(path, picks.iloc[count:])
+    row = path.read_bytes()[len(legacy) :].rstrip(b"\n")
+    cuts = [i for i, byte in enumerate(row) if byte == ord(",")]
+    path.write_bytes(legacy + row[: cuts[rng.randrange(16, len(live.LOG_COLUMNS) - 1)]])
+    log, added = live.append_picks(path, picks.iloc[count:])
+    assert (added, len(log), path.read_bytes().startswith(legacy)) == (1, count + 1, True)
+    assert log.model_version.notna().tolist() == [False] * count + [True]

@@ -327,6 +327,10 @@ def _read_csv(path: Path, header: list[str], *, repair: bool) -> pd.DataFrame:
     raw = path.read_bytes()
     stream = BytesIO(raw)
     legacy = stream.readline().rstrip(b"\r\n") == ",".join(LEGACY_COLUMNS).encode()
+    # Where the committed legacy rows end, recorded before the first versioned row was appended.
+    boundary = len(raw)
+    if header == LOG_COLUMNS and _boundary_path(path).exists():
+        boundary = int(_boundary_path(path).read_text() or len(raw))
     schedule = header == SCHEDULE_HEADER
     lines = _record_lines(stream, schedule)
     records = csv.reader((line.decode() for line in lines), strict=True)
@@ -345,7 +349,7 @@ def _read_csv(path: Path, header: list[str], *, repair: bool) -> pd.DataFrame:
                     legacy = False
                 torn = (
                     header == LOG_COLUMNS
-                    and not legacy
+                    and not (legacy and stream.tell() <= boundary)
                     and len(row) == len(LEGACY_COLUMNS)
                     and stream.tell() == len(raw)
                     and not raw.endswith(b"\n")
@@ -475,8 +479,18 @@ def _join(log, sidecar):
     )
 
 
+def _boundary_path(path: Path) -> Path:
+    return path.with_suffix(".legacy")
+
+
 def _append_csv(path: Path, batch: pd.DataFrame) -> None:
     original = path.read_bytes() if path.exists() else b""
+    if (
+        list(batch.columns) == LOG_COLUMNS
+        and original.partition(b"\n")[0].rstrip(b"\r") == ",".join(LEGACY_COLUMNS).encode()
+        and not _boundary_path(path).exists()
+    ):
+        _replace_bytes(_boundary_path(path), str(len(original)).encode())
     if original:
         header, newline, rows = original.partition(b"\n")
         columns = list(batch.columns)
@@ -524,9 +538,20 @@ def append_picks(
     latest = ordered.sort_values("start", ascending=False, kind="stable")
     batch = ordered.loc[~_is_repeat(latest)]
     additions, updates, lines = [], [], []
+    listed = list(ordered.itertuples())
+
+    def archived(p):
+        return _prior(p, by_id.get(p.fight_id, ())) or _prior(p, rows)
+
     for pick in batch.itertuples():
         candidates = by_id.get(pick.fight_id, ())
-        first = _prior(pick, candidates) or _prior(pick, rows)
+        first, via = archived(pick), pick
+        if first is None:
+            # The archive may know this bout only through another listing of the same duplicate group.
+            for other in listed:
+                if other.Index != pick.Index and _prior(pick, [other], batch=True) and archived(other):
+                    first, via = archived(other), other
+                    break
         additions.append(first is None)
         if first and pd.notna(getattr(first, "result_1", None)):
             continue
@@ -537,6 +562,8 @@ def append_picks(
         key = (archive, *_names(original))
         ids, incoming = _athletes(first), _athletes(pick)
         flipped = first is not None and _orientation(first, pick)
+        if first is not None and via is not pick and flipped is None:
+            flipped = _orientation(first, via) != _orientation(pick, via)
         names = _names(pick)[::-1] if flipped else _names(pick)
         if flipped:
             incoming = incoming[::-1]
@@ -599,6 +626,16 @@ def grade(log: pd.DataFrame, fights: pd.DataFrame, now: pd.Timestamp) -> pd.Data
         result_days.append(pd.Timestamp(source) if pd.notna(source) else day if settled else pd.NaT)
         keys.append((day, names))
     matched = {}
+    # A neighbouring-day settlement stands only until the bout's own day reports anything about the pair.
+    withdrawn = {
+        i
+        for i, (day, names) in enumerate(keys)
+        if pd.notna(result_days[i])
+        and result_days[i] != day
+        and any((day, frozenset(n)) in available for n in names)
+    }
+    for i in withdrawn:
+        result_days[i] = pd.NaT
     # Reserve a settled source even if its date differed from the listed start.
     for offset in (None, 0, -1, 1, -2, 2):
         for i, (day, names) in enumerate(keys):
@@ -637,7 +674,11 @@ def grade(log: pd.DataFrame, fights: pd.DataFrame, now: pd.Timestamp) -> pd.Data
             status.append("draw" if r == 0.5 else ("won" if (r == 1) == (p.p_1 >= 0.5) else "lost"))
         else:
             stale = pd.isna(latest) or latest < bout_day(p.start)
-            if i not in matched and getattr(p, "status", None) in ("won", "lost", "draw"):
+            if (
+                i not in matched
+                and i not in withdrawn
+                and getattr(p, "status", None) in ("won", "lost", "draw")
+            ):
                 results.append(p.result_1)
                 status.append(p.status)
                 continue

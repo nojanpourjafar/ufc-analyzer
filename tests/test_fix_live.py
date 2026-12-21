@@ -4,6 +4,7 @@ from test_feed_robustness import START, board, both_odds, bouts, run
 from test_live_invariants import PAIR, snapshot
 from test_live_site import _tables
 
+from scripts.ufc_live_eval import decisive_picks
 from ufc_analyzer import espn, live, site
 
 
@@ -366,3 +367,53 @@ def test_truncated_settlements_header_is_ignored(tmp_path):
     path.with_suffix(".settlements.csv").write_bytes(b"fight_id,fighter_1")
     graded = live.grade_log(path, live.read_log(path), feed, OPENING + 4 * DAY)
     assert graded.result_1.tolist() == [1.0]
+
+
+def test_versioned_retry_after_torn_row_in_legacy_archive(tmp_path):
+    path = tmp_path / "picks.csv"
+    entries = [(str(7000 + i), OPENING, [(None, f"A {chr(65 + i)}"), (None, "Ben Beta")]) for i in range(27)]
+    _, picks = snapshot(entries, OPENING - DAY)
+    picks.iloc[:26][live.LEGACY_COLUMNS].to_csv(path, index=False)
+    legacy = path.read_bytes()
+    live.append_picks(path, picks.iloc[26:])
+    whole = path.read_bytes()
+    path.write_bytes(legacy + b",".join(whole.splitlines()[-1].split(b",")[:17]))
+    log, added = live.append_picks(path, picks.iloc[26:])
+    assert (added, len(log), path.read_bytes().startswith(legacy)) == (1, 27, True)
+    assert log.model_version.notna().tolist() == [False] * 26 + [True]
+
+
+@pytest.mark.parametrize("renamed_first", [True, False])
+def test_archived_pick_without_ids_survives_simultaneous_renamed_listings(tmp_path, renamed_first):
+    path = tmp_path / "picks.csv"
+    anon = [(None, "Joao Alpha"), (None, "Ben Beta")]
+    live.append_picks(path, snapshot([("7001", OPENING, anon)], OPENING - 8 * DAY)[1])
+    later = OPENING + 4 * DAY
+    entries = [("7002", later, [("11", "Joao Alpha"), ("12", "Ben Beta")]),
+               ("7101", later, [("11", "John Alpha"), ("12", "Ben Beta")])]  # fmt: skip
+    card, picks = snapshot(entries[:: -1 if renamed_first else 1], OPENING - 5 * DAY)
+    log, added = live.append_picks(path, picks)
+    assert (added, len(log), len(site.current_card(log, OPENING - 5 * DAY, card))) == (0, 1, 1)
+    feed = pd.DataFrame(
+        [("2099-03-18", "Joao Alpha", "Ben Beta", 1)], columns=["date", "fighter_a", "fighter_b", "result"]
+    )
+    assert live.grade_log(path, log, feed, later + 2 * DAY).result_1.tolist() == [1.0]
+
+
+@pytest.mark.parametrize("flip", [False, True])
+@pytest.mark.parametrize("exact", ["conflict", "opposite"])
+def test_exact_day_results_withdraw_a_neighbour_settlement(tmp_path, flip, exact):
+    path = tmp_path / "picks.csv"
+    live.append_picks(path, snapshot([("7001", OPENING, PAIR)], OPENING - DAY)[1])
+    cols = ["date", "fighter_a", "fighter_b", "result"]
+    neighbour = pd.DataFrame([("2099-03-15", "Joao Alpha", "Ben Beta", 1)], columns=cols)
+    now = OPENING + 4 * DAY
+    assert live.grade_log(path, live.read_log(path), neighbour, now).result_1.tolist() == [1.0]
+    rows = [("2099-03-14", "Joao Alpha", "Ben Beta", 0 if exact == "opposite" else 1)]
+    rows.append(("2099-03-14", "Ben Beta", "Joao Alpha", 1) if exact == "conflict" else rows[0])
+    feed = pd.concat([neighbour, pd.DataFrame(rows[:: -1 if flip else 1], columns=cols)])
+    graded = live.grade_log(path, live.read_log(path), feed, now)
+    assert graded.result_1.tolist() == (
+        [0.0] if exact == "opposite" else [pytest.approx(float("nan"), nan_ok=True)]
+    )
+    assert exact == "opposite" or decisive_picks(path, feed, now).empty
