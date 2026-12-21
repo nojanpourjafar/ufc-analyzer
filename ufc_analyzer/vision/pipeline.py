@@ -20,7 +20,7 @@ from .stages import DangerModel, Perceiver, StateModel, Tracker
 from .types import Body, ContactRegion, Frame, Tracks
 
 # Bump when pose assignment, broadcast filtering or sampling changes.
-TRACKER_VERSION = 10
+TRACKER_VERSION = 11
 POSE_ROW = np.dtype(
     [
         ("t", "f8"),
@@ -255,6 +255,18 @@ def run(source, boxes, *, fps=None, out=None, pose=None, overlay=None):
             writer.release()
 
 
+def schedule(item):
+    """Start at the opening boxes, then sample each live interval's first window and regular grid."""
+    live = item["live"]
+    first = item.get("boxes_at", live[0][0] + 3)
+    times = {first}
+    for start, end in live:
+        if first < start + 3 < end:
+            times.add(start + 3)
+        times.update(t for t in np.arange(start + 6, end - 2, SAMPLE_SECONDS) if t > first)
+    return sorted(times)
+
+
 def cache_rounds(item, source, model):
     """Sample reviewed broadcast rounds in source seconds at 640x360."""
     import shutil
@@ -277,24 +289,20 @@ def cache_rounds(item, source, model):
     rows, excluded = [], []
     try:
         rate = cap.get(cv2.CAP_PROP_FPS)
-        for i, (start, end) in enumerate(item["live"]):
-            times = np.arange(start + 6, end - 2, SAMPLE_SECONDS)
-            if i == 0 and item.get("boxes_at", start + 3) == start + 3:
-                times = np.r_[start + 3, times]
-            for t in times:
-                if shutil.disk_usage(path.parent).free < 12 * 2**30:
-                    raise OSError("Less than 12 GiB free")
-                if not cap.set(cv2.CAP_PROP_POS_MSEC, float(t) * 1000):
-                    raise ValueError("Cannot seek video")
-                ok, image = cap.read()
-                if not ok:
-                    raise ValueError(f"Cannot read frame at {t}")
-                frame = Frame(float(t), cv2.resize(image, (640, 360)))
-                tracks = tracker.update_live(frame, item["live"])
-                if tracks is None:
-                    excluded.append(t)
-                else:
-                    rows.append(_pack(tracks, round(t * rate) - len(rows)))
+        for t in schedule(item):
+            if shutil.disk_usage(path.parent).free < 12 * 2**30:
+                raise OSError("Less than 12 GiB free")
+            if not cap.set(cv2.CAP_PROP_POS_MSEC, float(t) * 1000):
+                raise ValueError("Cannot seek video")
+            ok, image = cap.read()
+            if not ok:
+                raise ValueError(f"Cannot read frame at {t}")
+            frame = Frame(float(t), cv2.resize(image, (640, 360)))
+            tracks = tracker.update_live(frame, item["live"])
+            if tracks is None:
+                excluded.append(t)
+            else:
+                rows.append(_pack(tracks, round(t * rate) - len(rows)))
     finally:
         cap.release()
     if not rows:

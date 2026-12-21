@@ -71,3 +71,8 @@ def test_headline_names_the_key_numbers():
         {"exceptions": 0, "identical_model_output": True, "passes": {"baseline": base, "network_off": off}}
     )
     assert "Frames 9" in text and "0.100 s median" in text and "Network blocked: True, 0" in text
+
+
+def test_custom_boxes_start_the_schedule_once():
+    item = {"live": [[0, 14], [20, 30]], "boxes_at": 10}
+    assert ufc_e2e.schedule(item) == [10, 11, 23, 26, 27]

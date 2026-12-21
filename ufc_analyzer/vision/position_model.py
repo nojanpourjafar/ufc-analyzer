@@ -151,6 +151,8 @@ class PositionModel:
                 continue
             else:
                 control, conf = CONTROLS[int(ctrl[i].argmax())], float(ctrl[i].max())
+                if conf - np.sort(ctrl[i])[-2] <= 1e-12:
+                    control = None
             confidence.append(conf)
             controls.append(control if identity_ok[i] and conf >= self.threshold else None)
         return positions, controls, np.array(confidence)

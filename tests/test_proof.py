@@ -85,6 +85,26 @@ def test_static_copy_goes_to_target_only(tmp_path):
     assert sorted(p.name for p in out.iterdir()) == ["proof.css", "proof.data.js", "proof.html", "proof.js"]
 
 
+def test_agreement_follows_selected_data_directory(tmp_path, monkeypatch):
+    first, second = tmp_path / "first", tmp_path / "second"
+    for data, repeats in ((first, 1), (second, 2)):
+        folder = data / "labels"
+        folder.mkdir(parents=True)
+        rows = []
+        for i in range(repeats):
+            row = {"key": f"w{i}", "source": "person", "position": "clinch", "control": "A"}
+            rows.extend([row | {"id": f"o{i}"}, row | {"id": f"r{i}", "key": f"r:w{i}"}])
+        (folder / "contact.jsonl").write_text("\n".join(map(json.dumps, rows)) + "\n")
+
+    monkeypatch.setenv("UFC_CONTACT_LABELS", str(first / "labels" / "contact.jsonl"))
+    monkeypatch.setattr(proof, "DATA", tmp_path)
+    for data, repeats in ((first, 1), (second, 2)):
+        assert proof.main(["--static", "--data", str(data)]) == 0
+        script = (tmp_path / "proof" / "proof.data.js").read_text()
+        payload = json.loads(script.removeprefix("window.PROOF=").removesuffix(";\n"))
+        assert payload["consistency"]["pairs"] == repeats
+
+
 def test_g1_shows_measured_containment_and_pilot_counts(tmp_path):
     folder = tmp_path / "models" / "position"
     folder.mkdir(parents=True)
@@ -103,6 +123,20 @@ def test_missing_holdout_cannot_pass():
     }
     report = {"protocols": {"fight": score}, "g1_identity": {"verdict": "pass"}}
     assert proof.g1(report)["status"] == "inconclusive"
+    assert proof.g2(report)["status"] == "inconclusive"
+
+
+def test_g2_requires_every_supported_class_in_both_holdouts():
+    result = SCORE["g2"]["ground"] | {"delta_f1": 0.1, "ci": [0.05, 0.2], "verdict": "pass"}
+    classes = {"ground": result, "clinch": result}
+    report = {
+        "supported_classes": list(classes),
+        "protocols": {"fight": {"g2": classes}, "fighter": {"g2": classes.copy()}},
+    }
+    assert proof.g2(report)["status"] == "passed"
+    del report["protocols"]["fighter"]["g2"]["clinch"]
+    assert proof.g2(report)["status"] == "inconclusive"
+    del report["supported_classes"]
     assert proof.g2(report)["status"] == "inconclusive"
 
 

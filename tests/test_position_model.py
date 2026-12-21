@@ -264,3 +264,37 @@ def test_exported_model_uses_only_proposals(monkeypatch, tmp_path):
     model = PositionModel.load(folder)
     proposals = [r for r in labels if r["origin"] == "proposal"]
     assert np.allclose(model.px_mean[: len(cf.SHARED)], matrix(proposals, tracks).shared.mean(0))
+
+
+@pytest.mark.parametrize("protocol", ["fight", "fighter"])
+def test_tied_controls_cannot_pass_g1(protocol):
+    apart, ground = [cf.window_features(window(p, 0, 20), 20) for p in ("apart", "ground")]
+    tied = (ground[0], np.zeros_like(ground[1]), np.zeros_like(ground[2]), True)
+    athletes = {f: [f, f + "b"] for f in ("f0", "f1", "f2", "f3", "f4")}
+    rows, features = [], []
+    for fight in athletes:
+        rows.append({"fight": fight, "origin": "proposal", "position": "apart", "control": "none"})
+        features.append(apart)
+        for origin in (["proposal"] * 3 if fight in ("f0", "f1") else []) + ["audit"] * 40:
+            rows.append({"fight": fight, "origin": origin, "position": "ground", "control": "A"})
+            features.append(tied)
+    m = Matrix(*(np.array(x) for x in zip(*features)))
+    pred = gates.cross_predict(rows, m, athletes, protocol)
+    score = gates.score_protocol(rows, pred, ["ground"], draws=5)
+    assert score["control"]["n"] == 200
+    assert score["control"]["coverage"] == 0
+    assert gates.g1_contact(score)["control_accuracy"] is False
+
+
+def test_mirrored_controls_abstain_only_on_tied_winners():
+    shared, a, b, has = cf.window_features(window("ground", 0, 20), 20)
+    m = Matrix(*(np.array([x] * 3) for x in (shared, a, b, has)))
+    model = PositionModel().fit(m, ["ground"] * 3, ["A"] * 3)
+    # Scores are d, -d and -1. The second pair is separated only by roundoff.
+    model.control[:] = 0
+    model.control[0], model.control[-1] = model.cd_std[0], -1
+    m.a[:, 0] = m.b[:, 0] + [0, 1e-13, 1]
+    assert model.predict(m)[1] == [None, None, "A"]
+    assert model.predict(Matrix(m.shared, m.b, m.a, m.has_data))[1] == [None, None, "B"]
+    model.control[-1] = 1
+    assert model.predict(m)[1] == ["none", "none", None]
