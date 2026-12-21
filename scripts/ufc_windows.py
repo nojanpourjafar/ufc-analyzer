@@ -15,6 +15,7 @@ from pathlib import Path
 
 from scripts.ufc_feedback import grid
 from ufc_analyzer.vision import contact_features as cf
+from ufc_analyzer.vision import labels as label_log
 from ufc_analyzer.vision import pipeline
 from ufc_analyzer.vision.danger import write_atomic
 from ufc_analyzer.vision.dataset import INDEX, load_index
@@ -125,6 +126,20 @@ def current_labels(labels, shas):
     return kept, len(labels) - len(kept)
 
 
+def indexed_labels(path, shas):
+    """Pick the latest matching answer per key, and flag audits left without an answer."""
+    live = read_labels(path, require_window=True, latest_only=False)
+    kept, skipped = current_labels(live, shas)
+    if skipped:
+        print(f"skipped {skipped} labels made on different footage than the index now holds")
+
+    def audits(rows):
+        return {(r["fight"], r["key"]) for r in rows if r["origin"] == "audit"}
+
+    lost = audits(live) - audits(kept) if skipped else set()
+    return list(label_log.latest(kept).values()), sorted({fight for fight, _ in lost})
+
+
 def missing_fights(labels, shas):
     """Fights that have labels but no index entry: the audit is incomplete, never a pass."""
     return sorted({r["fight"] for r in labels} - shas.keys())
@@ -153,15 +168,16 @@ def main(argv=None):
             '(add it with python -m scripts.ufc_fightvision add; see INPLAY.md "Fight vision")'
         )
     folds = args.model / "folds" if args.model else None
-    labels = read_labels(args.labels, require_window=True)
     try:
         items = load_index(args.index)
     except ValueError as error:
         raise SystemExit(f"{args.index} is not a valid footage index: {error}")
     shas = {i["fight_id"]: i.get("sha256") for i in items}
-    labels, skipped = current_labels(labels, shas)
-    if skipped:
-        print(f"skipped {skipped} labels made on different footage than the index now holds")
+    unknown = set(args.fight or ()) - shas.keys()
+    if unknown:
+        print(f"requested fights missing from the index: {', '.join(sorted(unknown))}")
+        return 1
+    labels, _ = indexed_labels(args.labels, shas)
     gone = missing_fights(labels, shas)
     if gone:
         print(f"labels kept, but these fights are missing from the index: {', '.join(gone)}")

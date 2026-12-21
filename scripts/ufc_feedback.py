@@ -422,6 +422,9 @@ def contact_plan(entries, scores=None):
     fights take turns. Only the order changes: the set of audit windows is the frozen file's.
     """
     audit = audit_windows(entries)
+    missing = {w["fight"] for w in audit["windows"]} - {e["fight_id"] for e in entries}
+    if missing:
+        raise ValueError("frozen audit fights missing from the index: " + ", ".join(sorted(missing)))
     taken = {w["id"] for w in audit["windows"]}
     items = [{**w, "origin": "audit"} for w in audit["windows"]]
     live = grid(entries)
@@ -529,7 +532,8 @@ def contact_next(plan):
     def ready(w):
         return w["id"] in saved and len(rows) - saved[w["id"]] >= BLIND_GAP if w["blind"] else True
 
-    todo = (w for w in plan if w["key"] not in done and ready(w))
+    pending = [w for w in plan if w["key"] not in done]
+    todo = (w for w in pending if ready(w))
     item, after = next(todo, None), next(todo, None)
 
     def view(w):
@@ -539,8 +543,9 @@ def contact_next(plan):
     return {
         "item": shown,
         "upcoming": view(after),
-        "done": len(done),
+        "done": len(plan) - len(pending),
         "total": len(plan),
+        "deferred": 0 if item else len(pending),
         "pace": contact_pace(done.values()),
         "progress": contact_progress(rows),
     }

@@ -298,3 +298,21 @@ def test_mirrored_controls_abstain_only_on_tied_winners():
     assert model.predict(Matrix(m.shared, m.b, m.a, m.has_data))[1] == [None, None, "B"]
     model.control[-1] = 1
     assert model.predict(m)[1] == ["none", "none", None]
+
+
+def test_replaced_audit_footage_withholds_gate(monkeypatch, tmp_path, capsys):
+    from scripts.ufc_windows import Tracked
+
+    labels, tracks = fixture(fights=7, per_fight=150)
+    for row in labels:
+        row["sha256"] = "s" + row["fight"]
+    tracked = Tracked(tracks)
+    tracked.shas = {f: "s" + f for f in tracks}
+    tracked.shas["f6"] = "REPLACED"
+    athletes = {f: [f, f + "b"] for f in tracks}
+    assert run(monkeypatch, tmp_path, labels, tracked, athletes) == 1
+    assert not list((tmp_path / "out").glob("lr-*"))
+    pilot = json.loads((tmp_path / "out/pilot.json").read_text())
+    assert pilot["labels"] == 900 and "protocols" not in pilot
+    assert pilot["fights_with_replaced_audit_footage"] == ["f6"]
+    assert "f6" in capsys.readouterr().out

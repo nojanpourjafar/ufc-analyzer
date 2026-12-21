@@ -193,6 +193,20 @@ def test_audit_marks_are_never_training_events(tmp_path):
     assert len(dg.founder_events(path)) == 1
 
 
+def test_build_labels_skips_timeless_proposals_and_keeps_legacy_marks(tmp_path):
+    path = tmp_path / "labels" / "contact.jsonl"
+    path.parent.mkdir()
+    proposal = {"source": "person", "fight": "1", "position": "ground", "origin": "proposal"}
+    rows = [
+        proposal | {"id": "1", "key": "status", "control": "A"},
+        proposal | {"id": "2", "key": "legacy", "submission": True, "t0": 0, "t1": 3},
+        proposal | {"id": "3", "key": "contact", "control": "B", "t0": 3, "t1": 6},
+    ]
+    path.write_text("\n".join(map(json.dumps, rows)))
+    events, _, _ = ufc_danger.build_labels(tmp_path)
+    assert [(e["kind"], e["t0"], e["t1"]) for e in events] == [("possible", 0, 3), ("clear", 3, 6)]
+
+
 def test_possible_joins_exact_window():
     founder = [{"fight": "1", "kind": "possible", "t0": 488, "t1": 491}]
     row = {"fight": "1", "t": 491, "t0": 488, "t1": 491}

@@ -90,7 +90,7 @@ def founder_events(path):
     """Founder marks as events on video time. Unmarked windows are kept as 'clear' so they can be negatives."""
     out = []
     for r in read_labels(path):
-        if r.get("origin") != "proposal":
+        if r.get("origin") != "proposal" or "t0" not in r or "t1" not in r:
             continue
         kind = "possible" if r.get("submission") else "false_alarm" if r.get("false_alarm") else "clear"
         out.append(

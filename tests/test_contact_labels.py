@@ -33,6 +33,37 @@ def test_audit_is_frozen_random_stratified_and_non_overlapping(entries):
     assert json.loads((feedback.ROOT / "labels" / "audit.json").read_text()) == audit
 
 
+def test_contact_plan_refuses_a_fight_removed_from_the_index(entries):
+    feedback.audit_windows(entries)
+    frozen = feedback.ROOT / "labels" / "audit.json"
+    before = frozen.read_bytes()
+    with pytest.raises(ValueError, match="missing from the index: b"):
+        feedback.contact_plan(entries[:1])
+    assert frozen.read_bytes() == before
+
+
+def test_reordered_plan_reports_a_deferred_repeat(entries):
+    entries = entries[:1]
+    entries[0]["live"] = [[0, 150]]
+    audit = feedback.audit_windows(entries, share=1)
+    assert len(audit["windows"]) == 50 and len(audit["repeats"]) == 5
+    scores = dict.fromkeys(audit["repeats"], 1)
+    scores[audit["repeats"][-1]] = 0
+    plan = feedback.contact_plan(entries, scores)
+    answered = []
+    while (view := feedback.contact_next(plan))["item"]:
+        key = view["item"]["key"]
+        if key.startswith("r:"):
+            assert len(answered) - answered.index(key[2:]) >= feedback.BLIND_GAP
+        answered.append(key)
+        feedback.contact_save(plan, key, "ground", "A", request_id=rid(len(answered)))
+        if len(answered) == 10:
+            scores.update(dict.fromkeys(answered, 0))
+            plan = feedback.contact_plan(entries, scores)
+    assert (view["done"], view["total"]) == (54, 55)
+    assert view["deferred"] == 1
+
+
 @pytest.mark.parametrize("scores", [None, {}])
 def test_plan_hides_origin_and_repeats_come_later(entries, scores):
     plan = feedback.contact_plan(entries, scores)
