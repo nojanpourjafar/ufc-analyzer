@@ -761,3 +761,72 @@ def test_schedule_bridges_duplicate_listings(tmp_path, seed):
     assert (added, len(log)) == (0, 1)
     assert log.start.tolist() == [START + DAY]
     assert log.later_ml_1.tolist() == [130]
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_stale_id_cannot_replace_archived_id(tmp_path, seed):
+    path = tmp_path / "picks.csv"
+    live.append_picks(path, snapshot([("7001", START, PAIR)], START - 5 * DAY)[1])
+    before = path.read_bytes()
+    later = START + 3 * DAY
+    stale = ("7001", START, [("99", "Joao Alpha"), PAIR[1]])
+    fresh = ("7101", later, [(None, "Joao Alpha"), PAIR[1]][:: -1 if seed % 2 else 1])
+    entries = [stale, fresh][:: 1 if seed < 2 else -1]
+    moved, _ = live.append_picks(path, snapshot(entries, START - 4 * DAY)[1])
+    renamed = ("7201", later, [("11", "John Alpha"), PAIR[1]])
+    log, added = live.append_picks(path, snapshot([renamed], START - DAY)[1])
+    assert (added, len(log), moved.id_1.tolist()) == (0, 1, ["11"])
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_separate_archives_later_linked(tmp_path, seed):
+    path = tmp_path / "picks.csv"
+    anonymous = ("7001", START, [(None, name) for _, name in PAIR])
+    renamed = ("7101", START, [("11", "John Alpha"), PAIR[1]][:: -1 if seed % 2 else 1])
+    for entry in [anonymous, renamed][:: 1 if seed < 2 else -1]:
+        assert live.append_picks(path, snapshot([entry], START - 3 * DAY)[1])[1] == 1
+    before = path.read_bytes()
+    linked = [("7001", START, PAIR), renamed]
+    assert live.append_picks(path, snapshot(linked, START - DAY)[1])[1] == 0
+    assert path.read_bytes() == before
+    day = "2099-03-14"
+    feed = outcome(day, "Joao Alpha", "Ben Beta", 1)
+    conflict = pd.concat([feed, outcome(day, "Ben Beta", "John Alpha", 1)])
+    assert evaluate(path, conflict, START + DAY).empty
+    assert pd.isna(settled(path, conflict, START + DAY)).all()
+    agreement = pd.concat([feed, outcome(day, "Ben Beta", "John Alpha", 0)])
+    assert evaluate(path, agreement, START + DAY).result.tolist() == [0 if seed == 3 else 1]
+
+
+@pytest.mark.parametrize("marker", [b"oops", b"100", b""])
+def test_malformed_marker_with_torn_append(tmp_path, marker):
+    path = tmp_path / "picks.csv"
+    entries = [(str(7000 + i), START, [(None, f"A {chr(65 + i)}"), PAIR[1]]) for i in range(26)]
+    _, picks = snapshot(entries + [("7101", START, PAIR)], START - DAY)
+    picks.iloc[:-1][live.LEGACY_COLUMNS].to_csv(path, index=False)
+    retry = picks.iloc[-1:]
+    live.append_picks(path, retry)
+    torn = path.read_bytes().split(b",v1,")[0]
+    path.write_bytes(torn)
+    path.with_suffix(".legacy").write_bytes(marker)
+    assert len(live.read_log(path, repair=False)) == 26
+    log, added = live.append_picks(path, retry)
+    assert added == 1 and path.read_bytes().startswith(torn)
+    assert log.model_version.notna().tolist() == [False] * 26 + [True]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_linked_settlements_must_agree(tmp_path, reverse):
+    path = tmp_path / "picks.csv"
+    anon = ("7001", START, [(None, name) for _, name in PAIR])
+    john = ("7101", START, [("11", "John Alpha"), PAIR[1]][:: -1 if reverse else 1])
+    for entry in [anon, john]:
+        live.append_picks(path, snapshot([entry], START - 3 * DAY)[1])
+    day = "2099-03-14"
+    feed = pd.concat([outcome(day, "Joao Alpha", "Ben Beta", 1), outcome(day, "John Alpha", "Ben Beta", 0)])
+    assert len(evaluate(path, feed, START + DAY)) == 2
+    settled(path, feed, START + DAY)
+    live.append_picks(path, snapshot([("7001", START, PAIR), john], START - DAY)[1])
+    assert evaluate(path, EMPTY, START + DAY).empty
+    assert pd.isna(settled(path, EMPTY, START + DAY)).all()
