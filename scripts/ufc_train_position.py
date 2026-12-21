@@ -16,7 +16,8 @@ from pathlib import Path
 
 import numpy as np
 
-from scripts.ufc_windows import current_labels, load_all
+from scripts.ufc_feedback import LOCK, locked_file
+from scripts.ufc_windows import current_labels, load_all, missing_fights
 from ufc_analyzer.vision import agreement, gates
 from ufc_analyzer.vision import contact_features as cf
 from ufc_analyzer.vision.danger import write_atomic
@@ -58,11 +59,13 @@ def backup(path):
         folder = path.parent / "backups"
         folder.mkdir(exist_ok=True)
         target = folder / f"{path.stem}-{date.today():%Y%m%d}{path.suffix}"
+        # the same exclusive lock the label writers hold, so a concurrent append is never half copied
         if not target.exists():  # a day's first copy is kept, never overwritten
             # stage then rename, so an interrupted copy leaves no half file that blocks the day's backup
             fd, staged = tempfile.mkstemp(dir=folder, prefix=".partial-")
             try:
-                with os.fdopen(fd, "wb") as out, open(path, "rb") as src:
+                with os.fdopen(fd, "wb") as out, LOCK, locked_file(path) as src:
+                    src.seek(0)
                     shutil.copyfileobj(src, out)
                     out.flush()
                     os.fsync(out.fileno())
@@ -104,15 +107,17 @@ def main(argv=None):
         raise SystemExit(f"{args.videos} is not a valid footage index: {error!r}")
     backup(args.labels)
     backup(Path(args.labels).with_name("audit.json"))
-    labels = read_labels(args.labels)
+    labels = read_labels(args.labels, require_window=True)
     try:
         tracks = load_all(args.videos)
     except ValueError as error:
         raise SystemExit(f"{args.videos} is not a valid footage index: {error}")
+    gone = []
     if hasattr(tracks, "shas"):
         labels, skipped = current_labels(labels, tracks.shas)
         if skipped:
             print(f"skipped {skipped} labels made on different footage than the index now holds")
+        gone = missing_fights(labels, tracks.shas)
     rows, m, missing = build(labels, tracks)
     report = {
         "labels": len(labels),
@@ -124,6 +129,9 @@ def main(argv=None):
     short, supported = gates.pilot_minimums(rows)
     if any(r["origin"] == "audit" and r["fight"] in missing for r in labels):
         short.append("missing tracks for audit windows")
+    if gone:  # absent footage is an incomplete audit, not a smaller one
+        short.append("labeled fights missing from the index: " + ", ".join(gone))
+        report["fights_missing_from_index"] = gone
     report["missing_minimums"] = short
     report["label_consistency"] = consistency = agreement.consistency(agreement.read_rows(args.labels))
     print("\n".join(agreement.lines(consistency)))
