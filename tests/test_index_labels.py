@@ -30,7 +30,7 @@ def test_event_history_and_sources(mark, tmp_path):
     assert feedback.active_marks("f", "v.mp4", HASH) == [rows[0], rows[2], rows[3]]
     assert not feedback.active_marks("f", "v.mp4", "b" * 64)
     for invalid in ({"fighter": None}, {"source": "unknown"}, {"sha256": "short"}):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Invalid hash, source or fighter"):
             mark(1, "p", **invalid)
     assert [mark(1, k)["label"] for k in "mMeE"] == ["position", "moment", "position", "finish"]
 
@@ -42,7 +42,7 @@ def test_blind_repeats(mark):
     one, two = queue()["moments"]
     assert set(one) == {"id", "t"} and one["t"] < 10 <= two["t"]
     mark(one["t"], "2", repeat=one["id"])
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Invalid or already answered repeat"):
         mark(one["t"], "2", repeat=one["id"])
     mark(two["t"], "1", repeat=two["id"])
     assert queue() == {"moments": [], "agreed": 1, "checked": 2}
@@ -216,7 +216,10 @@ def test_mark_synced_under_lock(mark, tmp_path, monkeypatch):
 
     def synced(fd):
         assert json.loads(path.read_bytes())["label"] == "possible"
-        with path.open() as reader, pytest.raises(BlockingIOError):
+        with (
+            path.open() as reader,
+            pytest.raises(BlockingIOError, match="Resource temporarily unavailable$"),
+        ):
             fcntl.flock(reader, fcntl.LOCK_SH | fcntl.LOCK_NB)
 
     sync = Mock(side_effect=synced)

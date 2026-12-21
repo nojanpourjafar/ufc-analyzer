@@ -24,6 +24,6 @@ def test_fetch_reports_a_dropped_connection_cleanly(monkeypatch, tmp_path, error
 
     monkeypatch.setattr(mod, "fetch_all", boom)
     monkeypatch.setattr(sys, "argv", ["ufc_fetch.py", "--data-dir", str(tmp_path)])
-    with pytest.raises(SystemExit) as exc:
+    with pytest.raises(SystemExit, match="^Download failed") as exc:
         mod.main()
     assert "Download failed" in str(exc.value)

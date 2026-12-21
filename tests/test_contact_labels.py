@@ -63,7 +63,7 @@ def test_label_schema_order_undo_and_resume(entries):
     assert read_labels(feedback.contact_path()) == rows[:1]
     assert feedback.contact_next(plan)["item"]["key"] == plan[1]["key"]
     for bad in (("zzz", "clinch", "A"), (first["key"], "mount", "A"), (first["key"], "clinch", "C")):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="invalid contact label"):
             feedback.contact_save(plan, *bad, request_id=rid(9))
 
 
@@ -94,7 +94,7 @@ def test_submission_details_are_optional_validated_and_dropped_without_submissio
     rows = list(feedback.contact_active().values())
     assert [(r["attacker"], r["sub_type"]) for r in rows] == [("B", "choke"), (None, None), (None, None)]
     for bad in ({"attacker": "C"}, {"sub_type": "kick"}):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="invalid contact label"):
             save(plan, plan[3]["key"], "ground", "A", submission=True, request_id=rid(9), **bad)
     assert feedback.contact_next(plan)["pace"] == {"today": 3, "hour": 3}
 
@@ -142,7 +142,7 @@ def test_reused_request_id_with_other_content_is_rejected_not_dropped(entries):
     plan = feedback.contact_plan(entries)
     feedback.contact_save(plan, plan[0]["key"], "clinch", "A", request_id=rid(1))
     feedback.contact_save(plan, plan[0]["key"], "clinch", "A", request_id=rid(1))  # a true retry is fine
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="request ID already used for a different label"):
         feedback.contact_save(plan, plan[1]["key"], "ground", "B", request_id=rid(1))
 
 
@@ -188,7 +188,7 @@ def test_score_order_keeps_the_audit_set_spreads_fights_and_reports_progress(ent
 @pytest.mark.parametrize("flag", ["submission", "false_alarm"])
 def test_contact_requires_boolean_flags(entries, flag):
     plan = feedback.contact_plan(entries)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="submission and false_alarm must be booleans"):
         feedback.contact_save(plan, plan[0]["key"], "ground", "A", request_id=rid(1), **{flag: "false"})
 
 
@@ -200,7 +200,10 @@ def test_undo_reads_under_exclusive_lock(entries, monkeypatch):
     loads = json.loads
 
     def load_under_lock(line):
-        with feedback.contact_path().open("rb") as other, pytest.raises(BlockingIOError):
+        with (
+            feedback.contact_path().open("rb") as other,
+            pytest.raises(BlockingIOError, match="Resource temporarily unavailable$"),
+        ):
             fcntl.flock(other, fcntl.LOCK_SH | fcntl.LOCK_NB)
         return loads(line)
 
@@ -248,7 +251,10 @@ def test_legacy_feedback_locks_snapshot(tmp_path, monkeypatch):
     read = feedback.read
 
     def read_under_lock(name, default):
-        with (tmp_path / "feedback.json.lock").open("a+b") as other, pytest.raises(BlockingIOError):
+        with (
+            (tmp_path / "feedback.json.lock").open("a+b") as other,
+            pytest.raises(BlockingIOError, match="Resource temporarily unavailable$"),
+        ):
             fcntl.flock(other, fcntl.LOCK_SH | fcntl.LOCK_NB)
         return read(name, default)
 

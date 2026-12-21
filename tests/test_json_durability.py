@@ -35,7 +35,7 @@ def test_json_write_syncs_before_and_after_replace(tmp_path, monkeypatch):
 def test_json_write_cleans_up_partial_serialization(tmp_path):
     path = tmp_path / "snapshot.json"
     path.write_text("[]")
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Out of range float values are not JSON compliant"):
         dataset._write(path, [1, float("nan")])
     assert path.read_text() == "[]"
     assert list(tmp_path.iterdir()) == [path]

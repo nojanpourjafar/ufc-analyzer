@@ -34,7 +34,7 @@ def _history():
 
 def test_shared_name_asks_for_an_id_not_a_blank_fighter(capsys):
     hist = _history()
-    with pytest.raises(SystemExit) as e:
+    with pytest.raises(SystemExit, match='More than one fighter is named "Bruno Silva"') as e:
         ufc_predict.resolve("Bruno Silva", hist)
     msg = str(e.value)
     assert "More than one fighter" in msg and "1:" in msg and "2:" in msg and "2020-02-01" in msg

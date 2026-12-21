@@ -151,9 +151,17 @@ def test_committed_model_swaps_winner_and_all_methods():
             assert p[key] == pytest.approx(reverse[other + "_" + method])
 
 
-@pytest.mark.parametrize("rounds", [[], [[1, 2]], np.zeros((3, 7)), np.full((1, 7), np.nan)])
-def test_reject_incomplete_or_postfight_input(rounds):
-    with pytest.raises(ValueError):
+@pytest.mark.parametrize(
+    ("rounds", "error"),
+    [
+        ([], "invalid scheduled fight, prior or round dimensions"),
+        ([[1, 2]], "invalid scheduled fight, prior or round dimensions"),
+        (np.zeros((3, 7)), "invalid scheduled fight, prior or round dimensions"),
+        (np.full((1, 7), np.nan), "nonfinite input"),
+    ],
+)
+def test_reject_incomplete_or_postfight_input(rounds, error):
+    with pytest.raises(ValueError, match=error):
         model.features(np.zeros(6), np.zeros(6), rounds, 3)
 
 
@@ -192,10 +200,10 @@ def test_match_unordered_names_one_day_and_ambiguity(database):
     sql = "insert into fights values(?,?,?,?,?)"
     database.execute(sql, ("x", "2026-05-01", "José Aldo", "B B", "[]"))
     assert feed.match(database, "2026-05-02", "BB", "Jose Aldo") == ("x", [])
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="no unique match for 2026-05-03 BB Jose Aldo"):
         feed.match(database, "2026-05-03", "BB", "Jose Aldo")
     database.execute(sql, ("y", "2026-05-02", "B B", "Jose Aldo", "[]"))
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="no unique match for 2026-05-02 BB Jose Aldo"):
         feed.match(database, "2026-05-02", "BB", "Jose Aldo")
 
 
@@ -228,7 +236,7 @@ def play(t, kind, n=1):
 def test_timeline_epoch_timezone_dedup_and_restart():
 
     assert feed.stamp("1970-01-01T01:00:00+01:00") == 0
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="UTC offset missing"):
         feed.stamp("2026-02-01T23:00:00")
     plays = [
         play(100, "Round Start"),
@@ -298,7 +306,7 @@ def test_no_fill_when_suspended_even_if_input_is_unsorted():
 
 def test_delay_order_latency_and_cutoff():
     assert replay.DELAYS == (0, 5, 10, 15, 20, 30, 45, 60, 90)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="invalid clock settings"):
         replay.run([SIGNAL], {"F": [QUOTE]}, 1, order=2)
     # No offer at decision. A future quote before order arrival cannot create one.
     assert replay.run([SIGNAL], {"F": [dict(QUOTE, ts=104)]}, 5, order=2)["count"] == 0
@@ -338,7 +346,7 @@ def test_reliability_bins_include_endpoint():
     assert summary["brier"] == pytest.approx(0.328125)
     assert summary["reliability"] == [[1, 0, 0], [1, 0.5, 1], [1, 0.75, 1], [1, 1, 0]]
     for invalid in [[0.1, np.nan], [1.2, 0.1], [0.3], []]:
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="invalid probability sample"):
             model.metrics([0, 1], invalid)
 
 
@@ -351,9 +359,9 @@ def test_symmetric_features_and_odd_margin():
     np.testing.assert_allclose(c, even)
     np.testing.assert_array_equal(x[6:13], d[-1])
     np.testing.assert_array_equal(x[13:20], d.sum(axis=0))
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="invalid scheduled fight, prior or round dimensions"):
         model.features(a, b, d, 4)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="nonfinite input"):
         model.features(np.full(6, np.nan), b, d, 3)
 
 
@@ -509,9 +517,9 @@ def test_snapshot_is_read_only_and_records_receipts(database, monkeypatch, tmp_p
 
     monkeypatch.setattr(feed, "urlopen", response)
     monkeypatch.setattr(feed.time, "sleep", lambda t: None)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="expected UFC ticker"):
         feed.snapshot("INVALID-SERIES")
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="numeric ESPN IDs required"):
         feed.snapshot(ticker, "1,2,athlete")
     assert calls == []
     feed.snapshot(ticker, "1,2,3")
@@ -534,7 +542,7 @@ def test_missing_or_nonfinite_clock_cannot_trade(bad):
 
 @pytest.mark.parametrize("delay,order,ttl", [(np.nan, 0, 5), (np.inf, 0, 5), (0, 0, np.nan), (0, 0, np.inf)])
 def test_nonfinite_clock_settings(delay, order, ttl):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="invalid clock settings"):
         replay.run([SIGNAL], {"F": [QUOTE]}, delay, order, ttl)
 
 
@@ -561,9 +569,9 @@ def test_risk_design_invariant_to_names_and_checks_clock():
     assert x.shape == (2, 9)
     np.testing.assert_array_equal(x, risk.design(b, a, 3, [0, 315]))
     np.testing.assert_array_equal(x[:, :4], [[1, 900, 0, 0], [1, 585, 15, 1]])
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="invalid fight clock"):
         risk.design(a, b, 3, [900])
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="invalid event vectors"):
         risk.design(a, b, 3, [0], np.zeros((2, 10)))
 
 
@@ -648,14 +656,14 @@ def test_market_binding_and_strict_receipt_gate(database, monkeypatch, tmp_path)
         "target": "a",
         "espn_id": key,
     }
-    for change in (
-        {"event_ticker": "wrong"},
-        {"espn_id": "wrong"},
-        {"ticker": "KXUFCFIGHT-UNKNOWN"},
-        {"target": "a_sub"},
-        {"target": "b"},
+    for change, error in (
+        ({"event_ticker": "wrong"}, f"event mismatch {ticker}"),
+        ({"espn_id": "wrong"}, "ESPN identifier mismatch"),
+        ({"ticker": "KXUFCFIGHT-UNKNOWN"}, "unknown contract KXUFCFIGHT-UNKNOWN"),
+        ({"target": "a_sub"}, f"wrong target {ticker}"),
+        ({"target": "b"}, f"unverified YES side or wording {ticker}"),
     ):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=error):
             markets.binding(database, dict(contract, **change))
     (tmp_path / "rounds.json").write_text(json.dumps([dict(contract, n=1, prob={"a": 0.6, "b": 0.4})]))
     pd.DataFrame([contract]).to_csv(tmp_path / "contracts.csv", index=False)

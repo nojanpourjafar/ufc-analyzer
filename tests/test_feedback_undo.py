@@ -30,7 +30,7 @@ def test_undo_refuses_unknown_repeated_and_foreign_ids_without_writing():
     feedback.mark("f", "a.mp4", 1, "u", target=first["id"])
     snapshot = (tmp := feedback.ROOT / feedback.LEGACY_FEEDBACK).read_bytes()
     for bad in (first["id"], "nope", other["id"]):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="That mark is gone or not yours"):
             feedback.mark("f", "a.mp4", 1, "u", target=bad)
     assert tmp.read_bytes() == snapshot
 
@@ -52,9 +52,9 @@ def test_market_undo_names_its_mark():
     path = feedback.ROOT / "ringside_marks.jsonl"
     before = path.read_bytes()
     for target, fight in ((ten["id"], "f"), ("nope", "f"), (twenty["id"], "g")):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="That mark is gone or not yours"):
             screen.save_mark(fight, {"video": "a.mp4", "t": 1, "label": "undo", "undo": target})
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Invalid mark"):
         screen.save_mark("f", {"video": "a.mp4", "t": 1, "label": "moment", "undo": twenty["id"]})
     assert path.read_bytes() == before
     screen.save_mark("f", {"video": "a.mp4", "t": 20, "label": "undo", "undo": twenty["id"]})
@@ -75,7 +75,7 @@ def test_editing_an_idless_legacy_row_gives_it_an_id_and_undo_needs_an_id():
     assert edited["id"] and _legacy_rows()[0]["id"] == edited["id"]
     other = feedback.mark("f", "a.mp4", 2, "p")
     before = (feedback.ROOT / feedback.LEGACY_FEEDBACK).read_bytes()
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="invalid feedback"):
         feedback.mark("f", "a.mp4", 2, "u")
     assert (feedback.ROOT / feedback.LEGACY_FEEDBACK).read_bytes() == before
     feedback.mark("f", "a.mp4", 2, "u", target=other["id"])
@@ -87,9 +87,9 @@ def test_stale_undo_is_refused_and_writes_nothing():
     b = feedback.mark("f", "a.mp4", 1, "b", target=row["id"], expect=a["rev"])
     path = feedback.ROOT / feedback.LEGACY_FEEDBACK
     before = path.read_bytes()
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="That mark was changed since; undo refused"):
         feedback.mark("f", "a.mp4", 1, "n", target=row["id"], expect=a["rev"])  # tab A undoing after B edited
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="That mark was changed since; undo refused"):
         feedback.mark("f", "a.mp4", 1, "u", target=row["id"], expect=a["rev"])
     assert path.read_bytes() == before
     assert feedback.mark("f", "a.mp4", 1, "a", target=row["id"], expect=b["rev"])["fighter"] == "A"

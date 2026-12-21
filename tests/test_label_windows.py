@@ -8,7 +8,7 @@ from scripts.ufc_fightvision import main
 from ufc_analyzer.vision.dataset import INDEX, file_hash, split
 
 
-def test_export(tmp_path, monkeypatch):
+def test_export(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(feedback, "ROOT", tmp_path)
     INDEX.parent.mkdir(parents=True)
@@ -33,8 +33,9 @@ def test_export(tmp_path, monkeypatch):
     INDEX.write_text(json.dumps(entries))
     out = Path("windows.jsonl")
     for fight in ["1", "2", "3", "unknown"]:
-        with pytest.raises(SystemExit):
+        with pytest.raises(SystemExit, match="^2$"):
             main(["export", fight, "--out", str(out)])
+        assert "error: Fight outside the training split" in capsys.readouterr().err
         assert not out.exists()
     sha = file_hash(INDEX.parent / "0.mp4")
     for t, key, source in [(11, "p", "person"), (22, "p", "person"), (26, "1", "person"), (31, "p", "model")]:
@@ -42,8 +43,10 @@ def test_export(tmp_path, monkeypatch):
     main(["export", "0", "--out", str(out)])
     rows = [json.loads(line) for line in out.read_text().splitlines()]
     assert [(r["label"], r["start"], r["end"]) for r in rows] == [("possible", 10, 11), ("attempt", 25, 26)]
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit, match="^2$"):
         main(["export", "0", "--out", str(out)])
+    error = capsys.readouterr().err
+    assert "File exists" in error and "'windows.jsonl'" in error
 
 
 def test_review_clock_skips_pause_and_break():
@@ -87,7 +90,7 @@ def test_refresh_queue_after_clock_correction(tmp_path, monkeypatch):
     assert [q["t"] for q in feedback.read("review_queue.json", [])] == [22]
 
 
-def test_pilot_training_requires_separate_held_out_fight(tmp_path, monkeypatch):
+def test_pilot_training_requires_separate_held_out_fight(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(feedback, "ROOT", tmp_path)
     INDEX.parent.mkdir(parents=True)
@@ -111,8 +114,9 @@ def test_pilot_training_requires_separate_held_out_fight(tmp_path, monkeypatch):
     INDEX.write_text(json.dumps(entries))
     out = Path("pilot.jsonl")
     for holdout in ("2026", "unknown"):
-        with pytest.raises(SystemExit):
+        with pytest.raises(SystemExit, match="^2$"):
             main(["export", "2026", "--pilot-holdout", holdout, "--out", str(out)])
+        assert "error: Pilot requires two distinct indexed fights" in capsys.readouterr().err
         assert not out.exists()
     main(["export", "2026", "--pilot-holdout", "2025", "--out", str(out)])
     row = json.loads(out.read_text())
@@ -120,6 +124,7 @@ def test_pilot_training_requires_separate_held_out_fight(tmp_path, monkeypatch):
     assert not INDEX.with_suffix(".split.json").exists()
 
     split(INDEX, freeze=True)
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit, match="^2$"):
         main(["export", "2026", "--pilot-holdout", "2025", "--out", "frozen.jsonl"])
+    assert "error: Pilot exports are disabled after the split is frozen" in capsys.readouterr().err
     assert not Path("frozen.jsonl").exists()

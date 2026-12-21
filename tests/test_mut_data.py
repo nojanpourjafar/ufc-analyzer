@@ -316,7 +316,7 @@ def test_odds_parse_keeps_quoted_names_and_drops_rows_missing_either_line():
 
 def test_load_tables_names_every_missing_file_and_types_ids_as_text(tmp_path):
     (tmp_path / "fights.csv").write_text("date\n2020-01-01\n")
-    with pytest.raises(FileNotFoundError) as err:
+    with pytest.raises(FileNotFoundError, match="^missing fight_stats, fighters, odds in ") as err:
         load_tables(str(tmp_path))
     assert "fight_stats, fighters, odds" in str(err.value) and "fights," not in str(err.value)
     (tmp_path / "fights.csv").write_text("date,fighter_a_id,fighter_b_id\n2020-01-01,007,010\n")
@@ -445,7 +445,7 @@ def test_a_failed_download_leaves_existing_data_untouched(tmp_path, monkeypatch)
         raise urllib.error.URLError("offline")
 
     monkeypatch.setattr(data, "download", boom)
-    with pytest.raises(urllib.error.URLError):
+    with pytest.raises(urllib.error.URLError, match="<urlopen error offline>"):
         data.fetch_all(str(tmp_path))
     assert [p.name for p in tmp_path.iterdir()] == ["fights.csv"]
     assert (tmp_path / "fights.csv").read_text() == "date\nold\n"
@@ -571,7 +571,7 @@ def test_fetch_script_exits_with_a_friendly_message_on_a_failed_download(monkeyp
 
     monkeypatch.setattr(mod, "fetch_all", fail)
     monkeypatch.setattr(sys, "argv", ["ufc_fetch.py"])
-    with pytest.raises(SystemExit) as err:
+    with pytest.raises(SystemExit, match="^Download failed .*no data was written") as err:
         mod.main()
     assert "Download failed" in str(err.value) and "no data was written" in str(err.value)
 

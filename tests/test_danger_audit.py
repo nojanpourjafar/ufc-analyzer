@@ -69,7 +69,7 @@ def test_dwell_matches_training_across_rounds():
 def test_non_finite_rows_are_rejected(monkeypatch):
     x = np.random.default_rng(0).random((20, 3))
     x[3, 1] = np.nan
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="non-finite training row"):
         dg.fit_head(x, [0, 1] * 10)
     rows, events, athletes = synthetic()
     real = dg.position_rows
@@ -106,7 +106,7 @@ def test_outputs_are_written_atomically(tmp_path, monkeypatch):
     dg.DangerStage({"attempt": None, "possible": None, "finish": None}).save(tmp_path)
     before = (tmp_path / "danger.json").read_text()
     monkeypatch.setattr(dg.os, "replace", lambda *a: (_ for _ in ()).throw(OSError("crash")))
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, match="crash"):
         dg.DangerStage({"attempt": None, "possible": None, "finish": None}, horizon=5.0).save(tmp_path)
     assert (tmp_path / "danger.json").read_text() == before
     assert json.loads(before)["horizon"] == dg.HORIZON
@@ -167,7 +167,7 @@ def test_empty_rerun_replaces_trained_model_and_failure_keeps_run(tmp_path, monk
     windows = tmp_path / "windows.jsonl"
     windows.write_text("{")
     args = ["--out", str(tmp_path), "--windows", str(windows)]
-    with pytest.raises(json.JSONDecodeError):
+    with pytest.raises(json.JSONDecodeError, match="Expecting property name enclosed in double quotes"):
         ufc_danger.main(args)
     assert [path.read_bytes() for path in files] == before
     windows.write_text("")

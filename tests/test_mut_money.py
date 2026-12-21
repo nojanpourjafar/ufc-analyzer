@@ -20,11 +20,11 @@ R = {"text": "t", "list": "value"}
 
 
 def test_fee_rejects_zero_size_and_zero_price():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="invalid contract price or size"):
         paper.fee(0, 0.5)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="invalid contract price or size"):
         paper.fee(1, 0.0)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="invalid contract price or size"):
         replay.fee(0.0)
 
 

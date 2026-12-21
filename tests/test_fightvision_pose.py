@@ -183,13 +183,14 @@ def test_add_check(clip, capsys):
     index = Path("data/videos/index.json")
     (entry,) = json.loads(index.read_text())
     assert entry["start_offset"] == 0.1 and (index.parent / entry["path"]).samefile(clip)
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit, match="^2$"):
         main(["add", str(clip), *args])
+    assert "error: Duplicate fight:" in capsys.readouterr().err
     main(["freeze", str(index)])
     other = Path("other.avi")
     other.write_bytes(b"different")
     args[1] = "second"
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit, match="^2$"):
         main(["add", str(other), *args])
     assert "frozen" in capsys.readouterr().err
     assert json.loads(index.read_text()) == [entry]

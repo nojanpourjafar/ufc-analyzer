@@ -120,22 +120,22 @@ def test_changed_footage(index):
 
 
 @pytest.mark.parametrize(
-    ("field", "value"),
+    ("field", "value", "error"),
     [
-        ("fight_id", "2024"),
-        ("date", "2027-01-01"),
-        ("athlete_ids", ["a", "a"]),
-        ("start_offset", -1),
-        ("license", ""),
-        ("source", None),
-        ("path", "missing"),
+        ("fight_id", "2024", "Duplicate fight: 2024"),
+        ("date", "2027-01-01", "2027 and later fights are sealed: 2026"),
+        ("athlete_ids", ["a", "a"], "Expected two distinct athlete IDs: 2026"),
+        ("start_offset", -1, "Invalid start offset: 2026"),
+        ("license", "", "Invalid footage metadata at entry 0"),
+        ("source", None, "Invalid footage metadata at entry 0"),
+        ("path", "missing", "Missing or empty video"),
     ],
 )
-def test_bad_index(index, field, value):
+def test_bad_index(index, field, value, error):
     entries = json.loads(index.read_text())
     entries[0][field] = value
     index.write_text(json.dumps(entries))
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=error):
         split(index)
     if field == "date":
         assert split(index, unseal=True)["test"] == ["2026"]
@@ -180,7 +180,7 @@ def test_cli_rejects_reencoded_bout_before_split(index, capsys):
     entries[2].update(date=entries[0]["date"], athlete_ids=entries[0]["athlete_ids"][::-1])
     index.write_text(json.dumps(entries))
     for command in ("split", "freeze"):
-        with pytest.raises(SystemExit):
+        with pytest.raises(SystemExit, match="^2$"):
             main([command, str(index)])
         assert "Duplicate bout" in capsys.readouterr().err
         assert not index.with_suffix(".split.json").exists()

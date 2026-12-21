@@ -53,7 +53,7 @@ def test_decision_only_uses_odds_after_the_model():
 
 def test_network_off_restores_sockets():
     connect = socket.socket.connect
-    with ufc_e2e.network_off() as attempts, pytest.raises(OSError):
+    with ufc_e2e.network_off() as attempts, pytest.raises(OSError, match="^network disabled$"):
         socket.create_connection(("192.0.2.1", 9), timeout=1)
     assert attempts and socket.socket.connect is connect
 

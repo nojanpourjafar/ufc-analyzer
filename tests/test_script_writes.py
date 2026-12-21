@@ -73,7 +73,7 @@ def test_census_write_survives_a_crash(tmp_path, monkeypatch):
     monkeypatch.setattr(ufc_census, "frames", lambda item: [])
     monkeypatch.setattr(ufc_census, "census", lambda *a: {"ok": 1})
     monkeypatch.setattr(os, "replace", boom)
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, match="crash mid-write"):
         ufc_census.main([])
     assert (tmp_path / "data/census.json").read_text() == "old"
     assert [p.name for p in (tmp_path / "data").iterdir()] == ["census.json"]
@@ -85,7 +85,7 @@ def test_windows_write_survives_a_crash(tmp_path, monkeypatch):
     (tmp_path / "o/windows").mkdir(parents=True)
     (tmp_path / "o/windows/f.jsonl").write_text("old")
     monkeypatch.setattr(os, "replace", boom)
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, match="crash mid-write"):
         run_windows(tmp_path)
     assert (tmp_path / "o/windows/f.jsonl").read_text() == "old"
 
@@ -98,7 +98,7 @@ def test_train_report_survives_a_crash(tmp_path, monkeypatch):
     (tmp_path / "labels.jsonl").touch()
     monkeypatch.setattr(ufc_train_position, "load_all", lambda i: {"f": None})
     monkeypatch.setattr(os, "replace", boom)
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, match="crash mid-write"):
         ufc_train_position.main(
             ["--videos", str(index), "--labels", str(tmp_path / "labels.jsonl"), "--out", str(out)]
         )
@@ -130,7 +130,7 @@ def test_export_leaves_the_label_file_alone(tmp_path):
     labels.parent.mkdir(parents=True)
     labels.write_bytes(b"precious")
     make_index(tmp_path, "../labels/contact")
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit, match="Fight id must be a plain name, not a path"):
         run_windows(tmp_path)
     assert labels.read_bytes() == b"precious"
 
@@ -167,7 +167,7 @@ def test_interrupted_backup_does_not_block_the_day(tmp_path, monkeypatch):
         raise OSError("disk full")
 
     monkeypatch.setattr(shutil, "copyfileobj", die)
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, match="disk full"):
         ufc_train_position.backup(labels)
     assert list((tmp_path / "backups").iterdir()) == []
     monkeypatch.setattr(shutil, "copyfileobj", real)

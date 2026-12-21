@@ -131,7 +131,7 @@ def test_backtest_report_is_replaced_atomically(tmp_path, monkeypatch):
         raise OSError("interrupted")
 
     monkeypatch.setattr(os, "replace", boom)
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, match="interrupted"):
         report_intervals(fights, fights.iloc[:1].assign(p_market=0.75), path)
     assert path.read_text() == "old\n" and list(path.parent.iterdir()) == [path]
 
@@ -208,10 +208,16 @@ def test_status_rejects_malformed_nested_audit_rows(tmp_path):
 
     labels = tmp_path / "c.jsonl"
     labels.write_text("")
-    for bad in ({"windows": [{}], "repeats": []}, {"windows": [], "repeats": [1]}):
+    for bad, error in (
+        (
+            {"windows": [{}], "repeats": []},
+            "expected every window to be an object with a string id and fight",
+        ),
+        ({"windows": [], "repeats": [1]}, "expected every repeat to be a window id"),
+    ):
         audit = tmp_path / "audit.json"
         audit.write_text(json.dumps(bad))
-        with pytest.raises(TypeError):
+        with pytest.raises(TypeError, match=error):
             st.status(labels, audit)
 
 

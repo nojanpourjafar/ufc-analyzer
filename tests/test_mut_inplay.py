@@ -77,13 +77,13 @@ def test_probability_one_shares_the_top_reliability_bin():
 
 def test_metrics_accepts_certainty_and_rejects_values_above_it():
     assert inplay.metrics([1, 0], [1.0, 0.0])["n"] == 2
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="invalid probability sample"):
         inplay.metrics([1], [1.01])
 
 
 def test_features_reject_exactly_scheduled_length_of_rounds():
     a = b = np.zeros(6)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="invalid scheduled fight, prior or round dimensions"):
         inplay.features(a, b, np.zeros((3, 7)), 3)
     assert inplay.features(a, b, np.zeros((2, 7)), 3)[0].shape == (22,)
 
@@ -228,7 +228,7 @@ def test_second_round_ticks_continue_on_active_seconds_not_wall_seconds():
 
 
 def test_ticks_reject_a_nonfinite_timestamp():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="invalid play timestamp"):
         list(risk.ticks([_play(float("nan"), "Round Start", 1)]))
 
 
@@ -252,9 +252,9 @@ def test_design_clock_must_be_inside_the_scheduled_fight():
     z = np.zeros(6)
     assert risk.design(z, z, 3, [899.0]).shape[0] == 1
     for bad in ([900.0], [-1.0]):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="invalid fight clock"):
             risk.design(z, z, 3, bad)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="invalid fight clock"):
         risk.design(z, z, 3, [float("nan")])
 
 
@@ -262,11 +262,11 @@ def test_design_rejects_nonfinite_priors_and_events():
     z = np.zeros(6)
     bad = z.copy()
     bad[1] = np.nan
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="invalid fighter priors"):
         risk.design(bad, z, 3, [0.0])
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="nonfinite feature"):
         risk.design(z, z, 3, [0.0], events=[[np.nan] * 10])
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="invalid event vectors"):
         risk.design(z, z, 3, [0.0], events=[[0.0] * 9])
 
 
@@ -436,7 +436,7 @@ def test_risk_needs_rows_on_both_sides_of_the_cutoff(monkeypatch):
 
 def test_contract_price_of_one_has_no_fee_schedule():
     for price in (0, 1, 1.5):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="invalid contract price or size"):
             replay.fee(price)
 
 
@@ -546,16 +546,16 @@ def test_market_baseline_is_the_midpoint_of_the_quote():
 
 
 def test_order_delay_cannot_exceed_the_forecast_delay():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="invalid clock settings"):
         replay.run([_signal()], _books(_q()), 5, order=6)
     assert replay.run([_signal()], _books(_q()), 5, order=5, ttl=59)["count"] == 1
 
 
 def test_nonfinite_clock_settings_are_refused():
     for kw in ({"order": float("nan")}, {"ttl": float("nan")}):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="invalid clock settings"):
             replay.run([_signal()], _books(_q()), 0, **kw)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="invalid clock settings"):
         replay.run([_signal()], _books(_q()), float("inf"))
 
 
@@ -653,7 +653,7 @@ def test_timeline_label_is_lowercase_and_prefers_the_typed_text():
 def test_stamp_requires_a_utc_offset():
     assert data.stamp("1970-01-01T00:01:00Z") == 60.0
     assert data.stamp("1970-01-01T01:00:00+01:00") == 0.0
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="UTC offset missing"):
         data.stamp("1970-01-01T00:01:00")
 
 
@@ -675,9 +675,9 @@ def test_match_accepts_the_neighbouring_day_but_not_two_days_off(archive):
 def test_match_refuses_ambiguous_and_same_name_pairs(archive):
     archive.execute("insert into fights values('k1','2026-02-03','Alpha Aaa','Bravo Bbb','[]')")
     archive.execute("insert into fights values('k2','2026-02-04','Bravo Bbb','Alpha Aaa','[]')")
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="no unique match for 2026-02-03 Alpha Aaa Bravo Bbb"):
         data.match(archive, "2026-02-03", "Alpha Aaa", "Bravo Bbb")
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="no unique match for 2026-02-03 Alpha Aaa alpha aaa"):
         data.match(archive, "2026-02-03", "Alpha Aaa", "alpha aaa")
 
 
@@ -1192,7 +1192,7 @@ def test_zero_minute_fight_is_excluded_as_a_bad_duration(monkeypatch):
 
 def test_book_rejects_an_infinite_size_and_refuses_a_negative_ttl():
     assert replay.Book([_q(size=float("inf"))]).at(100, 5) is None
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="invalid clock settings"):
         replay.run([_signal()], _books(_q()), 0, ttl=-1)
 
 
