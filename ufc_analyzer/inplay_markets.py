@@ -73,90 +73,98 @@ def winner_pair(markets, a, b, day):
 
 def winners():
     """Produce a conservative winner-only mapping and preserve all exclusions."""
-    c = db()
-    events = defaultdict(list)
-    for (raw,) in c.execute("select metadata from markets where ticker like 'KXUFCFIGHT-26%'"):
-        m = json.loads(raw)
-        events[m["event_ticker"]].append(m)
-    forecasts = {}
-    for r in json.loads((ROOT / "rounds.json").read_text()):
-        forecasts[r["date"], frozenset(map(name_key, (r["a"], r["b"])))] = r["a"], r["b"]
-    approved = defaultdict(list)
-    excluded = {}
-    for event, markets in sorted(events.items()):
-        names = frozenset(name_key(m.get("yes_sub_title") or "") for m in markets)
-        day = contract_day(event).isoformat()
-        if (day, names) not in forecasts:
-            excluded[event] = "no exact forecast pair on date"
-            continue
-        a, b = forecasts[day, names]
-        sides = winner_pair(markets, a, b, day)
-        if not sides:
-            excluded[event] = "unverified wording or duplicate side"
-            continue
-        try:
-            key, _ = match(c, day, a, b)
-            rows = [
-                {"date": day, "a": a, "b": b, "event_ticker": event, "ticker": t, "target": s, "espn_id": key}
-                for t, s in sides.items()
-            ]
-            for row in rows:
-                binding(c, row)
-        except ValueError as error:
-            excluded[event] = str(error)
-            continue
-        approved[key].extend(rows)
-    count = 0
-    tmp = ROOT / "winners.tmp"
-    with tmp.open("w", newline="") as file:
-        writer = csv.DictWriter(file, fieldnames=FIELDS + ["espn_id"])
-        writer.writeheader()
-        for rows in approved.values():
-            if len(rows) != 2:
-                for row in rows:
-                    excluded[row["event_ticker"]] = "multiple events"
+    with closing(db()) as c:
+        events = defaultdict(list)
+        for (raw,) in c.execute("select metadata from markets where ticker like 'KXUFCFIGHT-26%'"):
+            m = json.loads(raw)
+            events[m["event_ticker"]].append(m)
+        forecasts = {}
+        for r in json.loads((ROOT / "rounds.json").read_text()):
+            forecasts[r["date"], frozenset(map(name_key, (r["a"], r["b"])))] = r["a"], r["b"]
+        approved = defaultdict(list)
+        excluded = {}
+        for event, markets in sorted(events.items()):
+            names = frozenset(name_key(m.get("yes_sub_title") or "") for m in markets)
+            day = contract_day(event).isoformat()
+            if (day, names) not in forecasts:
+                excluded[event] = "no exact forecast pair on date"
                 continue
-            writer.writerows(rows)
-            count += 1
-    tmp.replace(ROOT / "winners.csv")
-    save(ROOT / "exclusions.json", excluded)
-    print(count, "mapped fights of", len(forecasts), "forecast fights")
+            a, b = forecasts[day, names]
+            sides = winner_pair(markets, a, b, day)
+            if not sides:
+                excluded[event] = "unverified wording or duplicate side"
+                continue
+            try:
+                key, _ = match(c, day, a, b)
+                rows = [
+                    {
+                        "date": day,
+                        "a": a,
+                        "b": b,
+                        "event_ticker": event,
+                        "ticker": t,
+                        "target": s,
+                        "espn_id": key,
+                    }
+                    for t, s in sides.items()
+                ]
+                for row in rows:
+                    binding(c, row)
+            except ValueError as error:
+                excluded[event] = str(error)
+                continue
+            approved[key].extend(rows)
+        count = 0
+        tmp = ROOT / "winners.tmp"
+        with tmp.open("w", newline="") as file:
+            writer = csv.DictWriter(file, fieldnames=FIELDS + ["espn_id"])
+            writer.writeheader()
+            for rows in approved.values():
+                if len(rows) != 2:
+                    for row in rows:
+                        excluded[row["event_ticker"]] = "multiple events"
+                    continue
+                writer.writerows(rows)
+                count += 1
+        tmp.replace(ROOT / "winners.csv")
+        save(ROOT / "exclusions.json", excluded)
+        print(count, "mapped fights of", len(forecasts), "forecast fights")
 
 
 def candidates():
     """Conservative shortlist only. Never infer YES direction from result."""
-    c = db()
-    fights = c.execute("select id,day,a,b from fights").fetchall()
-    with (ROOT / "candidates.csv").open("w", newline="") as file:
-        writer = csv.DictWriter(file, fieldnames=FIELDS + ["title", "yes_label", "espn_id"])
-        writer.writeheader()
-        for ticker, metadata in c.execute("select ticker,metadata from markets order by ticker"):
-            market = json.loads(metadata)
-            event = market["event_ticker"]
-            day = contract_day(event)
-            if not day:
-                continue
-            title = market.get("title", "")
-            subtitle = market.get("yes_sub_title", "")
-            text = name_key(f"{title} {subtitle} {market.get('rules_primary', '')}")
-            for key, scheduled, a, b in fights:
-                if abs((day - date.fromisoformat(scheduled)).days) > 1:
+    with closing(db()) as c:
+        fights = c.execute("select id,day,a,b from fights").fetchall()
+        with (ROOT / "candidates.csv").open("w", newline="") as file:
+            writer = csv.DictWriter(file, fieldnames=FIELDS + ["title", "yes_label", "espn_id"])
+            writer.writeheader()
+            for ticker, metadata in c.execute("select ticker,metadata from markets order by ticker"):
+                market = json.loads(metadata)
+                event = market["event_ticker"]
+                day = contract_day(event)
+                if not day:
                     continue
-                if not all(name_key(person.split()[-1]) in text for person in [a, b]):
-                    continue
-                first, second = sorted([a, b])
-                writer.writerow(
-                    {
-                        "date": scheduled,
-                        "a": first,
-                        "b": second,
-                        "event_ticker": event,
-                        "ticker": ticker,
-                        "title": title,
-                        "yes_label": subtitle,
-                        "espn_id": key,
-                    }
-                )
+                title = market.get("title", "")
+                subtitle = market.get("yes_sub_title", "")
+                text = name_key(f"{title} {subtitle} {market.get('rules_primary', '')}")
+                for key, scheduled, a, b in fights:
+                    if abs((day - date.fromisoformat(scheduled)).days) > 1:
+                        continue
+                    if not all(name_key(person.split()[-1]) in text for person in [a, b]):
+                        continue
+                    first, second = sorted([a, b])
+                    writer.writerow(
+                        {
+                            "date": scheduled,
+                            "a": first,
+                            "b": second,
+                            "event_ticker": event,
+                            "ticker": ticker,
+                            "title": title,
+                            "yes_label": subtitle,
+                            "espn_id": key,
+                        }
+                    )
 
 
 def probability(row, target):
@@ -277,79 +285,83 @@ def methods(since=None, limit=None):
 
 
 def replay(download=False, prints=False, order=0, strict=False, depth=False):
-    c = db()
-    groups = defaultdict(list)
-    by_fight = defaultdict(list)
-    books = {}
-    if (ROOT / "rounds.json").exists():
-        for r in json.loads((ROOT / "rounds.json").read_text()):
-            by_fight[r["date"], r["a"], r["b"]].append(r)
-    pbp = defaultdict(list)
-    if (ROOT / "risk.json").exists():
-        for r in json.loads((ROOT / "risk.json").read_text()):
-            pbp[r["fight"]].append(r)
-    audit = []
-    with (ROOT / "contracts.csv").open() as file:
-        for r in csv.DictReader(file):
-            ticker, target = r["ticker"], r["target"]
-            if ticker in books:
-                raise ValueError("repeated mapping " + ticker)
-            series, m, key, starts, end = binding(c, r)
-            if download:
-                collect(c, ticker, starts[1], end, prints)
-            books[ticker] = depth_history(c, ticker) if depth else read_books(c, ticker)
-            audit.append({"ticker": ticker, "fight": key, "quotes": len(books[ticker]), "predictions": 0})
-            if m.get("result") not in ("yes", "no"):
-                audit[-1]["excluded"] = "unsettled or void"
-                continue
-            base = {
-                "ticker": ticker,
-                "day": r["date"],
-                "fight": key,
-                "stop": end,
-                "y": int(m["result"] == "yes"),
-            }
-            if series == "KXUFCMOF" and target == "sub" and not strict:
-                for point in pbp[key]:
-                    if starts[1] <= point["ts"] < end:
-                        groups["PBP_submission"].append(dict(base, p=point["p"], ts=point["ts"]))
-                        audit[-1]["predictions"] += 1
-            group = series
-            if series in ("KXUFCMOV", "KXUFCMOF"):
-                group += "_" + target.split("_")[-1]
-            for row in by_fight[r["date"], r["a"], r["b"]]:
-                n = row["n"]
-                known = r.get("available_" + str(n))
-                if n + 1 not in starts or (strict and not known):
+    with closing(db()) as c:
+        groups = defaultdict(list)
+        by_fight = defaultdict(list)
+        books = {}
+        if (ROOT / "rounds.json").exists():
+            for r in json.loads((ROOT / "rounds.json").read_text()):
+                by_fight[r["date"], r["a"], r["b"]].append(r)
+        pbp = defaultdict(list)
+        if (ROOT / "risk.json").exists():
+            for r in json.loads((ROOT / "risk.json").read_text()):
+                pbp[r["fight"]].append(r)
+        audit = []
+        with (ROOT / "contracts.csv").open() as file:
+            for r in csv.DictReader(file):
+                ticker, target = r["ticker"], r["target"]
+                if ticker in books:
+                    raise ValueError("repeated mapping " + ticker)
+                series, m, key, starts, end = binding(c, r)
+                if download:
+                    collect(c, ticker, starts[1], end, prints)
+                books[ticker] = depth_history(c, ticker) if depth else read_books(c, ticker)
+                audit.append({"ticker": ticker, "fight": key, "quotes": len(books[ticker]), "predictions": 0})
+                if m.get("result") not in ("yes", "no"):
+                    audit[-1]["excluded"] = "unsettled or void"
                     continue
-                ts = starts[n + 1]
-                if known:
-                    ts = max(ts, stamp(known))
-                p = probability(row, target)
-                if p is None or ts >= end:
-                    continue
-                groups[group].append(dict(base, p=p, ts=ts))
-                audit[-1]["predictions"] += 1
-    suffix = ("_depth" if depth else "") + ("_strict" if strict else "")
-    coverage = ROOT / f"coverage{suffix}.json"
-    save(coverage, audit)
-    output = ROOT / f"scenarios{suffix}.json"
-    if not groups or not any(books.values()):
-        reason = f"missing signals or quote data, inspect {coverage}"
-        save(output, {"warning": reason, "no_trade": summary([])})
-        raise ValueError(reason)
-    result = {
-        "warning": (
-            "Recorded top-of-book scenarios. Fills remain hypothetical. "
-            if depth
-            else "Minute-close scenarios only. Volume proxies depth. No intraminute suspension or execution evidence. "
-        )
-        + ("Receipt times required." if strict else "Next round start and event clocks proxy publication."),
-        "no_trade": summary([]),
-    }
-    for group, signals in groups.items():
-        result[group] = {
-            d: run(signals, books, d, order=min(order, d), ttl=5 if depth else 59) for d in DELAYS
+                base = {
+                    "ticker": ticker,
+                    "day": r["date"],
+                    "fight": key,
+                    "stop": end,
+                    "y": int(m["result"] == "yes"),
+                }
+                if series == "KXUFCMOF" and target == "sub" and not strict:
+                    for point in pbp[key]:
+                        if starts[1] <= point["ts"] < end:
+                            groups["PBP_submission"].append(dict(base, p=point["p"], ts=point["ts"]))
+                            audit[-1]["predictions"] += 1
+                group = series
+                if series in ("KXUFCMOV", "KXUFCMOF"):
+                    group += "_" + target.split("_")[-1]
+                for row in by_fight[r["date"], r["a"], r["b"]]:
+                    n = row["n"]
+                    known = r.get("available_" + str(n))
+                    if n + 1 not in starts or (strict and not known):
+                        continue
+                    ts = starts[n + 1]
+                    if known:
+                        ts = max(ts, stamp(known))
+                    p = probability(row, target)
+                    if p is None or ts >= end:
+                        continue
+                    groups[group].append(dict(base, p=p, ts=ts))
+                    audit[-1]["predictions"] += 1
+        suffix = ("_depth" if depth else "") + ("_strict" if strict else "")
+        coverage = ROOT / f"coverage{suffix}.json"
+        save(coverage, audit)
+        output = ROOT / f"scenarios{suffix}.json"
+        if not groups or not any(books.values()):
+            reason = f"missing signals or quote data, inspect {coverage}"
+            save(output, {"warning": reason, "no_trade": summary([])})
+            raise ValueError(reason)
+        result = {
+            "warning": (
+                "Recorded top-of-book scenarios. Fills remain hypothetical. "
+                if depth
+                else "Minute-close scenarios only. Volume proxies depth. No intraminute suspension or execution evidence. "
+            )
+            + (
+                "Receipt times required."
+                if strict
+                else "Next round start and event clocks proxy publication."
+            ),
+            "no_trade": summary([]),
         }
-    save(output, result)
-    return result
+        for group, signals in groups.items():
+            result[group] = {
+                d: run(signals, books, d, order=min(order, d), ttl=5 if depth else 59) for d in DELAYS
+            }
+        save(output, result)
+        return result

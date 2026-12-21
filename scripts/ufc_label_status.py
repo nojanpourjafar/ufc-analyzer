@@ -12,7 +12,7 @@ from pathlib import Path
 
 from ufc_analyzer.vision import agreement, gates
 from ufc_analyzer.vision.labels import survivors
-from ufc_analyzer.vision.position_model import CONTROLS, read_labels
+from ufc_analyzer.vision.position_model import read_labels
 
 ROOT = Path(__file__).resolve().parent.parent / "data" / "labels"
 GAP = 600  # seconds of silence that end a labeling session
@@ -76,6 +76,18 @@ def need_fights(table, rows, count, wanted):
 
 def status(labels, audit_path):
     audit = json.loads(Path(audit_path).read_text())
+    if not isinstance(audit, dict):
+        raise TypeError("expected a JSON object")
+    for field in ("windows", "repeats"):
+        if not isinstance(audit.get(field), list):
+            raise TypeError(f"expected {field} to be an array")
+    if not all(
+        isinstance(w, dict) and isinstance(w.get("id"), str) and isinstance(w.get("fight"), str)
+        for w in audit["windows"]
+    ):
+        raise TypeError("expected every window to be an object with a string id and fight")
+    if not all(isinstance(r, str) for r in audit["repeats"]):
+        raise TypeError("expected every repeat to be a window id")
     rows = read_labels(labels)
     p = gates.pilot_progress(rows)
     m = gates.MINIMUMS
@@ -83,7 +95,9 @@ def status(labels, audit_path):
     labeled = sum(t["labeled"] for t in table)
     needed = {
         "contact": need_fights(table, rows, m["audit_fights"], lambda r: r["position"] != "apart"),
-        "control": need_fights(table, rows, m["control_fights"], lambda r: r["control"] in CONTROLS),
+        "control": need_fights(
+            table, rows, m["control_fights"], lambda r: gates.is_clear(r["position"], r["control"])
+        ),
     }
     every = agreement.read_rows(labels)
     blind = sum(bool(r.get("blind")) or str(r["key"]).startswith("r:") for r in every)
@@ -173,7 +187,10 @@ def main(argv=None):
             f"{args.audit} is missing: it is created when you first label footage "
             '(python -m scripts.ufc_ringside --contact --open, needs your own footage in data/videos/index.json; see INPLAY.md "Fight vision")'
         )
-    s = status(args.labels, args.audit)
+    try:
+        s = status(args.labels, args.audit)
+    except (TypeError, ValueError) as error:
+        raise SystemExit(f"{args.audit} is not a valid audit file: {error}")
     print(json.dumps(s, indent=1) if args.json else render(s))
 
 

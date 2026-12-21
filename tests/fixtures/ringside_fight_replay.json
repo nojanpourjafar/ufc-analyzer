@@ -1,0 +1,2880 @@
+{
+ "delays": {
+  "median": 500.0,
+  "rows": [
+   {
+    "delay": 650.0,
+    "reason": null
+   },
+   {
+    "delay": 350.0,
+    "reason": null
+   },
+   {
+    "delay": null,
+    "reason": "waiting for a price move"
+   }
+  ],
+  "threshold": 0.02
+ },
+ "outcome": {
+  "method": "ko",
+  "winner": "a"
+ },
+ "paper": {
+  "fees": 0.08,
+  "open": -0.2,
+  "pnl": -0.38,
+  "positions": [
+   {
+    "avg": 0.5700000000000001,
+    "bid": 0.47000000000000003,
+    "open": -0.20000000000000007,
+    "qty": 2,
+    "side": "b"
+   }
+  ],
+  "realized": -0.1,
+  "session": "sess",
+  "settled": false,
+  "trades": [
+   {
+    "action": "sell",
+    "clock": "R3 4:20",
+    "fee": 0.02,
+    "matchup": [
+     "fx",
+     "Alpha Able",
+     "Beta Brown"
+    ],
+    "price": 0.47000000000000003,
+    "qty": 1,
+    "reason": {
+     "list": null,
+     "model_p": 0.011579613530719235,
+     "price": 0.47000000000000003,
+     "text": "Manual manual"
+    },
+    "side": "b",
+    "ticker": "TB",
+    "ts": 1760.0
+   },
+   {
+    "action": "buy",
+    "clock": "R3 4:40",
+    "fee": 0.06,
+    "matchup": [
+     "fx",
+     "Alpha Able",
+     "Beta Brown"
+    ],
+    "price": 0.57,
+    "qty": 3,
+    "reason": {
+     "edge": -0.57842,
+     "list": "likely",
+     "model_p": 0.011579613530719235,
+     "price": 0.57,
+     "text": "Model 1.2% vs ask 57\u00a2 \u00b7 net -57.8 pts after fees \u00b7 most-likely list"
+    },
+    "side": "b",
+    "ticker": "TB",
+    "ts": 1740.0
+   }
+  ]
+ },
+ "rewound": {
+  "fees": 0,
+  "open": 0,
+  "pnl": 0.0,
+  "positions": [],
+  "realized": 0.0,
+  "session": "sess-r2",
+  "settled": false,
+  "trades": []
+ },
+ "settled": {
+  "fees": 0.08,
+  "open": 0,
+  "pnl": -1.32,
+  "positions": [],
+  "realized": -1.24,
+  "session": "sess",
+  "settled": true,
+  "trades": [
+   {
+    "action": "settle",
+    "clock": "R3 3:40",
+    "fee": 0.0,
+    "matchup": [
+     "fx",
+     "Alpha Able",
+     "Beta Brown"
+    ],
+    "price": 0.0,
+    "qty": 2,
+    "reason": {
+     "list": null,
+     "price": 0.0,
+     "text": "Official result: Kalshi paid 0\u00a2 for TB"
+    },
+    "side": "b",
+    "ticker": "TB",
+    "ts": 1800.0
+   },
+   {
+    "action": "sell",
+    "clock": "R3 4:20",
+    "fee": 0.02,
+    "matchup": [
+     "fx",
+     "Alpha Able",
+     "Beta Brown"
+    ],
+    "price": 0.47000000000000003,
+    "qty": 1,
+    "reason": {
+     "list": null,
+     "model_p": 0.011579613530719235,
+     "price": 0.47000000000000003,
+     "text": "Manual manual"
+    },
+    "side": "b",
+    "ticker": "TB",
+    "ts": 1760.0
+   },
+   {
+    "action": "buy",
+    "clock": "R3 4:40",
+    "fee": 0.06,
+    "matchup": [
+     "fx",
+     "Alpha Able",
+     "Beta Brown"
+    ],
+    "price": 0.57,
+    "qty": 3,
+    "reason": {
+     "edge": -0.57842,
+     "list": "likely",
+     "model_p": 0.011579613530719235,
+     "price": 0.57,
+     "text": "Model 1.2% vs ask 57\u00a2 \u00b7 net -57.8 pts after fees \u00b7 most-likely list"
+    },
+    "side": "b",
+    "ticker": "TB",
+    "ts": 1740.0
+   }
+  ]
+ },
+ "states": {
+  "0": {
+   "ages": {
+    "Last play": 0.0
+   },
+   "cutoff": "2026-03-07",
+   "day": "2026-03-07",
+   "duration": 800.0,
+   "errors": {},
+   "events": false,
+   "fight": "fx",
+   "history": [
+    1500,
+    1500
+   ],
+   "latency": {},
+   "likely": [],
+   "market": {},
+   "mass": {},
+   "method": {
+    "a": {
+     "ko": {
+      "reason": "no quote yet"
+     },
+     "sub": {
+      "reason": "no prices stored"
+     }
+    },
+    "b": {
+     "ko": {
+      "reason": "no method market for this fight"
+     },
+     "sub": {
+      "reason": "no method market for this fight"
+     }
+    },
+    "note": ""
+   },
+   "n": 1,
+   "names": [
+    "Alpha Able",
+    "Beta Brown"
+   ],
+   "offset": 0.0,
+   "outcome": {
+    "method": "ko",
+    "winner": "a"
+   },
+   "p": {
+    "a": 0.5,
+    "b": 0.5
+   },
+   "phase": "Active",
+   "reason": "Need an active round and complete previous rounds",
+   "replay": true,
+   "result": {
+    "a": "yes",
+    "b": "no"
+   },
+   "risk": {
+    "finish60": 0.05232375381740385,
+    "submission": 0.13535810474653495,
+    "submission60": 0.012245692667598063
+   },
+   "seconds": 0,
+   "stats": null,
+   "through": 0,
+   "total": 3,
+   "value": [],
+   "vision": {
+    "actions": [
+     {},
+     {}
+    ],
+    "actions_trained": false,
+    "available": true,
+    "finish": null,
+    "horizon": 60.0,
+    "momentum": null,
+    "position": "unknown",
+    "position_confidence": 0.0,
+    "position_trained": false,
+    "reasons": [
+     "Untrained placeholder"
+    ],
+    "submission_attempt": null,
+    "top": null,
+    "trained": false,
+    "win": [
+     0.5,
+     0.5
+    ]
+   }
+  },
+  "100": {
+   "ages": {
+    "Kalshi": 0.0,
+    "Last play": 0.0
+   },
+   "cutoff": "2026-03-07",
+   "day": "2026-03-07",
+   "duration": 800.0,
+   "errors": {},
+   "events": false,
+   "fight": "fx",
+   "history": [
+    1500,
+    1500
+   ],
+   "latency": {},
+   "likely": [],
+   "market": {
+    "a": {
+     "ask": 0.45,
+     "bid": 0.43,
+     "change60": 0.0,
+     "mid": 0.44
+    },
+    "b": {
+     "ask": 0.57,
+     "bid": 0.55,
+     "change60": 0.0,
+     "mid": 0.56
+    }
+   },
+   "mass": {},
+   "method": {
+    "a": {
+     "ko": {
+      "reason": "no quote yet"
+     },
+     "sub": {
+      "reason": "no prices stored"
+     }
+    },
+    "b": {
+     "ko": {
+      "reason": "no method market for this fight"
+     },
+     "sub": {
+      "reason": "no method market for this fight"
+     }
+    },
+    "note": ""
+   },
+   "n": 1,
+   "names": [
+    "Alpha Able",
+    "Beta Brown"
+   ],
+   "offset": 100.0,
+   "outcome": {
+    "method": "ko",
+    "winner": "a"
+   },
+   "p": {
+    "a": 0.5,
+    "b": 0.5
+   },
+   "phase": "Paused",
+   "reason": "Need an active round and complete previous rounds",
+   "replay": true,
+   "result": {
+    "a": "yes",
+    "b": "no"
+   },
+   "risk": {},
+   "seconds": 100,
+   "stats": null,
+   "through": 0,
+   "total": 3,
+   "value": [],
+   "vision": {
+    "actions": [
+     {},
+     {}
+    ],
+    "actions_trained": false,
+    "available": true,
+    "finish": null,
+    "horizon": 60.0,
+    "momentum": null,
+    "position": "unknown",
+    "position_confidence": 0.0,
+    "position_trained": false,
+    "reasons": [
+     "Untrained placeholder"
+    ],
+    "submission_attempt": null,
+    "top": null,
+    "trained": false,
+    "win": [
+     0.5,
+     0.5
+    ]
+   }
+  },
+  "120": {
+   "ages": {
+    "Kalshi": 0.0,
+    "Last play": 20.0
+   },
+   "cutoff": "2026-03-07",
+   "day": "2026-03-07",
+   "duration": 800.0,
+   "errors": {},
+   "events": false,
+   "fight": "fx",
+   "history": [
+    1500,
+    1500
+   ],
+   "latency": {},
+   "likely": [],
+   "market": {
+    "a": {
+     "ask": 0.45,
+     "bid": 0.43,
+     "change60": 0.0,
+     "mid": 0.44
+    },
+    "b": {
+     "ask": 0.57,
+     "bid": 0.55,
+     "change60": 0.0,
+     "mid": 0.56
+    }
+   },
+   "mass": {},
+   "method": {
+    "a": {
+     "ko": {
+      "reason": "no quote yet"
+     },
+     "sub": {
+      "reason": "no prices stored"
+     }
+    },
+    "b": {
+     "ko": {
+      "reason": "no method market for this fight"
+     },
+     "sub": {
+      "reason": "no method market for this fight"
+     }
+    },
+    "note": ""
+   },
+   "n": 1,
+   "names": [
+    "Alpha Able",
+    "Beta Brown"
+   ],
+   "offset": 120.0,
+   "outcome": {
+    "method": "ko",
+    "winner": "a"
+   },
+   "p": {
+    "a": 0.5,
+    "b": 0.5
+   },
+   "phase": "Paused",
+   "reason": "Need an active round and complete previous rounds",
+   "replay": true,
+   "result": {
+    "a": "yes",
+    "b": "no"
+   },
+   "risk": {},
+   "seconds": 100,
+   "stats": null,
+   "through": 0,
+   "total": 3,
+   "value": [],
+   "vision": {
+    "actions": [
+     {},
+     {}
+    ],
+    "actions_trained": false,
+    "available": true,
+    "finish": null,
+    "horizon": 60.0,
+    "momentum": null,
+    "position": "unknown",
+    "position_confidence": 0.0,
+    "position_trained": false,
+    "reasons": [
+     "Untrained placeholder"
+    ],
+    "submission_attempt": null,
+    "top": null,
+    "trained": false,
+    "win": [
+     0.5,
+     0.5
+    ]
+   }
+  },
+  "150": {
+   "ages": {
+    "Kalshi": 0.0,
+    "Last play": 20.0
+   },
+   "cutoff": "2026-03-07",
+   "day": "2026-03-07",
+   "duration": 800.0,
+   "errors": {},
+   "events": false,
+   "fight": "fx",
+   "history": [
+    1500,
+    1500
+   ],
+   "latency": {},
+   "likely": [],
+   "market": {
+    "a": {
+     "ask": 0.45,
+     "bid": 0.43,
+     "change60": 0.0,
+     "mid": 0.44
+    },
+    "b": {
+     "ask": 0.57,
+     "bid": 0.55,
+     "change60": 0.0,
+     "mid": 0.56
+    }
+   },
+   "mass": {},
+   "method": {
+    "a": {
+     "ko": {
+      "reason": "no quote yet"
+     },
+     "sub": {
+      "reason": "no prices stored"
+     }
+    },
+    "b": {
+     "ko": {
+      "reason": "no method market for this fight"
+     },
+     "sub": {
+      "reason": "no method market for this fight"
+     }
+    },
+    "note": ""
+   },
+   "n": 1,
+   "names": [
+    "Alpha Able",
+    "Beta Brown"
+   ],
+   "offset": 150.0,
+   "outcome": {
+    "method": "ko",
+    "winner": "a"
+   },
+   "p": {
+    "a": 0.5,
+    "b": 0.5
+   },
+   "phase": "Active",
+   "reason": "Need an active round and complete previous rounds",
+   "replay": true,
+   "result": {
+    "a": "yes",
+    "b": "no"
+   },
+   "risk": {
+    "finish60": 0.056947622202421735,
+    "submission": 0.10797736968095585,
+    "submission60": 0.01411152036392262
+   },
+   "seconds": 120,
+   "stats": null,
+   "through": 0,
+   "total": 3,
+   "value": [],
+   "vision": {
+    "actions": [
+     {},
+     {}
+    ],
+    "actions_trained": false,
+    "available": true,
+    "finish": null,
+    "horizon": 60.0,
+    "momentum": null,
+    "position": "unknown",
+    "position_confidence": 0.0,
+    "position_trained": false,
+    "reasons": [
+     "Untrained placeholder"
+    ],
+    "submission_attempt": null,
+    "top": null,
+    "trained": false,
+    "win": [
+     0.5,
+     0.5
+    ]
+   }
+  },
+  "299": {
+   "ages": {
+    "Kalshi": 9.0,
+    "Last play": 169.0
+   },
+   "cutoff": "2026-03-07",
+   "day": "2026-03-07",
+   "duration": 800.0,
+   "errors": {},
+   "events": false,
+   "fight": "fx",
+   "history": [
+    1500,
+    1500
+   ],
+   "latency": {},
+   "likely": [],
+   "market": {
+    "a": {
+     "ask": 0.45,
+     "bid": 0.43,
+     "change60": 0.0,
+     "mid": 0.44
+    },
+    "b": {
+     "ask": 0.57,
+     "bid": 0.55,
+     "change60": 0.0,
+     "mid": 0.56
+    }
+   },
+   "mass": {},
+   "method": {
+    "a": {
+     "ko": {
+      "reason": "no quote yet"
+     },
+     "sub": {
+      "reason": "no prices stored"
+     }
+    },
+    "b": {
+     "ko": {
+      "reason": "no method market for this fight"
+     },
+     "sub": {
+      "reason": "no method market for this fight"
+     }
+    },
+    "note": ""
+   },
+   "n": 1,
+   "names": [
+    "Alpha Able",
+    "Beta Brown"
+   ],
+   "offset": 299.0,
+   "outcome": {
+    "method": "ko",
+    "winner": "a"
+   },
+   "p": {
+    "a": 0.5,
+    "b": 0.5
+   },
+   "phase": "Active",
+   "reason": "Need an active round and complete previous rounds",
+   "replay": true,
+   "result": {
+    "a": "yes",
+    "b": "no"
+   },
+   "risk": {
+    "finish60": 0.0632233858007243,
+    "submission": 0.08084659493314511,
+    "submission60": 0.016821806970334717
+   },
+   "seconds": 269,
+   "stats": null,
+   "through": 0,
+   "total": 3,
+   "value": [],
+   "vision": {
+    "actions": [
+     {},
+     {}
+    ],
+    "actions_trained": false,
+    "available": true,
+    "finish": null,
+    "horizon": 60.0,
+    "momentum": null,
+    "position": "unknown",
+    "position_confidence": 0.0,
+    "position_trained": false,
+    "reasons": [
+     "Untrained placeholder"
+    ],
+    "submission_attempt": null,
+    "top": null,
+    "trained": false,
+    "win": [
+     0.5,
+     0.5
+    ]
+   }
+  },
+  "300": {
+   "ages": {
+    "Kalshi": 0.0,
+    "Last play": 0.0
+   },
+   "cutoff": "2026-03-07",
+   "day": "2026-03-07",
+   "duration": 800.0,
+   "errors": {},
+   "events": false,
+   "fight": "fx",
+   "history": [
+    1500,
+    1500
+   ],
+   "latency": {},
+   "likely": [],
+   "market": {
+    "a": {
+     "ask": 0.45,
+     "bid": 0.43,
+     "change60": 0.0,
+     "mid": 0.44
+    },
+    "b": {
+     "ask": 0.57,
+     "bid": 0.55,
+     "change60": 0.0,
+     "mid": 0.56
+    }
+   },
+   "mass": {},
+   "method": {
+    "a": {
+     "ko": {
+      "reason": "no quote yet"
+     },
+     "sub": {
+      "reason": "no prices stored"
+     }
+    },
+    "b": {
+     "ko": {
+      "reason": "no method market for this fight"
+     },
+     "sub": {
+      "reason": "no method market for this fight"
+     }
+    },
+    "note": ""
+   },
+   "n": 1,
+   "names": [
+    "Alpha Able",
+    "Beta Brown"
+   ],
+   "offset": 300.0,
+   "outcome": {
+    "method": "ko",
+    "winner": "a"
+   },
+   "p": {
+    "a": 0.5,
+    "b": 0.5
+   },
+   "phase": "Break",
+   "reason": "Need an active round and complete previous rounds",
+   "replay": true,
+   "result": {
+    "a": "yes",
+    "b": "no"
+   },
+   "risk": {},
+   "seconds": 300,
+   "stats": null,
+   "through": 0,
+   "total": 3,
+   "value": [],
+   "vision": {
+    "actions": [
+     {},
+     {}
+    ],
+    "actions_trained": false,
+    "available": true,
+    "finish": null,
+    "horizon": 60.0,
+    "momentum": null,
+    "position": "unknown",
+    "position_confidence": 0.0,
+    "position_trained": false,
+    "reasons": [
+     "Untrained placeholder"
+    ],
+    "submission_attempt": null,
+    "top": null,
+    "trained": false,
+    "win": [
+     0.5,
+     0.5
+    ]
+   }
+  },
+  "330": {
+   "ages": {
+    "Kalshi": 0.0,
+    "Last play": 30.0
+   },
+   "cutoff": "2026-03-07",
+   "day": "2026-03-07",
+   "duration": 800.0,
+   "errors": {},
+   "events": false,
+   "fight": "fx",
+   "history": [
+    1500,
+    1500
+   ],
+   "latency": {},
+   "likely": [],
+   "market": {
+    "a": {
+     "ask": 0.45,
+     "bid": 0.43,
+     "change60": 0.0,
+     "mid": 0.44
+    },
+    "b": {
+     "ask": 0.57,
+     "bid": 0.55,
+     "change60": 0.0,
+     "mid": 0.56
+    }
+   },
+   "mass": {},
+   "method": {
+    "a": {
+     "ko": {
+      "reason": "no quote yet"
+     },
+     "sub": {
+      "reason": "no prices stored"
+     }
+    },
+    "b": {
+     "ko": {
+      "reason": "no method market for this fight"
+     },
+     "sub": {
+      "reason": "no method market for this fight"
+     }
+    },
+    "note": ""
+   },
+   "n": 1,
+   "names": [
+    "Alpha Able",
+    "Beta Brown"
+   ],
+   "offset": 330.0,
+   "outcome": {
+    "method": "ko",
+    "winner": "a"
+   },
+   "p": {
+    "a": 0.5,
+    "b": 0.5
+   },
+   "phase": "Break",
+   "reason": "Need an active round and complete previous rounds",
+   "replay": true,
+   "result": {
+    "a": "yes",
+    "b": "no"
+   },
+   "risk": {},
+   "seconds": 300,
+   "stats": null,
+   "through": 0,
+   "total": 3,
+   "value": [],
+   "vision": {
+    "actions": [
+     {},
+     {}
+    ],
+    "actions_trained": false,
+    "available": true,
+    "finish": null,
+    "horizon": 60.0,
+    "momentum": null,
+    "position": "unknown",
+    "position_confidence": 0.0,
+    "position_trained": false,
+    "reasons": [
+     "Untrained placeholder"
+    ],
+    "submission_attempt": null,
+    "top": null,
+    "trained": false,
+    "win": [
+     0.5,
+     0.5
+    ]
+   }
+  },
+  "360": {
+   "ages": {
+    "Kalshi": 0.0,
+    "Last play": 0.0,
+    "Round stats": 0.0
+   },
+   "cutoff": "2026-03-07",
+   "day": "2026-03-07",
+   "duration": 800.0,
+   "errors": {},
+   "events": false,
+   "fight": "fx",
+   "history": [
+    1500,
+    1500
+   ],
+   "latency": {},
+   "likely": [
+    {
+     "age": 0.0,
+     "ask": 0.45,
+     "edge": 0.432764,
+     "fee": 0.02,
+     "p": 0.9127640323507568,
+     "side": "a"
+    },
+    {
+     "age": 0.0,
+     "ask": 0.57,
+     "edge": -0.512764,
+     "fee": 0.02,
+     "p": 0.08723596764924324,
+     "side": "b"
+    }
+   ],
+   "market": {
+    "a": {
+     "ask": 0.45,
+     "bid": 0.43,
+     "change60": 0.0,
+     "mid": 0.44
+    },
+    "b": {
+     "ask": 0.57,
+     "bid": 0.55,
+     "change60": 0.0,
+     "mid": 0.56
+    }
+   },
+   "mass": {
+    "2": 0.33927580022847326,
+    "3": 0.12173441047533248
+   },
+   "method": {
+    "a": {
+     "ko": {
+      "reason": "no quote yet"
+     },
+     "sub": {
+      "reason": "no prices stored"
+     }
+    },
+    "b": {
+     "ko": {
+      "reason": "no method market for this fight"
+     },
+     "sub": {
+      "reason": "no method market for this fight"
+     }
+    },
+    "note": ""
+   },
+   "n": 2,
+   "names": [
+    "Alpha Able",
+    "Beta Brown"
+   ],
+   "offset": 360.0,
+   "outcome": {
+    "method": "ko",
+    "winner": "a"
+   },
+   "p": {
+    "a": 0.9127640323507568,
+    "a_decision": 0.5112586678200883,
+    "a_ko": 0.32443378574173637,
+    "a_sub": 0.07707157878893212,
+    "b": 0.08723596764924324,
+    "b_decision": 0.027731121476105958,
+    "b_ko": 0.037244320694363224,
+    "b_sub": 0.02226052547877405
+   },
+   "phase": "Active",
+   "reason": "",
+   "replay": true,
+   "result": {
+    "a": "yes",
+    "b": "no"
+   },
+   "risk": {
+    "finish60": 0.03932808463327428,
+    "submission": 0.07344865661576527,
+    "submission60": 0.009793006614333775
+   },
+   "seconds": 300,
+   "stats": [
+    [
+     1.0,
+     40.0,
+     60.0,
+     2.0,
+     3.0,
+     0.0,
+     200.0
+    ],
+    [
+     0.0,
+     10.0,
+     30.0,
+     0.0,
+     1.0,
+     0.0,
+     20.0
+    ]
+   ],
+   "through": 1,
+   "total": 3,
+   "value": [
+    {
+     "age": 0.0,
+     "ask": 0.45,
+     "edge": 0.432764,
+     "fee": 0.02,
+     "p": 0.9127640323507568,
+     "side": "a"
+    }
+   ],
+   "vision": {
+    "actions": [
+     {},
+     {}
+    ],
+    "actions_trained": false,
+    "available": true,
+    "finish": null,
+    "horizon": 60.0,
+    "momentum": null,
+    "position": "unknown",
+    "position_confidence": 0.0,
+    "position_trained": false,
+    "reasons": [
+     "Untrained placeholder"
+    ],
+    "submission_attempt": null,
+    "top": null,
+    "trained": false,
+    "win": [
+     0.5,
+     0.5
+    ]
+   }
+  },
+  "361": {
+   "ages": {
+    "Kalshi": 1.0,
+    "Last play": 1.0,
+    "Round stats": 1.0
+   },
+   "cutoff": "2026-03-07",
+   "day": "2026-03-07",
+   "duration": 800.0,
+   "errors": {},
+   "events": false,
+   "fight": "fx",
+   "history": [
+    1500,
+    1500
+   ],
+   "latency": {},
+   "likely": [
+    {
+     "age": 1.0,
+     "ask": 0.45,
+     "edge": 0.432764,
+     "fee": 0.02,
+     "p": 0.9127640323507568,
+     "side": "a"
+    },
+    {
+     "age": 1.0,
+     "ask": 0.57,
+     "edge": -0.512764,
+     "fee": 0.02,
+     "p": 0.08723596764924324,
+     "side": "b"
+    }
+   ],
+   "market": {
+    "a": {
+     "ask": 0.45,
+     "bid": 0.43,
+     "change60": 0.0,
+     "mid": 0.44
+    },
+    "b": {
+     "ask": 0.57,
+     "bid": 0.55,
+     "change60": 0.0,
+     "mid": 0.56
+    }
+   },
+   "mass": {
+    "2": 0.33927580022847326,
+    "3": 0.12173441047533248
+   },
+   "method": {
+    "a": {
+     "ko": {
+      "reason": "no quote yet"
+     },
+     "sub": {
+      "reason": "no prices stored"
+     }
+    },
+    "b": {
+     "ko": {
+      "reason": "no method market for this fight"
+     },
+     "sub": {
+      "reason": "no method market for this fight"
+     }
+    },
+    "note": ""
+   },
+   "n": 2,
+   "names": [
+    "Alpha Able",
+    "Beta Brown"
+   ],
+   "offset": 361.0,
+   "outcome": {
+    "method": "ko",
+    "winner": "a"
+   },
+   "p": {
+    "a": 0.9127640323507568,
+    "a_decision": 0.5112586678200883,
+    "a_ko": 0.32443378574173637,
+    "a_sub": 0.07707157878893212,
+    "b": 0.08723596764924324,
+    "b_decision": 0.027731121476105958,
+    "b_ko": 0.037244320694363224,
+    "b_sub": 0.02226052547877405
+   },
+   "phase": "Active",
+   "reason": "",
+   "replay": true,
+   "result": {
+    "a": "yes",
+    "b": "no"
+   },
+   "risk": {
+    "finish60": 0.03935629580512112,
+    "submission": 0.07330293988198443,
+    "submission60": 0.009804626362486695
+   },
+   "seconds": 301,
+   "stats": [
+    [
+     1.0,
+     40.0,
+     60.0,
+     2.0,
+     3.0,
+     0.0,
+     200.0
+    ],
+    [
+     0.0,
+     10.0,
+     30.0,
+     0.0,
+     1.0,
+     0.0,
+     20.0
+    ]
+   ],
+   "through": 1,
+   "total": 3,
+   "value": [
+    {
+     "age": 1.0,
+     "ask": 0.45,
+     "edge": 0.432764,
+     "fee": 0.02,
+     "p": 0.9127640323507568,
+     "side": "a"
+    }
+   ],
+   "vision": {
+    "actions": [
+     {},
+     {}
+    ],
+    "actions_trained": false,
+    "available": true,
+    "finish": null,
+    "horizon": 60.0,
+    "momentum": null,
+    "position": "unknown",
+    "position_confidence": 0.0,
+    "position_trained": false,
+    "reasons": [
+     "Untrained placeholder"
+    ],
+    "submission_attempt": null,
+    "top": null,
+    "trained": false,
+    "win": [
+     0.5,
+     0.5
+    ]
+   }
+  },
+  "400": {
+   "ages": {
+    "Kalshi": 0.0,
+    "Last play": 40.0,
+    "Round stats": 40.0
+   },
+   "cutoff": "2026-03-07",
+   "day": "2026-03-07",
+   "duration": 800.0,
+   "errors": {},
+   "events": false,
+   "fight": "fx",
+   "history": [
+    1500,
+    1500
+   ],
+   "latency": {},
+   "likely": [
+    {
+     "age": 0.0,
+     "ask": 0.45,
+     "edge": 0.432764,
+     "fee": 0.02,
+     "p": 0.9127640323507568,
+     "side": "a"
+    },
+    {
+     "age": 0.0,
+     "ask": 0.57,
+     "edge": -0.512764,
+     "fee": 0.02,
+     "p": 0.08723596764924324,
+     "side": "b"
+    }
+   ],
+   "market": {
+    "a": {
+     "ask": 0.45,
+     "bid": 0.43,
+     "change60": 0.0,
+     "mid": 0.44
+    },
+    "b": {
+     "ask": 0.57,
+     "bid": 0.55,
+     "change60": 0.0,
+     "mid": 0.56
+    }
+   },
+   "mass": {
+    "2": 0.33927580022847326,
+    "3": 0.12173441047533248
+   },
+   "method": {
+    "a": {
+     "ko": {
+      "reason": "no quote yet"
+     },
+     "sub": {
+      "reason": "no prices stored"
+     }
+    },
+    "b": {
+     "ko": {
+      "reason": "no method market for this fight"
+     },
+     "sub": {
+      "reason": "no method market for this fight"
+     }
+    },
+    "note": ""
+   },
+   "n": 2,
+   "names": [
+    "Alpha Able",
+    "Beta Brown"
+   ],
+   "offset": 400.0,
+   "outcome": {
+    "method": "ko",
+    "winner": "a"
+   },
+   "p": {
+    "a": 0.9127640323507568,
+    "a_decision": 0.5112586678200883,
+    "a_ko": 0.32443378574173637,
+    "a_sub": 0.07707157878893212,
+    "b": 0.08723596764924324,
+    "b_decision": 0.027731121476105958,
+    "b_ko": 0.037244320694363224,
+    "b_sub": 0.02226052547877405
+   },
+   "phase": "Active",
+   "reason": "",
+   "replay": true,
+   "result": {
+    "a": "yes",
+    "b": "no"
+   },
+   "risk": {
+    "finish60": 0.040471789684995374,
+    "submission": 0.06782378339558201,
+    "submission60": 0.010268600806357834
+   },
+   "seconds": 340,
+   "stats": [
+    [
+     1.0,
+     40.0,
+     60.0,
+     2.0,
+     3.0,
+     0.0,
+     200.0
+    ],
+    [
+     0.0,
+     10.0,
+     30.0,
+     0.0,
+     1.0,
+     0.0,
+     20.0
+    ]
+   ],
+   "through": 1,
+   "total": 3,
+   "value": [
+    {
+     "age": 0.0,
+     "ask": 0.45,
+     "edge": 0.432764,
+     "fee": 0.02,
+     "p": 0.9127640323507568,
+     "side": "a"
+    }
+   ],
+   "vision": {
+    "actions": [
+     {},
+     {}
+    ],
+    "actions_trained": false,
+    "available": true,
+    "finish": null,
+    "horizon": 60.0,
+    "momentum": null,
+    "position": "unknown",
+    "position_confidence": 0.0,
+    "position_trained": false,
+    "reasons": [
+     "Untrained placeholder"
+    ],
+    "submission_attempt": null,
+    "top": null,
+    "trained": false,
+    "win": [
+     0.5,
+     0.5
+    ]
+   }
+  },
+  "50": {
+   "ages": {
+    "Kalshi": 0.0,
+    "Last play": 50.0
+   },
+   "cutoff": "2026-03-07",
+   "day": "2026-03-07",
+   "duration": 800.0,
+   "errors": {},
+   "events": false,
+   "fight": "fx",
+   "history": [
+    1500,
+    1500
+   ],
+   "latency": {},
+   "likely": [],
+   "market": {
+    "a": {
+     "ask": 0.45,
+     "bid": 0.43,
+     "change60": null,
+     "mid": 0.44
+    },
+    "b": {
+     "ask": 0.57,
+     "bid": 0.55,
+     "change60": null,
+     "mid": 0.56
+    }
+   },
+   "mass": {},
+   "method": {
+    "a": {
+     "ko": {
+      "reason": "no quote yet"
+     },
+     "sub": {
+      "reason": "no prices stored"
+     }
+    },
+    "b": {
+     "ko": {
+      "reason": "no method market for this fight"
+     },
+     "sub": {
+      "reason": "no method market for this fight"
+     }
+    },
+    "note": ""
+   },
+   "n": 1,
+   "names": [
+    "Alpha Able",
+    "Beta Brown"
+   ],
+   "offset": 50.0,
+   "outcome": {
+    "method": "ko",
+    "winner": "a"
+   },
+   "p": {
+    "a": 0.5,
+    "b": 0.5
+   },
+   "phase": "Active",
+   "reason": "Need an active round and complete previous rounds",
+   "replay": true,
+   "result": {
+    "a": "yes",
+    "b": "no"
+   },
+   "risk": {
+    "finish60": 0.054205621460490794,
+    "submission": 0.1232994907049344,
+    "submission60": 0.012991525049437552
+   },
+   "seconds": 50,
+   "stats": null,
+   "through": 0,
+   "total": 3,
+   "value": [],
+   "vision": {
+    "actions": [
+     {},
+     {}
+    ],
+    "actions_trained": false,
+    "available": true,
+    "finish": null,
+    "horizon": 60.0,
+    "momentum": null,
+    "position": "unknown",
+    "position_confidence": 0.0,
+    "position_trained": false,
+    "reasons": [
+     "Untrained placeholder"
+    ],
+    "submission_attempt": null,
+    "top": null,
+    "trained": false,
+    "win": [
+     0.5,
+     0.5
+    ]
+   }
+  },
+  "5000": {
+   "ages": {
+    "Last play": 4200.0,
+    "Round stats": 4280.0
+   },
+   "cutoff": "2026-03-07",
+   "day": "2026-03-07",
+   "duration": 800.0,
+   "errors": {},
+   "events": false,
+   "fight": "fx",
+   "history": [
+    1500,
+    1500
+   ],
+   "latency": {},
+   "likely": [],
+   "market": {},
+   "mass": {
+    "3": 0.30235260803981323
+   },
+   "method": {
+    "a": {
+     "ko": {
+      "reason": "no quote yet"
+     },
+     "sub": {
+      "reason": "no prices stored"
+     }
+    },
+    "b": {
+     "ko": {
+      "reason": "no method market for this fight"
+     },
+     "sub": {
+      "reason": "no method market for this fight"
+     }
+    },
+    "note": ""
+   },
+   "n": 3,
+   "names": [
+    "Alpha Able",
+    "Beta Brown"
+   ],
+   "offset": 5000.0,
+   "outcome": {
+    "method": "ko",
+    "winner": "a"
+   },
+   "p": {
+    "a": 0.9884203864692808,
+    "a_decision": 0.696200466242727,
+    "a_ko": 0.24971635689676835,
+    "a_sub": 0.04250356332978529,
+    "b": 0.011579613530719235,
+    "b_decision": 0.0014469257174597459,
+    "b_ko": 0.004850912745774833,
+    "b_sub": 0.005281775067484656
+   },
+   "phase": "Ended",
+   "reason": "Need an active round and complete previous rounds",
+   "replay": true,
+   "result": {
+    "a": "yes",
+    "b": "no"
+   },
+   "risk": {},
+   "seconds": 680,
+   "stats": [
+    [
+     2.0,
+     80.0,
+     120.0,
+     4.0,
+     6.0,
+     0.0,
+     400.0
+    ],
+    [
+     0.0,
+     20.0,
+     60.0,
+     0.0,
+     2.0,
+     0.0,
+     40.0
+    ]
+   ],
+   "through": 2,
+   "total": 3,
+   "value": [],
+   "vision": {
+    "actions": [
+     {},
+     {}
+    ],
+    "actions_trained": false,
+    "available": true,
+    "finish": null,
+    "horizon": 60.0,
+    "momentum": null,
+    "position": "unknown",
+    "position_confidence": 0.0,
+    "position_trained": false,
+    "reasons": [
+     "Untrained placeholder"
+    ],
+    "submission_attempt": null,
+    "top": null,
+    "trained": false,
+    "win": [
+     0.5,
+     0.5
+    ]
+   }
+  },
+  "700": {
+   "ages": {
+    "Kalshi": 0.0,
+    "Last play": 40.0,
+    "Round stats": 340.0
+   },
+   "cutoff": "2026-03-07",
+   "day": "2026-03-07",
+   "duration": 800.0,
+   "errors": {},
+   "events": false,
+   "fight": "fx",
+   "history": [
+    1500,
+    1500
+   ],
+   "latency": {},
+   "likely": [],
+   "market": {
+    "a": {
+     "ask": 0.45,
+     "bid": 0.43,
+     "change60": 0.0,
+     "mid": 0.44
+    },
+    "b": {
+     "ask": 0.57,
+     "bid": 0.55,
+     "change60": 0.0,
+     "mid": 0.56
+    }
+   },
+   "mass": {
+    "2": 0.33927580022847326,
+    "3": 0.12173441047533248
+   },
+   "method": {
+    "a": {
+     "ko": {
+      "reason": "no quote yet"
+     },
+     "sub": {
+      "reason": "no prices stored"
+     }
+    },
+    "b": {
+     "ko": {
+      "reason": "no method market for this fight"
+     },
+     "sub": {
+      "reason": "no method market for this fight"
+     }
+    },
+    "note": ""
+   },
+   "n": 2,
+   "names": [
+    "Alpha Able",
+    "Beta Brown"
+   ],
+   "offset": 700.0,
+   "outcome": {
+    "method": "ko",
+    "winner": "a"
+   },
+   "p": {
+    "a": 0.9127640323507568,
+    "a_decision": 0.5112586678200883,
+    "a_ko": 0.32443378574173637,
+    "a_sub": 0.07707157878893212,
+    "b": 0.08723596764924324,
+    "b_decision": 0.027731121476105958,
+    "b_ko": 0.037244320694363224,
+    "b_sub": 0.02226052547877405
+   },
+   "phase": "Break",
+   "reason": "Need an active round and complete previous rounds",
+   "replay": true,
+   "result": {
+    "a": "yes",
+    "b": "no"
+   },
+   "risk": {},
+   "seconds": 600,
+   "stats": [
+    [
+     1.0,
+     40.0,
+     60.0,
+     2.0,
+     3.0,
+     0.0,
+     200.0
+    ],
+    [
+     0.0,
+     10.0,
+     30.0,
+     0.0,
+     1.0,
+     0.0,
+     20.0
+    ]
+   ],
+   "through": 1,
+   "total": 3,
+   "value": [],
+   "vision": {
+    "actions": [
+     {},
+     {}
+    ],
+    "actions_trained": false,
+    "available": true,
+    "finish": null,
+    "horizon": 60.0,
+    "momentum": null,
+    "position": "unknown",
+    "position_confidence": 0.0,
+    "position_trained": false,
+    "reasons": [
+     "Untrained placeholder"
+    ],
+    "submission_attempt": null,
+    "top": null,
+    "trained": false,
+    "win": [
+     0.5,
+     0.5
+    ]
+   }
+  },
+  "720": {
+   "ages": {
+    "Kalshi": 0.0,
+    "Last play": 0.0,
+    "Round stats": 0.0
+   },
+   "cutoff": "2026-03-07",
+   "day": "2026-03-07",
+   "duration": 800.0,
+   "errors": {},
+   "events": false,
+   "fight": "fx",
+   "history": [
+    1500,
+    1500
+   ],
+   "latency": {},
+   "likely": [
+    {
+     "age": 0.0,
+     "ask": 0.45,
+     "edge": 0.50842,
+     "fee": 0.02,
+     "p": 0.9884203864692808,
+     "side": "a"
+    },
+    {
+     "age": 0.0,
+     "ask": 0.57,
+     "edge": -0.58842,
+     "fee": 0.02,
+     "p": 0.011579613530719235,
+     "side": "b"
+    }
+   ],
+   "market": {
+    "a": {
+     "ask": 0.45,
+     "bid": 0.43,
+     "change60": 0.0,
+     "mid": 0.44
+    },
+    "b": {
+     "ask": 0.57,
+     "bid": 0.55,
+     "change60": 0.0,
+     "mid": 0.56
+    }
+   },
+   "mass": {
+    "3": 0.30235260803981323
+   },
+   "method": {
+    "a": {
+     "ko": {
+      "reason": "no quote yet"
+     },
+     "sub": {
+      "reason": "no prices stored"
+     }
+    },
+    "b": {
+     "ko": {
+      "reason": "no method market for this fight"
+     },
+     "sub": {
+      "reason": "no method market for this fight"
+     }
+    },
+    "note": ""
+   },
+   "n": 3,
+   "names": [
+    "Alpha Able",
+    "Beta Brown"
+   ],
+   "offset": 720.0,
+   "outcome": {
+    "method": "ko",
+    "winner": "a"
+   },
+   "p": {
+    "a": 0.9884203864692808,
+    "a_decision": 0.696200466242727,
+    "a_ko": 0.24971635689676835,
+    "a_sub": 0.04250356332978529,
+    "b": 0.011579613530719235,
+    "b_decision": 0.0014469257174597459,
+    "b_ko": 0.004850912745774833,
+    "b_sub": 0.005281775067484656
+   },
+   "phase": "Active",
+   "reason": "",
+   "replay": true,
+   "result": {
+    "a": "yes",
+    "b": "no"
+   },
+   "risk": {
+    "finish60": 0.029459815695285888,
+    "submission": 0.0385912472904692,
+    "submission60": 0.007827675303065726
+   },
+   "seconds": 600,
+   "stats": [
+    [
+     2.0,
+     80.0,
+     120.0,
+     4.0,
+     6.0,
+     0.0,
+     400.0
+    ],
+    [
+     0.0,
+     20.0,
+     60.0,
+     0.0,
+     2.0,
+     0.0,
+     40.0
+    ]
+   ],
+   "through": 2,
+   "total": 3,
+   "value": [
+    {
+     "age": 0.0,
+     "ask": 0.45,
+     "edge": 0.50842,
+     "fee": 0.02,
+     "p": 0.9884203864692808,
+     "side": "a"
+    }
+   ],
+   "vision": {
+    "actions": [
+     {},
+     {}
+    ],
+    "actions_trained": false,
+    "available": true,
+    "finish": null,
+    "horizon": 60.0,
+    "momentum": null,
+    "position": "unknown",
+    "position_confidence": 0.0,
+    "position_trained": false,
+    "reasons": [
+     "Untrained placeholder"
+    ],
+    "submission_attempt": null,
+    "top": null,
+    "trained": false,
+    "win": [
+     0.5,
+     0.5
+    ]
+   }
+  },
+  "740": {
+   "ages": {
+    "Kalshi": 0.0,
+    "Last play": 20.0,
+    "Round stats": 20.0
+   },
+   "cutoff": "2026-03-07",
+   "day": "2026-03-07",
+   "duration": 800.0,
+   "errors": {},
+   "events": false,
+   "fight": "fx",
+   "history": [
+    1500,
+    1500
+   ],
+   "latency": {},
+   "likely": [
+    {
+     "age": 0.0,
+     "ask": 0.45,
+     "edge": 0.50842,
+     "fee": 0.02,
+     "p": 0.9884203864692808,
+     "side": "a"
+    },
+    {
+     "age": 0.0,
+     "ask": 0.57,
+     "edge": -0.58842,
+     "fee": 0.02,
+     "p": 0.011579613530719235,
+     "side": "b"
+    }
+   ],
+   "market": {
+    "a": {
+     "ask": 0.45,
+     "bid": 0.43,
+     "change60": 0.0,
+     "mid": 0.44
+    },
+    "b": {
+     "ask": 0.57,
+     "bid": 0.55,
+     "change60": 0.0,
+     "mid": 0.56
+    }
+   },
+   "mass": {
+    "3": 0.30235260803981323
+   },
+   "method": {
+    "a": {
+     "ko": {
+      "reason": "no quote yet"
+     },
+     "sub": {
+      "reason": "no prices stored"
+     }
+    },
+    "b": {
+     "ko": {
+      "reason": "no method market for this fight"
+     },
+     "sub": {
+      "reason": "no method market for this fight"
+     }
+    },
+    "note": ""
+   },
+   "n": 3,
+   "names": [
+    "Alpha Able",
+    "Beta Brown"
+   ],
+   "offset": 740.0,
+   "outcome": {
+    "method": "ko",
+    "winner": "a"
+   },
+   "p": {
+    "a": 0.9884203864692808,
+    "a_decision": 0.696200466242727,
+    "a_ko": 0.24971635689676835,
+    "a_sub": 0.04250356332978529,
+    "b": 0.011579613530719235,
+    "b_decision": 0.0014469257174597459,
+    "b_ko": 0.004850912745774833,
+    "b_sub": 0.005281775067484656
+   },
+   "phase": "Active",
+   "reason": "",
+   "replay": true,
+   "result": {
+    "a": "yes",
+    "b": "no"
+   },
+   "risk": {
+    "finish60": 0.029889669540733018,
+    "submission": 0.03703202012645846,
+    "submission60": 0.008015900844889652
+   },
+   "seconds": 620,
+   "stats": [
+    [
+     2.0,
+     80.0,
+     120.0,
+     4.0,
+     6.0,
+     0.0,
+     400.0
+    ],
+    [
+     0.0,
+     20.0,
+     60.0,
+     0.0,
+     2.0,
+     0.0,
+     40.0
+    ]
+   ],
+   "through": 2,
+   "total": 3,
+   "value": [
+    {
+     "age": 0.0,
+     "ask": 0.45,
+     "edge": 0.50842,
+     "fee": 0.02,
+     "p": 0.9884203864692808,
+     "side": "a"
+    }
+   ],
+   "vision": {
+    "actions": [
+     {},
+     {}
+    ],
+    "actions_trained": false,
+    "available": true,
+    "finish": null,
+    "horizon": 60.0,
+    "momentum": null,
+    "position": "unknown",
+    "position_confidence": 0.0,
+    "position_trained": false,
+    "reasons": [
+     "Untrained placeholder"
+    ],
+    "submission_attempt": null,
+    "top": null,
+    "trained": false,
+    "win": [
+     0.5,
+     0.5
+    ]
+   }
+  },
+  "799": {
+   "ages": {
+    "Kalshi": 9.0,
+    "Last play": 79.0,
+    "Round stats": 79.0
+   },
+   "cutoff": "2026-03-07",
+   "day": "2026-03-07",
+   "duration": 800.0,
+   "errors": {},
+   "events": false,
+   "fight": "fx",
+   "history": [
+    1500,
+    1500
+   ],
+   "latency": {},
+   "likely": [
+    {
+     "age": 9.0,
+     "ask": 0.53,
+     "edge": 0.42842,
+     "fee": 0.02,
+     "p": 0.9884203864692808,
+     "side": "a"
+    },
+    {
+     "age": 9.0,
+     "ask": 0.48999999999999994,
+     "edge": -0.50842,
+     "fee": 0.02,
+     "p": 0.011579613530719235,
+     "side": "b"
+    }
+   ],
+   "market": {
+    "a": {
+     "ask": 0.53,
+     "bid": 0.51,
+     "change60": 0.08000000000000002,
+     "mid": 0.52
+    },
+    "b": {
+     "ask": 0.48999999999999994,
+     "bid": 0.47000000000000003,
+     "change60": -0.08000000000000007,
+     "mid": 0.48
+    }
+   },
+   "mass": {
+    "3": 0.30235260803981323
+   },
+   "method": {
+    "a": {
+     "ko": {
+      "reason": "no quote yet"
+     },
+     "sub": {
+      "reason": "no prices stored"
+     }
+    },
+    "b": {
+     "ko": {
+      "reason": "no method market for this fight"
+     },
+     "sub": {
+      "reason": "no method market for this fight"
+     }
+    },
+    "note": ""
+   },
+   "n": 3,
+   "names": [
+    "Alpha Able",
+    "Beta Brown"
+   ],
+   "offset": 799.0,
+   "outcome": {
+    "method": "ko",
+    "winner": "a"
+   },
+   "p": {
+    "a": 0.9884203864692808,
+    "a_decision": 0.696200466242727,
+    "a_ko": 0.24971635689676835,
+    "a_sub": 0.04250356332978529,
+    "b": 0.011579613530719235,
+    "b_decision": 0.0014469257174597459,
+    "b_ko": 0.004850912745774833,
+    "b_sub": 0.005281775067484656
+   },
+   "phase": "Active",
+   "reason": "",
+   "replay": true,
+   "result": {
+    "a": "yes",
+    "b": "no"
+   },
+   "risk": {
+    "finish60": 0.031193443542576586,
+    "submission": 0.032777596517756254,
+    "submission60": 0.008597718837040453
+   },
+   "seconds": 679,
+   "stats": [
+    [
+     2.0,
+     80.0,
+     120.0,
+     4.0,
+     6.0,
+     0.0,
+     400.0
+    ],
+    [
+     0.0,
+     20.0,
+     60.0,
+     0.0,
+     2.0,
+     0.0,
+     40.0
+    ]
+   ],
+   "through": 2,
+   "total": 3,
+   "value": [
+    {
+     "age": 9.0,
+     "ask": 0.53,
+     "edge": 0.42842,
+     "fee": 0.02,
+     "p": 0.9884203864692808,
+     "side": "a"
+    }
+   ],
+   "vision": {
+    "actions": [
+     {},
+     {}
+    ],
+    "actions_trained": false,
+    "available": true,
+    "finish": null,
+    "horizon": 60.0,
+    "momentum": null,
+    "position": "unknown",
+    "position_confidence": 0.0,
+    "position_trained": false,
+    "reasons": [
+     "Untrained placeholder"
+    ],
+    "submission_attempt": null,
+    "top": null,
+    "trained": false,
+    "win": [
+     0.5,
+     0.5
+    ]
+   }
+  },
+  "800": {
+   "ages": {
+    "Kalshi": 0.0,
+    "Last play": 0.0,
+    "Round stats": 80.0
+   },
+   "cutoff": "2026-03-07",
+   "day": "2026-03-07",
+   "duration": 800.0,
+   "errors": {},
+   "events": false,
+   "fight": "fx",
+   "history": [
+    1500,
+    1500
+   ],
+   "latency": {},
+   "likely": [],
+   "market": {
+    "a": {
+     "ask": 0.53,
+     "bid": 0.51,
+     "change60": 0.08000000000000002,
+     "mid": 0.52
+    },
+    "b": {
+     "ask": 0.48999999999999994,
+     "bid": 0.47000000000000003,
+     "change60": -0.08000000000000007,
+     "mid": 0.48
+    }
+   },
+   "mass": {
+    "3": 0.30235260803981323
+   },
+   "method": {
+    "a": {
+     "ko": {
+      "reason": "no quote yet"
+     },
+     "sub": {
+      "reason": "no prices stored"
+     }
+    },
+    "b": {
+     "ko": {
+      "reason": "no method market for this fight"
+     },
+     "sub": {
+      "reason": "no method market for this fight"
+     }
+    },
+    "note": ""
+   },
+   "n": 3,
+   "names": [
+    "Alpha Able",
+    "Beta Brown"
+   ],
+   "offset": 800.0,
+   "outcome": {
+    "method": "ko",
+    "winner": "a"
+   },
+   "p": {
+    "a": 0.9884203864692808,
+    "a_decision": 0.696200466242727,
+    "a_ko": 0.24971635689676835,
+    "a_sub": 0.04250356332978529,
+    "b": 0.011579613530719235,
+    "b_decision": 0.0014469257174597459,
+    "b_ko": 0.004850912745774833,
+    "b_sub": 0.005281775067484656
+   },
+   "phase": "Ended",
+   "reason": "Need an active round and complete previous rounds",
+   "replay": true,
+   "result": {
+    "a": "yes",
+    "b": "no"
+   },
+   "risk": {},
+   "seconds": 680,
+   "stats": [
+    [
+     2.0,
+     80.0,
+     120.0,
+     4.0,
+     6.0,
+     0.0,
+     400.0
+    ],
+    [
+     0.0,
+     20.0,
+     60.0,
+     0.0,
+     2.0,
+     0.0,
+     40.0
+    ]
+   ],
+   "through": 2,
+   "total": 3,
+   "value": [],
+   "vision": {
+    "actions": [
+     {},
+     {}
+    ],
+    "actions_trained": false,
+    "available": true,
+    "finish": null,
+    "horizon": 60.0,
+    "momentum": null,
+    "position": "unknown",
+    "position_confidence": 0.0,
+    "position_trained": false,
+    "reasons": [
+     "Untrained placeholder"
+    ],
+    "submission_attempt": null,
+    "top": null,
+    "trained": false,
+    "win": [
+     0.5,
+     0.5
+    ]
+   }
+  }
+ },
+ "timeline": {
+  "events": [
+   {
+    "k": "round start",
+    "n": 1,
+    "o": 0,
+    "s": 0
+   },
+   {
+    "k": "round pause",
+    "n": 1,
+    "o": 100,
+    "s": 100
+   },
+   {
+    "k": "round unpause",
+    "n": 1,
+    "o": 130,
+    "s": 100
+   },
+   {
+    "k": "round end",
+    "n": 1,
+    "o": 300,
+    "s": 300
+   },
+   {
+    "k": "round start",
+    "n": 2,
+    "o": 360,
+    "s": 300
+   },
+   {
+    "k": "round end",
+    "n": 2,
+    "o": 660,
+    "s": 600
+   },
+   {
+    "k": "round start",
+    "n": 3,
+    "o": 720,
+    "s": 600
+   }
+  ],
+  "points": [
+   {
+    "buy": null,
+    "mid": null,
+    "n": 1,
+    "o": 0,
+    "p": 0.5,
+    "s": 0
+   },
+   {
+    "buy": null,
+    "mid": 0.44,
+    "n": 1,
+    "o": 15,
+    "p": 0.5,
+    "s": 15
+   },
+   {
+    "buy": null,
+    "mid": 0.44,
+    "n": 1,
+    "o": 30,
+    "p": 0.5,
+    "s": 30
+   },
+   {
+    "buy": null,
+    "mid": 0.44,
+    "n": 1,
+    "o": 45,
+    "p": 0.5,
+    "s": 45
+   },
+   {
+    "buy": null,
+    "mid": 0.44,
+    "n": 1,
+    "o": 60,
+    "p": 0.5,
+    "s": 60
+   },
+   {
+    "buy": null,
+    "mid": 0.44,
+    "n": 1,
+    "o": 75,
+    "p": 0.5,
+    "s": 75
+   },
+   {
+    "buy": null,
+    "mid": 0.44,
+    "n": 1,
+    "o": 90,
+    "p": 0.5,
+    "s": 90
+   },
+   {
+    "buy": null,
+    "mid": 0.44,
+    "n": 1,
+    "o": 105,
+    "p": 0.5,
+    "s": 100
+   },
+   {
+    "buy": null,
+    "mid": 0.44,
+    "n": 1,
+    "o": 120,
+    "p": 0.5,
+    "s": 100
+   },
+   {
+    "buy": null,
+    "mid": 0.44,
+    "n": 1,
+    "o": 135,
+    "p": 0.5,
+    "s": 105
+   },
+   {
+    "buy": null,
+    "mid": 0.44,
+    "n": 1,
+    "o": 150,
+    "p": 0.5,
+    "s": 120
+   },
+   {
+    "buy": null,
+    "mid": 0.44,
+    "n": 1,
+    "o": 165,
+    "p": 0.5,
+    "s": 135
+   },
+   {
+    "buy": null,
+    "mid": 0.44,
+    "n": 1,
+    "o": 180,
+    "p": 0.5,
+    "s": 150
+   },
+   {
+    "buy": null,
+    "mid": 0.44,
+    "n": 1,
+    "o": 195,
+    "p": 0.5,
+    "s": 165
+   },
+   {
+    "buy": null,
+    "mid": 0.44,
+    "n": 1,
+    "o": 210,
+    "p": 0.5,
+    "s": 180
+   },
+   {
+    "buy": null,
+    "mid": 0.44,
+    "n": 1,
+    "o": 225,
+    "p": 0.5,
+    "s": 195
+   },
+   {
+    "buy": null,
+    "mid": 0.44,
+    "n": 1,
+    "o": 240,
+    "p": 0.5,
+    "s": 210
+   },
+   {
+    "buy": null,
+    "mid": 0.44,
+    "n": 1,
+    "o": 255,
+    "p": 0.5,
+    "s": 225
+   },
+   {
+    "buy": null,
+    "mid": 0.44,
+    "n": 1,
+    "o": 270,
+    "p": 0.5,
+    "s": 240
+   },
+   {
+    "buy": null,
+    "mid": 0.44,
+    "n": 1,
+    "o": 285,
+    "p": 0.5,
+    "s": 255
+   },
+   {
+    "buy": null,
+    "mid": 0.44,
+    "n": 1,
+    "o": 300,
+    "p": 0.5,
+    "s": 300
+   },
+   {
+    "buy": null,
+    "mid": 0.44,
+    "n": 1,
+    "o": 315,
+    "p": 0.5,
+    "s": 300
+   },
+   {
+    "buy": null,
+    "mid": 0.44,
+    "n": 1,
+    "o": 330,
+    "p": 0.5,
+    "s": 300
+   },
+   {
+    "buy": null,
+    "mid": 0.44,
+    "n": 1,
+    "o": 345,
+    "p": 0.5,
+    "s": 300
+   },
+   {
+    "buy": 84,
+    "mid": 0.44,
+    "n": 2,
+    "o": 360,
+    "p": 0.9127640323507568,
+    "s": 300
+   },
+   {
+    "buy": 84,
+    "mid": 0.44,
+    "n": 2,
+    "o": 375,
+    "p": 0.9127640323507568,
+    "s": 315
+   },
+   {
+    "buy": 84,
+    "mid": 0.44,
+    "n": 2,
+    "o": 390,
+    "p": 0.9127640323507568,
+    "s": 330
+   },
+   {
+    "buy": 84,
+    "mid": 0.44,
+    "n": 2,
+    "o": 405,
+    "p": 0.9127640323507568,
+    "s": 345
+   },
+   {
+    "buy": 84,
+    "mid": 0.44,
+    "n": 2,
+    "o": 420,
+    "p": 0.9127640323507568,
+    "s": 360
+   },
+   {
+    "buy": 84,
+    "mid": 0.44,
+    "n": 2,
+    "o": 435,
+    "p": 0.9127640323507568,
+    "s": 375
+   },
+   {
+    "buy": 84,
+    "mid": 0.44,
+    "n": 2,
+    "o": 450,
+    "p": 0.9127640323507568,
+    "s": 390
+   },
+   {
+    "buy": 84,
+    "mid": 0.44,
+    "n": 2,
+    "o": 465,
+    "p": 0.9127640323507568,
+    "s": 405
+   },
+   {
+    "buy": 84,
+    "mid": 0.44,
+    "n": 2,
+    "o": 480,
+    "p": 0.9127640323507568,
+    "s": 420
+   },
+   {
+    "buy": 84,
+    "mid": 0.44,
+    "n": 2,
+    "o": 495,
+    "p": 0.9127640323507568,
+    "s": 435
+   },
+   {
+    "buy": 84,
+    "mid": 0.44,
+    "n": 2,
+    "o": 510,
+    "p": 0.9127640323507568,
+    "s": 450
+   },
+   {
+    "buy": 84,
+    "mid": 0.44,
+    "n": 2,
+    "o": 525,
+    "p": 0.9127640323507568,
+    "s": 465
+   },
+   {
+    "buy": 84,
+    "mid": 0.44,
+    "n": 2,
+    "o": 540,
+    "p": 0.9127640323507568,
+    "s": 480
+   },
+   {
+    "buy": 84,
+    "mid": 0.44,
+    "n": 2,
+    "o": 555,
+    "p": 0.9127640323507568,
+    "s": 495
+   },
+   {
+    "buy": 84,
+    "mid": 0.44,
+    "n": 2,
+    "o": 570,
+    "p": 0.9127640323507568,
+    "s": 510
+   },
+   {
+    "buy": 84,
+    "mid": 0.44,
+    "n": 2,
+    "o": 585,
+    "p": 0.9127640323507568,
+    "s": 525
+   },
+   {
+    "buy": 84,
+    "mid": 0.44,
+    "n": 2,
+    "o": 600,
+    "p": 0.9127640323507568,
+    "s": 540
+   },
+   {
+    "buy": 84,
+    "mid": 0.44,
+    "n": 2,
+    "o": 615,
+    "p": 0.9127640323507568,
+    "s": 555
+   },
+   {
+    "buy": 84,
+    "mid": 0.44,
+    "n": 2,
+    "o": 630,
+    "p": 0.9127640323507568,
+    "s": 570
+   },
+   {
+    "buy": 84,
+    "mid": 0.44,
+    "n": 2,
+    "o": 645,
+    "p": 0.9127640323507568,
+    "s": 585
+   },
+   {
+    "buy": 84,
+    "mid": 0.44,
+    "n": 2,
+    "o": 660,
+    "p": 0.9127640323507568,
+    "s": 600
+   },
+   {
+    "buy": 84,
+    "mid": 0.44,
+    "n": 2,
+    "o": 675,
+    "p": 0.9127640323507568,
+    "s": 600
+   },
+   {
+    "buy": 84,
+    "mid": 0.44,
+    "n": 2,
+    "o": 690,
+    "p": 0.9127640323507568,
+    "s": 600
+   },
+   {
+    "buy": 84,
+    "mid": 0.44,
+    "n": 2,
+    "o": 705,
+    "p": 0.9127640323507568,
+    "s": 600
+   },
+   {
+    "buy": 91,
+    "mid": 0.44,
+    "n": 3,
+    "o": 720,
+    "p": 0.9884203864692808,
+    "s": 600
+   },
+   {
+    "buy": 91,
+    "mid": 0.44,
+    "n": 3,
+    "o": 735,
+    "p": 0.9884203864692808,
+    "s": 615
+   },
+   {
+    "buy": 91,
+    "mid": 0.52,
+    "n": 3,
+    "o": 750,
+    "p": 0.9884203864692808,
+    "s": 630
+   },
+   {
+    "buy": 91,
+    "mid": 0.52,
+    "n": 3,
+    "o": 765,
+    "p": 0.9884203864692808,
+    "s": 645
+   },
+   {
+    "buy": 91,
+    "mid": 0.52,
+    "n": 3,
+    "o": 780,
+    "p": 0.9884203864692808,
+    "s": 660
+   },
+   {
+    "buy": 91,
+    "mid": 0.52,
+    "n": 3,
+    "o": 795,
+    "p": 0.9884203864692808,
+    "s": 675
+   },
+   {
+    "buy": 91,
+    "mid": 0.52,
+    "n": 3,
+    "o": 800,
+    "p": 0.9884203864692808,
+    "s": 680
+   }
+  ]
+ },
+ "trades": [
+  {
+   "action": "buy",
+   "clock": "R3 4:40",
+   "fee": 0.06,
+   "matchup": [
+    "fx",
+    "Alpha Able",
+    "Beta Brown"
+   ],
+   "price": 0.57,
+   "qty": 3,
+   "reason": {
+    "edge": -0.57842,
+    "list": "likely",
+    "model_p": 0.011579613530719235,
+    "price": 0.57,
+    "text": "Model 1.2% vs ask 57\u00a2 \u00b7 net -57.8 pts after fees \u00b7 most-likely list"
+   },
+   "side": "b",
+   "ticker": "TB",
+   "ts": 1740.0
+  },
+  {
+   "action": "sell",
+   "clock": "R3 4:20",
+   "fee": 0.02,
+   "matchup": [
+    "fx",
+    "Alpha Able",
+    "Beta Brown"
+   ],
+   "price": 0.47000000000000003,
+   "qty": 1,
+   "reason": {
+    "list": null,
+    "model_p": 0.011579613530719235,
+    "price": 0.47000000000000003,
+    "text": "Manual manual"
+   },
+   "side": "b",
+   "ticker": "TB",
+   "ts": 1760.0
+  }
+ ]
+}

@@ -18,7 +18,14 @@ from ufc_analyzer import site
 from ufc_analyzer.backtest import run_backtest
 from ufc_analyzer.data import fetch_all, load_tables
 from ufc_analyzer.espn import fetch_card
-from ufc_analyzer.live import LOG_COLUMNS, append_picks, bout_day, grade, make_picks, train_live
+from ufc_analyzer.live import (
+    LOG_COLUMNS,
+    append_picks,
+    grade_log,
+    make_picks,
+    open_bouts,
+    train_live,
+)
 
 
 def main() -> None:
@@ -29,7 +36,6 @@ def main() -> None:
     ap.add_argument("--no-fetch", action="store_true", help="use the data already in --data-dir")
     args = ap.parse_args()
 
-    now = pd.Timestamp.now(tz="UTC")
     if not args.no_fetch:
         try:
             fetch_all(args.data_dir)
@@ -40,24 +46,31 @@ def main() -> None:
 
     try:
         card = fetch_card()
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
         print(f"Could not read the next card from ESPN ({e}); grading and rebuilding only.")
         card = None
+    now = pd.Timestamp.now(tz="UTC")
     picks = pd.DataFrame(columns=LOG_COLUMNS)
     if card is not None and len(card):
-        too_old = card["start"].map(bout_day) <= lm.trained_through.normalize()
-        upcoming = card["state"].eq("pre") & (card["start"] > now + pd.Timedelta(minutes=5))
-        for bout in card.loc[too_old & upcoming].itertuples():
+        upcoming = card.loc[open_bouts(card, now)]
+        days = upcoming["start"].dt.tz_convert("America/New_York").dt.tz_localize(None).dt.normalize()
+        too_old = days <= lm.trained_through.normalize()
+        for bout in upcoming.loc[too_old].itertuples():
             print(
                 f"Skipping {bout.fighter_1} vs. {bout.fighter_2}: "
                 "bout date is on or before the training cutoff."
             )
-        picks = make_picks(card.loc[~too_old], lm, now)
-    log, added = append_picks(Path(args.log), picks)
-    graded = grade(log, tables["fights"], now)
+        eligible = upcoming.loc[~too_old].reset_index(drop=True)
+        picks = make_picks(eligible, lm, now).join(eligible.filter(["id_1", "id_2"]))
+    path = Path(args.log)
+    if path.exists() and not picks.empty:
+        log, added = append_picks(path, picks, tables["fights"])
+    else:
+        log, added = append_picks(path, picks)
+    graded = grade_log(path, log, tables["fights"], now)
 
     bt = run_backtest(tables)
-    written = site.build(Path(args.site), tables, bt, lm, graded, now)
+    written = site.build(Path(args.site), tables, bt, lm, graded, now, roster=card)
 
     if card is not None and len(card):
         print(f"Card: {card['event'].iloc[0]}, {len(card)} fights; {added} new picks logged")

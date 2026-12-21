@@ -7,6 +7,7 @@ import pytest
 
 from scripts import ufc_train_position as train
 from ufc_analyzer.vision import contact_features as cf
+from ufc_analyzer.vision import gates
 from ufc_analyzer.vision.position_model import Matrix, PositionModel, read_labels
 from ufc_analyzer.vision.types import Body, ContactRegion, Tracks
 
@@ -66,11 +67,24 @@ def matrix(labels, tracks):
     return Matrix(*(np.array(x) for x in zip(*parts)))
 
 
+def swap_tracks(tracks):
+    """The same footage with the two slots exchanged."""
+    from ufc_analyzer.vision.types import ContactRegion, Tracks
+
+    def flip(contact):
+        if contact is None or contact.identity is None:
+            return contact
+        a, b = contact.identity
+        return ContactRegion(contact.box, contact.since, contact.members, (1 - b, 1 - a))
+
+    return [Tracks(t.t, (t.bodies[1], t.bodies[0]), t.cut, flip(t.contact)) for t in tracks]
+
+
 def test_swapping_fighters_swaps_features_exactly():
     for kind in ("apart", "clinch", "ground"):
         seq = window(kind, 0, 20.0)
         shared, a, b, has = cf.window_features(seq, 20.0)
-        s2, a2, b2, _ = cf.window_features(cf.swap_tracks(seq), 20.0)
+        s2, a2, b2, _ = cf.window_features(swap_tracks(seq), 20.0)
         assert has and np.array_equal(shared, s2) and np.array_equal(a, b2) and np.array_equal(b, a2)
 
 
@@ -111,6 +125,43 @@ def test_lost_identity_forces_no_control_and_missing_data_no_position():
     assert pos[0] is None and ctrl[0] is None
     contact_windows = [c for p, c, s in zip(pos, ctrl, shared) if p not in (None, "apart") and s[0] > 0]
     assert contact_windows and all(c is None for c in contact_windows)
+
+
+def test_confident_apart_prediction_abstains_on_lost_contact():
+    m = Matrix(*(np.array([v]) for v in cf.window_features(window("apart", 0, 20), 20)))
+    model = PositionModel().fit(m, ["apart"], ["none"])
+    model.threshold = 0.9
+    assert model.predict(m)[1] == ["none"]
+    m.shared[0, cf.SHARED.index("contact_frac")] = 0.25
+    assert m.shared[0, cf.SHARED.index("identity_known_frac")] == 0
+    pos, ctrl, conf = model.predict(m)
+    assert pos == ["apart"] and conf[0] >= model.threshold
+    assert ctrl == [None]
+
+
+@pytest.mark.parametrize("protocol", ["fight", "fighter"])
+def test_lost_contacts_predicted_apart_cannot_pass_g1(protocol):
+    apart, a, b = [
+        cf.window_features(window(p, top, 20), 20) for p, top in (("apart", 0), ("ground", 0), ("ground", 1))
+    ]
+    lost = (apart[0].copy(), *apart[1:])
+    lost[0][cf.SHARED.index("contact_frac")] = 0.25
+    examples = [("apart", "none", apart), ("ground", "A", a), ("ground", "B", b)]
+    # Each fight has 20 clear tops, 20 lost contacts and enough true apart windows to pass position F1.
+    audit = examples[:1] * 60 + examples[1:] * 10 + [("ground", "none", lost)] * 20
+    athletes = {f: [f, f + "b"] for f in ("f0", "f1", "f2", "f3", "f4")}
+    rows, features = [], []
+    for fight in athletes:
+        for origin, cases in (("proposal", examples), ("audit", audit)):
+            for position, control, feature in cases:
+                rows.append({"fight": fight, "origin": origin, "position": position, "control": control})
+                features.append(feature)
+    m = Matrix(*(np.array(x) for x in zip(*features)))
+    pred = gates.cross_predict(rows, m, athletes, protocol)
+    assert pred["model"].count("apart") == 400
+    score = gates.score_protocol(rows, pred, gates.pilot_minimums(rows)[1], draws=5)
+    assert gates.g1_contact(score) == {"position_macro_f1": True, "control_accuracy": False, "joint": True}
+    assert score["control"] == {"n": 200, "accuracy": 1.0, "coverage": 0.5, "joint": 1.0}
 
 
 def test_read_labels_applies_undo_and_drops_blind_repeats(tmp_path):
@@ -213,3 +264,37 @@ def test_exported_model_uses_only_proposals(monkeypatch, tmp_path):
     model = PositionModel.load(folder)
     proposals = [r for r in labels if r["origin"] == "proposal"]
     assert np.allclose(model.px_mean[: len(cf.SHARED)], matrix(proposals, tracks).shared.mean(0))
+
+
+@pytest.mark.parametrize("protocol", ["fight", "fighter"])
+def test_tied_controls_cannot_pass_g1(protocol):
+    apart, ground = [cf.window_features(window(p, 0, 20), 20) for p in ("apart", "ground")]
+    tied = (ground[0], np.zeros_like(ground[1]), np.zeros_like(ground[2]), True)
+    athletes = {f: [f, f + "b"] for f in ("f0", "f1", "f2", "f3", "f4")}
+    rows, features = [], []
+    for fight in athletes:
+        rows.append({"fight": fight, "origin": "proposal", "position": "apart", "control": "none"})
+        features.append(apart)
+        for origin in (["proposal"] * 3 if fight in ("f0", "f1") else []) + ["audit"] * 40:
+            rows.append({"fight": fight, "origin": origin, "position": "ground", "control": "A"})
+            features.append(tied)
+    m = Matrix(*(np.array(x) for x in zip(*features)))
+    pred = gates.cross_predict(rows, m, athletes, protocol)
+    score = gates.score_protocol(rows, pred, ["ground"], draws=5)
+    assert score["control"]["n"] == 200
+    assert score["control"]["coverage"] == 0
+    assert gates.g1_contact(score)["control_accuracy"] is False
+
+
+def test_mirrored_controls_abstain_only_on_tied_winners():
+    shared, a, b, has = cf.window_features(window("ground", 0, 20), 20)
+    m = Matrix(*(np.array([x] * 3) for x in (shared, a, b, has)))
+    model = PositionModel().fit(m, ["ground"] * 3, ["A"] * 3)
+    # Scores are d, -d and -1. The second pair is separated only by roundoff.
+    model.control[:] = 0
+    model.control[0], model.control[-1] = model.cd_std[0], -1
+    m.a[:, 0] = m.b[:, 0] + [0, 1e-13, 1]
+    assert model.predict(m)[1] == [None, None, "A"]
+    assert model.predict(Matrix(m.shared, m.b, m.a, m.has_data))[1] == [None, None, "B"]
+    model.control[-1] = 1
+    assert model.predict(m)[1] == ["none", "none", None]

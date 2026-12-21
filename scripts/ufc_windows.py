@@ -16,6 +16,7 @@ from pathlib import Path
 from scripts.ufc_feedback import grid
 from ufc_analyzer.vision import contact_features as cf
 from ufc_analyzer.vision import pipeline
+from ufc_analyzer.vision.danger import write_atomic
 from ufc_analyzer.vision.dataset import INDEX, load_index
 from ufc_analyzer.vision.pose import DEFAULT_MODEL
 from ufc_analyzer.vision.position_model import POSITIONS, Matrix, PositionModel, read_labels
@@ -29,7 +30,7 @@ def load_tracks(item, pose=DEFAULT_MODEL):
 
     The path and key come from the pipeline itself, so a TRACKER_VERSION bump makes old files unreadable.
     """
-    live = item["live"]
+    live = item.get("live")
     try:
         _, _, rows = pipeline._cache(
             item["sha256"],
@@ -44,8 +45,17 @@ def load_tracks(item, pose=DEFAULT_MODEL):
     return None if rows is None else [pipeline._unpack(r) for r in rows]
 
 
+class Tracked(dict):
+    """fight id -> tracks (None when uncached); .shas holds the footage hash each fight was read with."""
+
+    shas: dict
+
+
 def load_all(index, pose=DEFAULT_MODEL):
-    return {i["fight_id"]: load_tracks(i, pose) for i in load_index(index)}
+    items = load_index(index)
+    out = Tracked({i["fight_id"]: load_tracks(i, pose) for i in items})
+    out.shas = {i["fight_id"]: i.get("sha256") for i in items}
+    return out
 
 
 def clock_of(live, length=ROUND_SECONDS):
@@ -83,6 +93,8 @@ def fight_rows(item, tracks, labels=(), model=None):
             "a": a.tolist(),
             "b": b.tolist(),
         }
+        if item.get("sha256"):
+            row["sha256"] = item["sha256"]  # lets later readers refuse marks made on other footage
         if lab := by_window.get((w["fight"], w["t0"], w["t1"])):
             row |= {
                 "key": lab["key"],
@@ -101,6 +113,27 @@ def fight_rows(item, tracks, labels=(), model=None):
     return rows
 
 
+def current_labels(labels, shas):
+    """Split labels into those made on the indexed footage and those whose recorded hash names other footage.
+
+    A label without a recorded hash predates hashing and is kept. So is a label whose fight the index no
+    longer lists: absent is not replaced, so callers report it with missing_fights instead.
+    """
+    kept = [
+        r for r in labels if r["fight"] not in shas or r.get("sha256", shas[r["fight"]]) == shas[r["fight"]]
+    ]
+    return kept, len(labels) - len(kept)
+
+
+def missing_fights(labels, shas):
+    """Fights that have labels but no index entry: the audit is incomplete, never a pass."""
+    return sorted({r["fight"] for r in labels} - shas.keys())
+
+
+def jsonl(rows):
+    return "".join(json.dumps(r) + "\n" for r in rows)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--index", type=Path, default=INDEX)
@@ -108,7 +141,11 @@ def main(argv=None):
     ap.add_argument("--pose", type=Path, default=DEFAULT_MODEL)
     ap.add_argument("--model", type=Path, help="trained position model folder; adds probabilities")
     ap.add_argument("--out", type=Path, default=DATA)
-    ap.add_argument("--fight", nargs="*", help="only these fight IDs")
+    ap.add_argument(
+        "--fight",
+        nargs="*",
+        help="only these fight IDs; their rows replace theirs in the danger feed, other fights' rows are kept",
+    )
     args = ap.parse_args(argv)
     if not args.index.exists():
         raise SystemExit(
@@ -116,10 +153,21 @@ def main(argv=None):
             '(add it with python -m scripts.ufc_fightvision add; see INPLAY.md "Fight vision")'
         )
     folds = args.model / "folds" if args.model else None
-    labels = read_labels(args.labels)
+    labels = read_labels(args.labels, require_window=True)
+    try:
+        items = load_index(args.index)
+    except ValueError as error:
+        raise SystemExit(f"{args.index} is not a valid footage index: {error}")
+    shas = {i["fight_id"]: i.get("sha256") for i in items}
+    labels, skipped = current_labels(labels, shas)
+    if skipped:
+        print(f"skipped {skipped} labels made on different footage than the index now holds")
+    gone = missing_fights(labels, shas)
+    if gone:
+        print(f"labels kept, but these fights are missing from the index: {', '.join(gone)}")
     (args.out / "windows").mkdir(parents=True, exist_ok=True)
     stale, danger = [], []
-    for item in load_index(args.index):
+    for item in items:
         fight = item["fight_id"]
         if args.fight and fight not in args.fight:
             continue
@@ -134,7 +182,10 @@ def main(argv=None):
             else:
                 model = PositionModel.load(folds / fight)
         rows = fight_rows(item, tracks, [r for r in labels if r["fight"] == fight], model)
-        (args.out / "windows" / f"{fight}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+        target = (args.out / "windows" / f"{fight}.jsonl").resolve()
+        if target.parent != (args.out / "windows").resolve():
+            raise SystemExit(f"fight id {fight!r} would write outside {args.out}")
+        write_atomic(target, jsonl(rows))
         if folds is not None:
             for r in rows:
                 if r["round"] is not None:
@@ -143,13 +194,20 @@ def main(argv=None):
                         del window["position"], window["control"]
                     danger.append(window)
         print(f"{fight}: {len(rows)} windows, {sum(r['has_data'] for r in rows)} with samples")
-    if folds is not None:
+    if folds is not None and (stale or gone):
+        print("incomplete export: the danger feed was left as it was")
+    elif folds is not None:
         (args.out / "danger").mkdir(exist_ok=True)
-        (args.out / "danger" / "windows.jsonl").write_text("".join(json.dumps(r) + "\n" for r in danger))
+        feed = args.out / "danger" / "windows.jsonl"
+        if args.fight and feed.exists():  # a partial run replaces only its own fights
+            done = {r["fight"] for r in danger} | set(args.fight)
+            old = [json.loads(line) for line in feed.read_text().splitlines() if line.strip()]
+            danger = [r for r in old if r["fight"] not in done] + danger
+        write_atomic(feed, jsonl(danger))
         print(f"danger feed: {len(danger)} rows")
     for fight in stale:
         print(f"no current cache for {fight}: python -m scripts.ufc_fightvision cache {fight}")
-    return 1 if stale else 0
+    return 1 if stale or gone else 0
 
 
 if __name__ == "__main__":

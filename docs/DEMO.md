@@ -86,7 +86,7 @@ open data/proof/proof.html
 Seen, top to bottom:
 
 - **"The market beat our model"**: Brier 0.180 for Kalshi's midpoint vs 0.203 for ours over 532 comparisons; paper result **−$5.23 on $77.23**; "No edge demonstrated".
-- **G1 to G4: "Not yet"**, each with its own reason. G1: pilot minimums not met (audit contacts 23 over 4 fights, need 200 over 5; clear control labels 21 over 4, need 100 over 4). G2: no position report yet. G3: no result, labels insufficient (2 attempts over 1 fight, need 30 over 4). G4: no video ablation, the perception model is not trained. Contact region containment is shown as measured, not gated (77 of 93, 0.828; 5 false regions of 107).
+- **G1 to G4: "Not yet"**, each with its own reason. G1: pilot minimums not met (audit contacts 23 over 4 fights, need 200 over 5; clear control labels 21 over 4, need 100 over 4). G2: no position report yet. G3: "No danger report with scored windows". G4: no video ablation, the perception model is not trained. Contact region containment is shown as measured, not gated (77 of 93, 0.828; 5 false regions of 107).
 - **G5: "Inconclusive"**: the fight-state numbers reproduced exactly (0 of 236 fields differ); danger and position could not be rerun.
 - **Unseen fights: 373 test fights** (the table counts forecasts, one per round or fight, and its column says so): round model Brier 0.189, accuracy 0.691, against Elo only 0.247 / 0.552.
 - **"What this does not show"** closes the page. Read it out.

@@ -158,3 +158,11 @@ def test_contact_features_are_geometry_only():
 
     for module in (cf, position_model):
         assert "mobilenet" not in inspect.getsource(module).lower()
+
+
+def test_no_code_path_loads_imagenet_features():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    for path in [*(root / "scripts").glob("*.py"), *(root / "ufc_analyzer").rglob("*.py")]:
+        assert "mobilenet" not in path.read_text().lower(), path

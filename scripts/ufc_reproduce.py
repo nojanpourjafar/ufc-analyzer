@@ -44,7 +44,7 @@ REPORTS = {
         "saved": "models/position/*/report.json",
         "fresh": "data/models/position/*/report.json",
         "inputs": ["labels/contact.jsonl", "models/position/*/report.json"],
-        "copied": ["models/position"],
+        "copied": ["models/position", "labels"],  # training writes label backups
         "seed": "20261218 (ufc_train_position.SEED)",
     },
 }
@@ -107,12 +107,13 @@ def link_data(real, tree, copied):
         elif p.is_file():
             shutil.copy2(p, tree / p.name)
         elif keep == [p.name]:
-            shutil.copytree(p, tree / p.name)
+            # Danger's relative publication links must point to the copied generation.
+            shutil.copytree(p, tree / p.name, symlinks=p.name == "danger")
         else:  # a folder with one copied child: link its other children
             link_data(p, tree / p.name, [c[len(p.name) + 1 :] for c in keep])
 
 
-def run_one(name, spec, real_data, work, sha, py, ran_by):
+def run_one(spec, real_data, work, sha, py, ran_by):
     base = {"commit": sha, "seed": spec["seed"], "ran_by": ran_by}
     command = "python " + " ".join(a.replace("{tmp}", "<tmp>") for a in spec["cmd"])
     missing = [i for i in spec["inputs"] if find(real_data, i) is None]
@@ -167,7 +168,7 @@ def reproduce(repo=REPO, data=None, only=None, py=sys.executable, specs=REPORTS,
     )
     try:
         reports = {
-            n: run_one(n, s, real_data, work, sha, py, ran_by or "unattested")
+            n: run_one(s, real_data, work, sha, py, ran_by or "unattested")
             for n, s in specs.items()
             if only in (None, n)
         }
@@ -207,6 +208,7 @@ def main(argv=None):
         if out.resolve() == global_path.resolve():
             ap.error("--only cannot overwrite the global reproduction record")
     record = reproduce(only=args.only, ran_by=args.ran_by)
+    out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out.parent) as staging:
         tmp = Path(staging) / out.name
         tmp.write_text(json.dumps(record, indent=1, default=str) + "\n")

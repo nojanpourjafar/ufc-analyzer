@@ -149,12 +149,12 @@ def overlay(frame, row, memory, ctx, elapsed, paused, ts):
 def monitor(
     source, boxes=None, context=None, seconds=None, pose=None, model=None, output=None, limit=None, fight=None
 ):
+    if not source.startswith("camera:") and not Path(source).is_file():
+        raise ValueError("expected authorized local file or camera:N")  # checked before cv2 loads
     import cv2
 
     camera = source.startswith("camera:")
     video = f"camera-{time.time_ns()}.mp4" if camera else Path(source).name
-    if not camera and not Path(source).is_file():
-        raise ValueError("expected authorized local file or camera:N")
     if output and (Path(output).exists() or Path(output).suffix.lower() != ".avi"):
         raise ValueError("choose a new .avi file")
     ctx = json.loads(Path(context).read_text()) if context else None
@@ -166,6 +166,7 @@ def monitor(
     cap = cv2.VideoCapture(int(source.split(":")[1]) if camera else source)
     reader = Source(cap)
     writer = None
+    last_mark = None
     count = 0
     try:
         fps = cap.get(cv2.CAP_PROP_FPS)
@@ -211,9 +212,24 @@ def monitor(
                 key = cv2.waitKey(delay) & 255
                 if key in (27, ord("q")) or cv2.getWindowProperty(TITLE, cv2.WND_PROP_VISIBLE) < 1:
                     return count
-                if fight and chr(key) in (*KEYS, "a", "b", "u"):
+                label_key = chr(key)
+                if fight and label_key in (*KEYS, "a", "b", "u"):
                     try:
-                        print(mark(fight, video, ts, chr(key)), flush=True)
+                        if label_key in "abu":  # side keys and undo act on this session's own last mark only
+                            if last_mark is None:
+                                raise ValueError("mark a moment first")
+                            saved = mark(
+                                fight,
+                                video,
+                                ts,
+                                label_key,
+                                target=last_mark["id"],
+                                expect=last_mark.get("rev", 0),
+                            )
+                            last_mark = None if label_key == "u" else saved
+                        else:
+                            saved = last_mark = mark(fight, video, ts, label_key)
+                        print(saved, flush=True)
                     except ValueError as exc:
                         print(exc, file=sys.stderr)
                 if key == ord(" "):
@@ -245,4 +261,8 @@ if __name__ == "__main__":
     for arg in ("pose", "model", "output"):
         parser.add_argument("--" + arg)
     parser.add_argument("--limit", type=int)
-    print(monitor(**vars(parser.parse_args())), "frames processed")
+    args = parser.parse_args()
+    try:
+        print(monitor(**vars(args)), "frames processed")
+    except ValueError as error:
+        parser.error(str(error))

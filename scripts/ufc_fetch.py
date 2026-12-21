@@ -4,8 +4,8 @@ Usage:  python scripts/ufc_fetch.py [--data-dir data]
 """
 
 import argparse
+import http.client
 import sys
-import urllib.error
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -21,7 +21,7 @@ def main() -> None:
     print("Downloading from ufcstats.com (via Greco1899/scrape_ufc_stats) and OpenML ...")
     try:
         got = fetch_all(args.data_dir)
-    except (urllib.error.URLError, TimeoutError, ValueError, KeyError) as e:
+    except (OSError, http.client.HTTPException, ValueError, KeyError) as e:
         sys.exit(f"Download failed ({e}). Check your connection and retry; no data was written.")
 
     t = got["tables"]

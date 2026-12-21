@@ -8,6 +8,8 @@ predictions both go through these two calls, so they see the same features.
 from __future__ import annotations
 
 from collections import defaultdict, deque
+from itertools import groupby
+from operator import attrgetter
 
 import numpy as np
 import pandas as pd
@@ -87,10 +89,39 @@ def _rate(total: float, minutes: float, prior: float) -> float:
     return (total + 15 * prior) / (minutes + 15)
 
 
+def _accuracy(landed: float, attempted: float, prior_attempts: int, prior_accuracy: float) -> float:
+    return (landed + prior_attempts * prior_accuracy) / (attempted + prior_attempts)
+
+
+def keyed_fights(fights: pd.DataFrame) -> pd.DataFrame:
+    """Use athlete IDs internally, leaving the source names available for stats and display."""
+    keyed = fights.copy()
+    for side in ("fighter_a", "fighter_b"):
+        names = fights[side]
+        ids = fights.get(side + "_id", pd.Series(index=fights.index, dtype=str)).astype("string")
+        # The legacy results CSV omits athlete IDs. ESPN confirms these two distinct careers.
+        if "weight_class" in fights:
+            silva = names.eq("Bruno Silva") & ids.isna()
+            ids.loc[silva] = fights.loc[silva, "weight_class"].map(
+                {"Flyweight Bout": "3895544", "Middleweight Bout": "4333158"}
+            )
+        keyed[side] = ids.fillna(names)
+    return keyed
+
+
 class FighterHistory:
     def __init__(self, fighters: pd.DataFrame, k: float):
         self.elo = EloModel(k=k)
-        self.profile = fighters.set_index("name")[["height_in", "reach_in", "dob"]].to_dict("index")
+        keys = (
+            fighters["fighter_id"].astype("string").fillna(fighters["name"])
+            if "fighter_id" in fighters
+            else fighters["name"]
+        )
+        profiles = fighters.set_index(keys)
+        self.profile = profiles[~profiles.index.duplicated(keep=False)][
+            ["height_in", "reach_in", "dob"]
+        ].to_dict("index")
+        self.names: dict[str, str] = {}
         self.totals: dict[str, dict[str, float]] = defaultdict(lambda: dict.fromkeys(TOTALS, 0.0))
         self.record: dict[str, dict[str, float]] = defaultdict(
             lambda: {"fights": 0, "wins": 0.0, "finish_wins": 0, "finished": 0}
@@ -101,12 +132,13 @@ class FighterHistory:
     def side(self, f: str, date: pd.Timestamp) -> dict[str, float]:
         rec, tot, prof = self.record[f], self.totals[f], self.profile.get(f, {})
         n, mins = rec["fights"], tot["minutes"]
+        recent = self.recent[f]
         dob = prof.get("dob")
         return {
             "ufc_fights": n,
             "debut": int(n == 0),
             "win_rate": (rec["wins"] + 1) / (n + 2),  # shrunk toward 50% for short records
-            "form_last3": np.mean(self.recent[f]) if self.recent[f] else np.nan,
+            "form_last3": sum(recent) / len(recent) if recent else np.nan,
             "finish_rate": _ratio(rec["finish_wins"], n),
             "finished_rate": _ratio(rec["finished"], n),
             "days_since_last": (date - self.last_date[f]).days if f in self.last_date else np.nan,
@@ -115,11 +147,11 @@ class FighterHistory:
             "reach_in": prof.get("reach_in", np.nan),
             "sig_landed_pm": _rate(tot["sig_landed"], mins, 4),
             "sig_absorbed_pm": _rate(tot["sig_absorbed"], mins, 4),
-            "sig_accuracy": _ratio(tot["sig_landed"], tot["sig_attempted"]),
-            "sig_defence": 1 - _ratio(tot["sig_absorbed"], tot["sig_faced"]),
+            "sig_accuracy": _accuracy(tot["sig_landed"], tot["sig_attempted"], 50, 0.45),
+            "sig_defence": 1 - _accuracy(tot["sig_absorbed"], tot["sig_faced"], 50, 0.45),
             "td_per15": _rate(15 * tot["td_landed"], mins, 1.5),
-            "td_accuracy": _ratio(tot["td_landed"], tot["td_attempted"]),
-            "td_defence": 1 - _ratio(tot["td_allowed"], tot["td_faced"]),
+            "td_accuracy": _accuracy(tot["td_landed"], tot["td_attempted"], 5, 0.40),
+            "td_defence": 1 - _accuracy(tot["td_allowed"], tot["td_faced"], 5, 0.40),
             "sub_att_per15": _rate(15 * tot["sub_att"], mins, 0.5),
             "kd_per15": _rate(15 * tot["kd"], mins, 0.3),
             "ctrl_share": _rate(tot["ctrl_sec"] / 60, mins, 0.2),
@@ -189,10 +221,15 @@ def build_features(
         raise ValueError("fights must be sorted by date")
     stats = fight_stats.set_index(["event", "bout", "fighter"]).to_dict("index")
     hist = FighterHistory(fighters, k)
+    keyed = keyed_fights(fights)
+    for side in ("fighter_a", "fighter_b"):
+        hist.names.update(zip(keyed[side], fights[side]))
+        keyed[side + "_name"] = fights[side]
     rows: list[dict] = []
-    for _, day in fights.groupby("date", sort=True):
-        rows.extend(hist.features(f.fighter_a, f.fighter_b, f.date) for f in day.itertuples())
-        for f in day.itertuples():
+    for date, group in groupby(keyed.itertuples(index=False), attrgetter("date")):
+        day = list(group)
+        rows.extend(hist.features(f.fighter_a, f.fighter_b, date) for f in day)
+        for f in day:
             hist.update(
                 f.fighter_a,
                 f.fighter_b,
@@ -200,7 +237,7 @@ def build_features(
                 f.date,
                 f.method,
                 f.minutes,
-                stats.get((f.event, f.bout, f.fighter_a)),
-                stats.get((f.event, f.bout, f.fighter_b)),
+                stats.get((f.event, f.bout, f.fighter_a_name)),
+                stats.get((f.event, f.bout, f.fighter_b_name)),
             )
     return pd.DataFrame(rows, index=fights.index, columns=FEATURES), hist

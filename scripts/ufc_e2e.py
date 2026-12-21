@@ -32,6 +32,7 @@ from ufc_analyzer.vision import fight_state
 from ufc_analyzer.vision.contact_features import SAMPLE_SECONDS
 from ufc_analyzer.vision.danger import DangerStage
 from ufc_analyzer.vision.dataset import INDEX, load_index
+from ufc_analyzer.vision.pipeline import schedule
 from ufc_analyzer.vision.pose import DEFAULT_MODEL, PoseTracker, _appearance
 from ufc_analyzer.vision.stages import Perceiver
 from ufc_analyzer.vision.types import Frame
@@ -73,16 +74,6 @@ def network_off():
     finally:
         for (owner, name), original in zip(saved, originals):
             setattr(owner, name, original)
-
-
-def schedule(item):
-    """Sample times, as the cache builder takes them: opening boxes first, then each live interval."""
-    live = item["live"]
-    first = item.get("boxes_at", live[0][0] + 3)
-    times = [first]
-    for start, end in live:
-        times += list(np.arange(start + 6, end - 2, SAMPLE_SECONDS))
-    return times
 
 
 def decide(state, odds):

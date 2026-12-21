@@ -1,11 +1,7 @@
-"""Private submission review and experimental whole-fight evaluation.
-
-Run python -m scripts.ufc_feedback scan|train from the project root.
-"""
+"""Private submission review: founder marks, undo, queue and contact-window labels."""
 
 import argparse
 import fcntl
-import hashlib
 import json
 import logging
 import math
@@ -13,7 +9,6 @@ import os
 import random
 import re
 import time
-from collections import defaultdict, deque
 from contextlib import contextmanager
 from itertools import zip_longest
 from pathlib import Path
@@ -21,15 +16,13 @@ from tempfile import NamedTemporaryFile
 from threading import Lock
 from uuid import uuid4
 
-import numpy as np
-
-from scripts.ufc_clip import normalized
-from scripts.ufc_vision import mobilenet_features
-from ufc_analyzer.inplay import ROOT
-from ufc_analyzer.inplay_data import timeline
 from ufc_analyzer.vision import gates
 from ufc_analyzer.vision import labels as label_log
 from ufc_analyzer.vision.dataset import _write as save
+
+ROOT = (
+    Path(__file__).resolve().parents[1] / "data"
+)  # not cwd-relative: every run reads and writes the same files
 
 ATTEMPTS = dict(zip("12345", ("rear naked choke", "guillotine", "armbar", "triangle", "other")))
 POSITIONS = dict(zip("gmhdke", ("guard", "mount", "half guard", "side control", "back control", "standing")))
@@ -336,8 +329,9 @@ def queue(fight, video, *, sha256=None, repeat=False):
 WINDOW = 3.0
 SEED = 20261218
 CONTACT_POSITIONS = label_log.POSITIONS
-CONTACT_CONTROLS = ("A", "B", "none", "unclear")
+CONTACT_CONTROLS = label_log.CONTROLS
 CONTACT_FIELDS = ("fight", "sha256", "t0", "t1", "origin")
+BLIND_GAP = 40  # answers between a window and its blind repeat
 SUBMISSION_TYPES = ("choke", "arm lock", "leg lock", "other")
 
 
@@ -356,7 +350,20 @@ def audit_windows(entries, share=0.3, bins=10):
     """Random share of windows, stratified by fight and time bin. Frozen: never rebuilt once written."""
     path = ROOT / "labels" / "audit.json"
     if path.exists():
-        return json.loads(path.read_text())
+        frozen = json.loads(path.read_text())
+        shas = {e["fight_id"]: e["sha256"] for e in entries}
+        stale = sorted(
+            {
+                w["fight"]
+                for w in frozen["windows"]
+                if w.get("sha256", shas.get(w["fight"])) != shas.get(w["fight"]) and w["fight"] in shas
+            }
+        )
+        if stale:  # the file stays frozen; serving it would collect answers no gate can use
+            raise ValueError(
+                "frozen audit windows were made on other footage than the index holds: " + ", ".join(stale)
+            )
+        return frozen
     rng = random.Random(SEED)
     chosen = []
     for fight in sorted({w["fight"] for w in grid(entries)}):
@@ -373,17 +380,26 @@ def audit_windows(entries, share=0.3, bins=10):
 
 def pose_contact_starts(entries):
     """(fight, t) where the cached tracker saw two apart fighters, then lost one or saw their boxes touch."""
+    from ufc_analyzer.vision import pipeline
+    from ufc_analyzer.vision.pose import DEFAULT_MODEL
+
     found = []
     for e in entries:
-        path = ROOT / "pose" / f"{e['fight_id']}.npz"
-        if not path.exists():
+        live = e.get("live")
+        if not live or "boxes" not in e:
             continue
         try:
-            with np.load(path) as z:
-                if str(z["sha256"]) != e["sha256"]:
-                    continue
-                rows = z["rows"]
+            _, _, rows = pipeline._cache(
+                e["sha256"],
+                DEFAULT_MODEL,
+                None,
+                e["boxes"],
+                live=live,
+                boxes_at=e.get("boxes_at", live[0][0] + 3),
+            )
         except (OSError, ValueError, KeyError):
+            continue
+        if rows is None:
             continue
         seen = (rows["confidence"] > 0).all(axis=1)
         touch = [bool(ok and _touching(b)) for ok, b in zip(seen, rows["boxes"])]
@@ -433,13 +449,21 @@ def contact_plan(entries, scores=None):
         order = [{**w, "key": w["id"], "blind": False} for block in blocks for w in block]
     else:
         order = _by_contact(items, scores)
+    # Move only late originals ahead of the last 39 other windows.
+    repeats = set(audit["repeats"])
+    gap = BLIND_GAP
+    if len(order) < gap:
+        return order
+    tail = [w for w in order if w["id"] not in repeats][1 - gap :]
+    reserved = {w["id"] for w in tail}
+    order = [w for w in order if w["id"] not in reserved] + tail
     spots = []
-    for r in audit["repeats"]:  # a blind repeat comes at least 40 windows after its original
-        i = next(i for i, w in enumerate(order) if w["id"] == r)
-        spots.append(
-            (min(len(order), i + 40 + rng.randrange(20)), {**order[i], "key": "r:" + r, "blind": True})
-        )
-    for at, item in sorted(spots, key=lambda s: -s[0]):
+    for i, w in enumerate(order):
+        if w["id"] in repeats:
+            at = min(len(order), i + gap + rng.randrange(20))
+            spots.append((at, {**w, "key": "r:" + w["id"], "blind": True}))
+    spots.sort(key=lambda s: s[0])
+    for at, item in reversed(spots):  # insert tied repeats in reverse to keep their original order
         order.insert(at, item)
     return order
 
@@ -483,7 +507,7 @@ def contact_events():
 
 def _contact_events(stream):
     stream.seek(0)
-    return label_log.parse(stream)
+    return label_log.parse(stream, require_window=True)
 
 
 def contact_live():
@@ -498,8 +522,14 @@ def contact_active():
 
 def contact_next(plan):
     """Next unlabeled window in plan order; a blind repeat waits until its original is labeled."""
-    done = contact_active()
-    todo = (w for w in plan if w["key"] not in done and (not w["blind"] or w["id"] in done))
+    rows = contact_live()
+    done = label_log.latest(rows)
+    saved = {r["key"]: n for n, r in enumerate(rows)}  # a repeat is spaced against what was actually answered
+
+    def ready(w):
+        return w["id"] in saved and len(rows) - saved[w["id"]] >= BLIND_GAP if w["blind"] else True
+
+    todo = (w for w in plan if w["key"] not in done and ready(w))
     item, after = next(todo, None), next(todo, None)
 
     def view(w):
@@ -512,16 +542,14 @@ def contact_next(plan):
         "done": len(done),
         "total": len(plan),
         "pace": contact_pace(done.values()),
-        "progress": contact_progress(),
+        "progress": contact_progress(rows),
     }
 
 
-def contact_progress():
+def contact_progress(rows):
     """Pilot-minimum counts from the same code the training script uses, plus the minimums themselves."""
-    active = {r["key"]: r for r in contact_live() if r["source"] == "person"}
-    counts = gates.pilot_progress(
-        [r for r in active.values() if not r.get("blind") and not r["key"].startswith("r:")]
-    )
+    active = label_log.latest(r for r in rows if r["source"] == "person")
+    counts = gates.pilot_progress([r for r in active.values() if not label_log.is_blind(r)])
     return {**{k: v for k, v in counts.items() if k != "audit"}, **gates.MINIMUMS}
 
 
@@ -584,7 +612,11 @@ def _contact_append(row, request_id):
         events = list(_contact_events(stream))
         old = next((event for event in events if event["id"] == request_id), None)
         if old is not None:
-            same = "undo" in old if row is None else {**old, "received": 0} == {**row, "received": 0}
+            if row is None:
+                # Undo has an implicit target, so a retry is safe only while the log is unchanged.
+                same = "undo" in old and old is events[-1]
+            else:
+                same = {**old, "received": 0} == {**row, "received": 0}
             if not same:
                 raise ValueError("request ID already used for a different label")
             return {"saved": True}
@@ -597,302 +629,12 @@ def _contact_append(row, request_id):
     return {"saved": True}
 
 
-def swap_ab(row):
-    """The same label with fighters A and B exchanged (for symmetric training pairs)."""
-    flip = {"A": "B", "B": "A"}
-    return {**row, "control": flip.get(row["control"], row["control"])}
-
-
 class Signal:
-    """Three causal one-second samples. Never supplied to market scoring."""
-
-    def __init__(self):
-        self.model = read("vision_model.json", {}).get("centers", {})
-        self.history = deque(maxlen=3)
-        self.net = None
-
-    def features(self, frame, t):
-        import cv2
-
-        if self.net is None:
-            if not (ROOT / "mobilenet.onnx").is_file():
-                raise ValueError("Missing ONNX Model Zoo mobilenetv2-7 at data/mobilenet.onnx")
-            self.net = cv2.dnn.readNetFromONNX(str(ROOT / "mobilenet.onnx"))
-        v = normalized(mobilenet_features(self.net, frame))
-        if self.history and not 0 < t - self.history[-1][0] <= 1.75:
-            self.history.clear()
-        self.history.append((t, v))
-        return normalized(np.r_[np.mean([x for _, x in self.history], axis=0), v - self.history[0][1]])
-
-    def predict(self, x):
-        result = {"status": "experimental"}
-        for target, classes in self.model.items():
-            scores = np.array(list(classes.values())) @ x
-            probs = np.exp(10 * (scores - scores.max()))
-            probs /= probs.sum()
-            if target in ("possible", "attempt"):
-                result[target] = float(probs[list(classes).index("yes")])
-            else:
-                result[target] = list(classes)[probs.argmax()] if probs.max() >= 0.65 else "unknown"
-        if result.get("attempt", 0) < 0.5:
-            result.pop("attempt_type", None)
-            if result.get("possible", 0) < 0.5:
-                result.pop("threat_side", None)
-        return result
+    """Live-monitor placeholder: reads no frames and loads no model."""
 
     def __call__(self, frame, t):
-        if not self.model:
-            return {"status": "experimental · untrained"}
-        return self.predict(self.features(frame, t))
-
-
-def manifest():
-    entries = read("videos/index.json", [])
-    if not entries:
-        raise ValueError("Add authorized fights to data/videos/index.json")
-    ids = set()
-    hashes = set()
-    videos = (ROOT / "videos").resolve()
-    for item in entries:
-        fight, video, year = item["fight"], item["video"], item["year"]
-        path = videos / video
-        if (
-            not isinstance(fight, str)
-            or not fight.strip()
-            or fight != fight.strip()
-            or fight in ids
-            or Path(video).name != video
-            or path.resolve().parent != videos
-            or type(year) != int
-            or not 1993 <= year <= 2026
-            or not 1 <= len(item["rounds"]) <= 5
-        ):
-            raise ValueError("require one local video per unique fight through 2026")
-        ids.add(fight)
-        last = 0
-        for start, stop in item["rounds"]:
-            if not last <= start < stop < 86400:
-                raise ValueError("invalid round boundaries")
-            last = stop
-        digest = hashlib.sha256()
-        with path.open("rb") as f:
-            for block in iter(lambda: f.read(1024 * 1024), b""):
-                digest.update(block)
-        if digest.digest() in hashes:
-            raise ValueError("duplicate video across fights")
-        hashes.add(digest.digest())
-    return entries
-
-
-def windows(signal, item):
-    """Decode one CFR fight serially, presenting only the current frame to the encoder."""
-    import cv2
-
-    cap = cv2.VideoCapture(str(ROOT / "videos" / item["video"]))
-    try:
-        fps = cap.get(cv2.CAP_PROP_FPS)
-        if not 1 <= fps <= 240:
-            raise ValueError("unreadable CFR footage")
-        frames = cap.get(cv2.CAP_PROP_FRAME_COUNT)
-        if frames and item["rounds"][-1][1] * fps > frames + 0.01:
-            raise ValueError("round ends after video")
-        for n, (start, end) in enumerate(item["rounds"], 1):
-            signal.history.clear()
-            offset = math.ceil(start * fps)
-            if not cap.set(cv2.CAP_PROP_POS_FRAMES, offset):
-                raise ValueError("video seek failed")
-            cursor = offset
-            for step in range(math.ceil(end - start)):
-                i = offset + round(step * fps)
-                if i / fps >= end:
-                    break
-                while cursor <= i:
-                    if not cap.grab():
-                        raise ValueError("video truncated before round end")
-                    cursor += 1
-                ok, frame = cap.retrieve()
-                if not ok:
-                    raise ValueError("frame unavailable")
-                # Fractional fps produces unequal intervals between neighboring samples.
-                stop = end if step + 1 >= end - start else min(end, (offset + round((step + 1) * fps)) / fps)
-                yield n, i / fps, stop, signal.features(frame, i / fps)
-    finally:
-        cap.release()
-
-
-def weak_attempts(item):
-    """Only unedited rounds can use ESPN wall-time differences as approximate seek offsets."""
-    import sqlite3
-    from contextlib import closing
-
-    path = ROOT / "archive.sqlite"
-    if not path.exists():
-        return []
-    with closing(sqlite3.connect(path)) as c:
-        row = c.execute("select day,plays from fights where id=?", (item["fight"],)).fetchone()
-    if not row:
-        return []
-    if int(row[0][:4]) != item["year"]:
-        raise ValueError("year differs from ESPN")
-    if item.get("continuous") is not True:
-        return []
-    starts = {}
-    weak = []
-    for ts, kind, n in timeline(json.loads(row[1])):
-        if not 1 <= n <= len(item["rounds"]):
-            continue
-        start, end = item["rounds"][n - 1]
-        if kind == "round start":
-            starts[n] = ts
-        if kind == "submission attempt" and n in starts:
-            t = start + ts - starts[n]
-            if start <= t < end:
-                weak.append(t)
-    return weak
-
-
-def scan(signal, items):
-    pending = []
-    for item in items:
-        if item["year"] >= 2026:
-            continue
-        fight, video = item["fight"], item["video"]
-        weak = weak_attempts(item)
-        labels = marks(fight, video)
-        candidates = []
-        for _, t, _, x in windows(signal, item):
-            pred = signal.predict(x)
-            near = any(abs(t - s) <= 1 for s in weak)
-            p = pred.get("possible")
-            a = pred.get("attempt")
-            if near or max(p or 0, a or 0) >= 0.25:
-                candidates.append(
-                    {"fight": fight, "video": video, "t": t, "possible": p, "attempt": a, "weak": near}
-                )
-
-        def priority(q):
-            uncertainty = min(
-                (abs(q[k] - 0.5) for k in ("possible", "attempt") if q[k] is not None), default=0.5
-            )
-            return uncertainty, not q["weak"]
-
-        seen = [r["t"] for r in labels if r["label"] in ("possible", "attempt", "false alarm")]
-        for q in sorted(candidates, key=priority):
-            if all(abs(q["t"] - s) > 4 for s in seen):
-                pending.append(q)
-                seen.append(q["t"])
-    proposals = [q for q in read("review_queue.json", []) if q.get("source") == "play-by-play"]
-    save(ROOT / "review_queue.json", pending + proposals)
-    return {"queued": len(pending)}
-
-
-def train(signal, items):
-    samples = defaultdict(lambda: defaultdict(list))
-    train_ids = []
-    for item in items:
-        if item["year"] >= 2026:
-            continue
-        weak = weak_attempts(item)
-        labels = marks(item["fight"], item["video"])
-        train_ids.append(item["fight"])
-        for _, t, stop, x in windows(signal, item):
-            local = [m for m in labels if t <= m["t"] < stop]
-            for m in local:
-                k = m["label"]
-                if k == "false alarm":
-                    for target in ("possible", "attempt"):
-                        samples[target]["no"].append(x)
-                elif k in ("possible", "attempt"):
-                    samples[k]["yes"].append(x)
-                    if m["fighter"]:
-                        samples["threat_side"][m["fighter"]].append(x)
-                    if k == "attempt":
-                        samples["attempt_type"][m["type"]].append(x)
-                elif k == "position":
-                    samples[k][m["type"]].append(x)
-                elif m["fighter"]:
-                    samples[k][m["fighter"]].append(x)
-            if any(t <= s < stop for s in weak) and not any(abs(t - m["t"]) <= 4 for m in labels):
-                samples["weak"]["yes"].append(x)
-    centers = {}
-    for target, groups in samples.items():
-        if len(groups) < 2:
-            continue
-        centers[target] = {}
-        for key, rows in groups.items():
-            center = np.mean(rows, axis=0)
-            if target == "attempt" and key == "yes" and "weak" in samples:
-                center = 0.9 * center + 0.1 * np.mean(samples["weak"]["yes"], axis=0)
-            centers[target][key] = normalized(center).tolist()
-    if not {"possible", "attempt"} <= centers.keys():
-        raise ValueError("Need possible, typed attempt and false alarm marks on pre-2026 video")
-    model = {
-        "train_fights": train_ids,
-        "centers": centers,
-        "support": {k: {label: len(v) for label, v in group.items()} for k, group in samples.items()},
-    }
-    signal.model = centers
-    save(ROOT / "vision_model.json", model)
-    return {"train_fights": train_ids, "support": model["support"], "held_out": evaluate(signal, items)}
-
-
-def metrics(rounds):
-    """Match a single warning in the preceding ten seconds to each onset, inclusive."""
-    leads = []
-    alerts = events = 0
-    for alarms, truth in rounds:
-        pending = sorted(truth)
-        alerts += len(alarms)
-        events += len(pending)
-        for t in alarms:
-            hit = next((s for s in pending if 0 <= s - t <= 10), None)
-            if hit is not None:
-                leads.append(hit - t)
-                pending.remove(hit)
-    return {
-        "rounds": len(rounds),
-        "events": events,
-        "alerts": alerts,
-        "precision": len(leads) / alerts if alerts else None,
-        "recall": len(leads) / events if events else None,
-        "false_alarms_per_round": (alerts - len(leads)) / len(rounds) if rounds else None,
-        "median_warning_seconds": float(np.median(leads)) if leads else None,
-    }
-
-
-def evaluate(signal, items):
-    rounds = defaultdict(list)
-    ids = []
-    for item in items:
-        if item["year"] != 2026 or item.get("reviewed") is not True:
-            continue
-        ids.append(item["fight"])
-        labels = marks(item["fight"], item["video"])
-        warnings = defaultdict(list)
-        for n, t, _, x in windows(signal, item):
-            pred = signal.predict(x)
-            for key in ("possible", "attempt"):
-                alarms = warnings[n, key]
-                if pred[key] >= 0.5 and (not alarms or t - alarms[-1] >= 10):
-                    alarms.append(t)
-        for n, (start, end) in enumerate(item["rounds"], 1):
-            for key in ("possible", "attempt"):
-                truth = [m["t"] for m in labels if m["label"] == key and start <= m["t"] < end]
-                rounds[key].append((warnings[n, key], truth))
-                rounds[key + "_baseline"].append((list(np.arange(start, end, 30)), truth))
-                if key == "attempt":
-                    rounds["possible_before_attempt"].append((warnings[n, "possible"], truth))
-    return {"fights": ids, **{key: metrics(v) for key, v in rounds.items()}}
+        return {"status": "experimental · untrained"}
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["train", "scan"])
-    action = parser.parse_args().action
-    try:
-        result = (train if action == "train" else scan)(Signal(), manifest())
-        if action == "train":
-            save(ROOT / "vision_report.json", result)
-        print(json.dumps(result, indent=2))
-    except (ValueError, OSError, KeyError) as e:
-        parser.error(str(e))
+    argparse.ArgumentParser(description=__doc__).parse_args()  # library module: --help only

@@ -15,7 +15,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.http_guard import refuse, refused
-from scripts.ufc_feedback import contact_active
 from scripts.ufc_reproduce import verdict
 from ufc_analyzer.vision import agreement, gates
 from ufc_analyzer.vision.danger import HORIZON
@@ -222,8 +221,14 @@ def g2(report):
     if not report or "protocols" not in report:
         return gate("G2", "Each position beats a simple baseline", "not yet", "No position report yet.")
     rows, verdicts = [], []
+    supported = report.get("supported_classes")
+    if supported is None:
+        supported = sorted({cls for p in report["protocols"].values() for cls in p.get("g2", {})})
     for proto, p in report["protocols"].items():
-        for cls, v in p.get("g2", {}).items():
+        scores = p.get("g2", {})
+        if proto in ("fight", "fighter") and scores.keys() != set(supported):
+            verdicts.append(None)
+        for cls, v in scores.items():
             rows.append([proto, cls, v["best_baseline"], v["delta_f1"], ci(v["ci"]), v["verdict"]])
             verdicts.append({"pass": "passed", "below margin": "failed"}.get(v["verdict"], "inconclusive"))
     if not rows:
@@ -242,7 +247,7 @@ def g2(report):
         "G2",
         "Each position beats a simple baseline",
         holdout_status(report["protocols"], verdicts),
-        f"Supported classes: {', '.join(report.get('supported_classes', [])) or 'none'}.",
+        f"Supported classes: {', '.join(supported) or 'none'}.",
         [block],
     )
 
@@ -392,7 +397,7 @@ def build(data=DATA):
     return {
         "market": market(data),
         "gates": [g1(position, data), g2(position), g3(danger), g4(fs), g5(data)],
-        "consistency": agreement.consistency(list(contact_active().values())),
+        "consistency": agreement.consistency(agreement.read_rows(data / "labels" / "contact.jsonl")),
         "limits": list(DOES_NOT_SHOW),
     }
 
@@ -408,6 +413,10 @@ def write_static(out, data=DATA):
         shutil.copy(UI / f, out / f)
     (out / "proof.data.js").write_text(script(data))
     return out
+
+
+class Server(ThreadingHTTPServer):
+    request_queue_size = 128  # the default of 5 resets a burst of simultaneous requests
 
 
 def handler(data):
@@ -446,7 +455,7 @@ def main(argv=None):
     ap.add_argument(
         "--static",
         action="store_true",
-        help="write data/proof/ (always that folder; --data only picks the reports it reads) instead of serving",
+        help="write data/proof/ (always that folder; --data selects the inputs) instead of serving",
     )
     ap.add_argument("--data", type=Path, default=DATA)
     ap.add_argument("--port", type=int, default=8770)
@@ -454,7 +463,7 @@ def main(argv=None):
     if args.static:
         print(f"wrote {write_static(DATA / 'proof', args.data)}")
         return 0
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), handler(args.data))
+    server = Server(("127.0.0.1", args.port), handler(args.data))
     print(f"http://127.0.0.1:{args.port}/")
     try:
         server.serve_forever()

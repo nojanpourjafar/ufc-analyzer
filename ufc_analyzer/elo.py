@@ -50,10 +50,8 @@ def run_elo(fights: pd.DataFrame, k: float = 32.0) -> tuple[np.ndarray, EloModel
     result = fights["result"].to_numpy(dtype=float)
     probs = np.empty(len(fights))
     start = 0
-    while start < len(fights):
-        end = start
-        while end < len(fights) and dates[end] == dates[start]:
-            end += 1
+    boundaries = np.flatnonzero(dates[1:] != dates[:-1]) + 1
+    for end in [*boundaries, len(fights)]:
         for i in range(start, end):
             probs[i] = model.win_prob(a[i], b[i])
         for i in range(start, end):

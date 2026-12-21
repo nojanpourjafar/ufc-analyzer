@@ -145,16 +145,16 @@ class PositionModel:
             p = POSITIONS[int(pos[i].argmax())]
             positions.append(p)
             if p == "apart":
-                controls.append("none"), confidence.append(float(pos[i].max()))
-                continue
-            if ctrl is None:
+                control, conf = "none", float(pos[i].max())
+            elif ctrl is None:
                 controls.append(None), confidence.append(0.0)
                 continue
-            conf = float(ctrl[i].max())
+            else:
+                control, conf = CONTROLS[int(ctrl[i].argmax())], float(ctrl[i].max())
+                if conf - np.sort(ctrl[i])[-2] <= 1e-12:
+                    control = None
             confidence.append(conf)
-            controls.append(
-                CONTROLS[int(ctrl[i].argmax())] if identity_ok[i] and conf >= self.threshold else None
-            )
+            controls.append(control if identity_ok[i] and conf >= self.threshold else None)
         return positions, controls, np.array(confidence)
 
     def save(self, folder, config, data_hash):
@@ -226,8 +226,11 @@ def data_hash(matrix: Matrix, rows):
     return h.hexdigest()
 
 
-def read_labels(path):
-    """Active founder labels: undone rows removed, blind repeats left out, person source only."""
-    live = [r for r in labels.live(path) if r["source"] == "person"]
+def read_labels(path, *, require_window=False):
+    """Active founder labels: undone rows removed, blind repeats left out, person source only.
+
+    Consumers of the label's window times pass require_window so a row without both times is skipped.
+    """
+    live = [r for r in labels.live(path, require_window=require_window) if r["source"] == "person"]
     active = labels.latest(live)  # an undone relabel falls back to the earlier label
     return [r for r in active.values() if not labels.is_blind(r)]

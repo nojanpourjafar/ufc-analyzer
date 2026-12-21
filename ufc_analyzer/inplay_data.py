@@ -4,6 +4,7 @@ import json
 import shutil
 import sqlite3
 import time
+from contextlib import closing
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 from urllib.error import HTTPError, URLError
@@ -93,16 +94,16 @@ def get(c, url, refresh=False, **params):
 
 
 def fetch():
-    c = db()
-    for url in (RESULTS_URL, EVENTS_URL, STATS_URL):
-        url = url.replace("/main/", f"/{REVISION}/")
-        file = ROOT / url.rsplit("/", 1)[1]
-        raw = get(c, url, True)
-        if not raw.startswith(b"EVENT,"):
-            raise ValueError("unexpected CSV schema")
-        temp = file.with_suffix(".part")
-        temp.write_bytes(raw)
-        temp.replace(file)
+    with closing(db()) as c:
+        for url in (RESULTS_URL, EVENTS_URL, STATS_URL):
+            url = url.replace("/main/", f"/{REVISION}/")
+            file = ROOT / url.rsplit("/", 1)[1]
+            raw = get(c, url, True)
+            if not raw.startswith(b"EVENT,"):
+                raise ValueError("unexpected CSV schema")
+            temp = file.with_suffix(".part")
+            temp.write_bytes(raw)
+            temp.replace(file)
 
 
 def stamp(value):
@@ -141,35 +142,35 @@ def match(c, day, a, b):
 def espn(year, refresh=False):
     if year >= 2027:
         raise ValueError("2027 and later are reserved")
-    c = db()
-    result = json.loads(get(c, SCHEDULE, refresh, dates=f"{year}0101-{year}1231", limit=200))
-    if len(result["events"]) >= 200:
-        raise ValueError("schedule may be truncated")
-    for event in result["events"]:
-        for fight in event["competitions"]:
-            names = [(x.get("athlete") or {}).get("displayName") for x in fight["competitors"]]
-            if len(names) != 2 or not all(names):
-                continue
-            key = f"{event['id']}/competitions/{fight['id']}"
-            plays = []
-            page = 1
-            while True:
-                try:
-                    body = json.loads(get(c, ESPN + key + "/plays", refresh, page=page, limit=1000))
-                except HTTPError as e:
-                    if e.code != 404:
-                        raise
-                    break
-                plays.extend(body["items"])
-                if page >= body.get("pageCount", 1):
-                    break
-                page += 1
-            with c:
-                c.execute(
-                    "replace into fights values(?,?,?,?,?)",
-                    (key, event["date"][:10], *names, json.dumps(plays)),
-                )
-    print(c.execute("select count(*),sum(plays!='[]') from fights").fetchone())
+    with closing(db()) as c:
+        result = json.loads(get(c, SCHEDULE, refresh, dates=f"{year}0101-{year}1231", limit=200))
+        if len(result["events"]) >= 200:
+            raise ValueError("schedule may be truncated")
+        for event in result["events"]:
+            for fight in event["competitions"]:
+                names = [(x.get("athlete") or {}).get("displayName") for x in fight["competitors"]]
+                if len(names) != 2 or not all(names):
+                    continue
+                key = f"{event['id']}/competitions/{fight['id']}"
+                plays = []
+                page = 1
+                while True:
+                    try:
+                        body = json.loads(get(c, ESPN + key + "/plays", refresh, page=page, limit=1000))
+                    except HTTPError as e:
+                        if e.code != 404:
+                            raise
+                        break
+                    plays.extend(body["items"])
+                    if page >= body.get("pageCount", 1):
+                        break
+                    page += 1
+                with c:
+                    c.execute(
+                        "replace into fights values(?,?,?,?,?)",
+                        (key, event["date"][:10], *names, json.dumps(plays)),
+                    )
+        print(c.execute("select count(*),sum(plays!='[]') from fights").fetchone())
 
 
 def pages(c, path, refresh=False, **params):
@@ -187,18 +188,19 @@ def pages(c, path, refresh=False, **params):
 
 
 def catalog(refresh=False):
-    c = db()
-    get(c, API + "/historical/cutoff", True)
-    for series in SERIES:
-        for history, path in [(1, "/historical/markets"), (0, "/markets")]:
-            for page in pages(c, path, refresh, series_ticker=series):
-                with c:
-                    for m in page["markets"]:
-                        if m["ticker"].startswith(series + "-"):
-                            c.execute(
-                                "replace into markets values(?,?,?)", (m["ticker"], history, json.dumps(m))
-                            )
-    print(c.execute("select count(*) from markets").fetchone()[0], "contracts")
+    with closing(db()) as c:
+        get(c, API + "/historical/cutoff", True)
+        for series in SERIES:
+            for history, path in [(1, "/historical/markets"), (0, "/markets")]:
+                for page in pages(c, path, refresh, series_ticker=series):
+                    with c:
+                        for m in page["markets"]:
+                            if m["ticker"].startswith(series + "-"):
+                                c.execute(
+                                    "replace into markets values(?,?,?)",
+                                    (m["ticker"], history, json.dumps(m)),
+                                )
+        print(c.execute("select count(*) from markets").fetchone()[0], "contracts")
 
 
 def candle(row):
@@ -249,31 +251,31 @@ def collect(c, ticker, start, stop, prints=False):
 
 
 def snapshot(ticker, ids=None):
-    c = db()
-    if ticker.split("-")[0] not in SERIES:
-        raise ValueError("expected UFC ticker")
-    url = API + "/markets/" + quote(ticker, safe="")
-    urls = [url, url + "/orderbook"]
-    if ids:
-        event, bout, athlete = ids.split(",")
-        if not all(x.isdigit() for x in (event, bout, athlete)):
-            raise ValueError("numeric ESPN IDs required")
-        base = ESPN + event + "/competitions/" + bout
-        urls.extend([base + "/plays?limit=1000", base + "/competitors/" + athlete + "/statistics"])
-    for resource in urls:
-        start = time.monotonic()
-        payload = json.loads(get(c, resource, True))
-        if resource == url:
-            m = payload["market"]
-            view = {
-                k: m.get(k)
-                for k in ("ticker", "status", "yes_bid_dollars", "yes_ask_dollars", "updated_time")
-            }
-            view.update(received=time.time(), request_ms=round((time.monotonic() - start) * 1000))
-            tmp = ROOT / "snapshot.tmp"
-            tmp.write_text(json.dumps(view))
-            tmp.replace(ROOT / "snapshot.json")
-        print("recorded", resource)
+    with closing(db()) as c:
+        if ticker.split("-")[0] not in SERIES:
+            raise ValueError("expected UFC ticker")
+        url = API + "/markets/" + quote(ticker, safe="")
+        urls = [url, url + "/orderbook"]
+        if ids:
+            event, bout, athlete = ids.split(",")
+            if not all(x.isdigit() for x in (event, bout, athlete)):
+                raise ValueError("numeric ESPN IDs required")
+            base = ESPN + event + "/competitions/" + bout
+            urls.extend([base + "/plays?limit=1000", base + "/competitors/" + athlete + "/statistics"])
+        for resource in urls:
+            start = time.monotonic()
+            payload = json.loads(get(c, resource, True))
+            if resource == url:
+                m = payload["market"]
+                view = {
+                    k: m.get(k)
+                    for k in ("ticker", "status", "yes_bid_dollars", "yes_ask_dollars", "updated_time")
+                }
+                view.update(received=time.time(), request_ms=round((time.monotonic() - start) * 1000))
+                tmp = ROOT / "snapshot.tmp"
+                tmp.write_text(json.dumps(view))
+                tmp.replace(ROOT / "snapshot.json")
+            print("recorded", resource)
 
 
 def depth_history(c, ticker, max_gap=5):

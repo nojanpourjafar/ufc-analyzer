@@ -34,7 +34,7 @@ def serve():
         server.source = None
         server.video_lock = Lock()
         servers.append(server)
-        Thread(target=server.serve_forever, daemon=True).start()
+        Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         return server
 
     yield start
@@ -47,10 +47,12 @@ def call(server, path, data=None, headers=None, raw=None):
     body = raw if raw is not None else None if data is None else json.dumps(data).encode()
     h = {"Origin": "http://" + server.host, **(headers or {})}
     conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
-    conn.request("GET" if body is None else "POST", path, body=body, headers=h)
-    r = conn.getresponse()
-    out = r.read()
-    conn.close()
+    try:
+        conn.request("GET" if body is None else "POST", path, body=body, headers=h)
+        r = conn.getresponse()
+        out = r.read()
+    finally:
+        conn.close()
     try:
         out = json.loads(out)
     except ValueError:
@@ -507,7 +509,7 @@ def test_main_label_and_contact_modes_build_their_fight(tmp_path, monkeypatch, c
         def serve_forever(self):
             raise KeyboardInterrupt
 
-    monkeypatch.setattr(screen, "ThreadingHTTPServer", Server)
+    monkeypatch.setattr(screen, "Server", Server)
     for argv in (["--label", "f", "--repeat"], ["--label", "f"], ["--contact"]):
         monkeypatch.setattr(screen.sys, "argv", ["ringside", *argv, "--paper-dir", str(tmp_path)])
         screen.main()

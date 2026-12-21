@@ -1,13 +1,12 @@
 """Synthetic visual inputs exercise the pipeline only, never prediction quality."""
 
 import json
-import sqlite3
-from contextlib import closing
 
 import numpy as np
 import pytest
 
 from scripts import ufc_feedback as feedback
+from ufc_analyzer.vision.dataset import load_index
 
 
 @pytest.fixture(autouse=True)
@@ -36,89 +35,37 @@ def test_keyboard_and_queue(tmp_path):
         mark("f", "../a.mp4", 1, "p")
 
 
-def test_real_espn_offsets_require_unedited_rounds(tmp_path):
-    item = {"fight": "600053312/competitions/401762880", "year": 2025, "rounds": [[0, 300], [361, 661]]}
-    plays = [
-        {
-            "period": {"number": 2},
-            "type": {"id": "5", "text": "Round Start"},
-            "wallclock": "2025-04-26T22:56:52Z",
-        },
-        {
-            "period": {"number": 2},
-            "type": {"id": "16", "text": "Submission Attempt"},
-            "wallclock": "2025-04-26T22:58:26Z",
-        },
-    ]
-    with closing(sqlite3.connect(tmp_path / "archive.sqlite")) as c:
-        c.execute("create table fights(id,day,plays)")
-        c.execute("insert into fights values(?,?,?)", (item["fight"], "2025-04-26", json.dumps(plays)))
-        c.commit()
-    assert feedback.weak_attempts(item) == []
-    assert feedback.weak_attempts({**item, "continuous": True}) == [455]
-    with pytest.raises(ValueError, match="year"):
-        feedback.weak_attempts({**item, "year": 2024})
-
-
 def test_duplicate_fight_content_and_future_locked(tmp_path):
     folder = tmp_path / "videos"
-    a = {"fight": "1", "video": "a.mp4", "year": 2025, "rounds": [[0, 10]]}
+    index = folder / "index.json"
+    a = {
+        "fight_id": "1",
+        "path": "a.mp4",
+        "date": "2025-01-01",
+        "athlete_ids": ["a", "b"],
+        "source": "local",
+        "license": "private",
+        "start_offset": 0,
+    }
     for name in ["a.mp4", "b.mp4"]:
         (folder / name).write_bytes(b"same footage")
-    for updates in (
-        {"year": 2027},
-        {"year": 2026, "video": "b.mp4"},
-        {"year": 2026, "video": "b.mp4", "fight": "2"},
+    index.write_text(json.dumps([a]))
+    assert load_index(index)[0]["fight_id"] == "1"
+    for updates, reason in (
+        ({"fight_id": "2", "date": "2027-01-01"}, "sealed"),
+        ({"date": "2026-01-01", "path": "b.mp4"}, "Duplicate fight"),
+        ({"date": "2026-01-01", "path": "b.mp4", "fight_id": "2"}, "Duplicate video"),
     ):
-        (folder / "index.json").write_text(json.dumps([a, {**a, **updates}]))
-        with pytest.raises(ValueError):
-            feedback.manifest()
+        index.write_text(json.dumps([a, {**a, **updates}]))
+        with pytest.raises(ValueError, match=reason):
+            load_index(index)
 
 
-def test_one_to_one_warnings():
-    assert feedback.metrics([([0, 2, 30], [5, 41]), ([], [])]) == {
-        "rounds": 2,
-        "events": 2,
-        "alerts": 3,
-        "precision": 1 / 3,
-        "recall": 0.5,
-        "false_alarms_per_round": 1,
-        "median_warning_seconds": 5,
-    }
-
-
-def test_train_and_holdout(tmp_path, monkeypatch):
-    cv2 = pytest.importorskip("cv2")
-    items = []
-    for i in [0, 1]:
-        name = f"v{i}.avi"
-        video = tmp_path / "videos" / name
-        writer = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*"MJPG"), 2.5, (64, 64))
-        assert writer.isOpened()
-        try:
-            for j in range(30):
-                writer.write(np.full((64, 64, 3), 8 * j + i, np.uint8))
-        finally:
-            writer.release()
-        items.append({"video": name, "fight": name, "year": 2025 + i, "reviewed": True, "rounds": [[0, 12]]})
-        feedback.mark(name, name, 0.5, "f")
-        feedback.mark(name, name, 1.9, "p")
-        feedback.mark(name, name, 2.0, "a")
-        feedback.mark(name, name, 3.2, "1")
-        feedback.mark(name, name, 3.3, "b")
-    feedback.mark("v1.avi", "v1.avi", 7.1, "p")
-    (tmp_path / "videos/index.json").write_text(json.dumps(items))
-    signal = feedback.Signal()
-    signal.net = object()
-    monkeypatch.setattr(
-        feedback, "mobilenet_features", lambda net, frame: np.array([1.0, frame.mean() / 100])
+def test_legacy_mobilenet_model_is_never_loaded(tmp_path):
+    (tmp_path / "vision_model.json").write_text(
+        json.dumps({"centers": {"possible": {"yes": [1.0], "no": [0.0]}}})
     )
-    report = feedback.train(signal, feedback.manifest())
-    assert report["train_fights"] == ["v0.avi"]
-    assert report["support"]["possible"] == {"yes": 1, "no": 1}
-    assert report["support"]["threat_side"] == {"A": 1, "B": 1}
-    assert report["held_out"]["fights"] == ["v1.avi"]
-    assert report["held_out"]["possible"]["events"] == 2
-    assert report["held_out"]["attempt_baseline"]["events"] == 1
-    assert feedback.scan(signal, items)["queued"] >= 1
-    assert not feedback.queue("v1.avi", "v1.avi")
+    (tmp_path / "mobilenet.onnx").write_bytes(b"not a model")
+    signal = feedback.Signal()
+    assert signal(np.zeros((8, 8, 3), np.uint8), 0.0) == {"status": "experimental · untrained"}
+    assert not hasattr(feedback, "mobilenet_features")

@@ -2,7 +2,7 @@
 
 python -m scripts.ufc_doctor [--json] [--data DIR]    (DIR also from UFC_DATA_DIR)
 
-Exit code 1 only when a check FAILs.
+Exit code 1 only when a check FAILs. Checks that need private footage or model files WARN on a clean clone.
 """
 
 import argparse
@@ -16,6 +16,7 @@ import socket
 import sqlite3
 import sys
 import time
+from contextlib import closing
 from pathlib import Path
 from zipfile import BadZipFile
 
@@ -24,6 +25,7 @@ OK, WARN, FAIL = "OK", "WARN", "FAIL"
 SERIES = {"winner": "KXUFCFIGHT", "method": "KXUFCMOV"}
 PORTS = {8765: "contact labeler / ringside", 8770: "accuracy page", 8790: "demo server"}
 MIN_FREE_GB = 10
+PRIVATE = " (needs your own footage/model)"  # not in the repo: WARN on a clean clone, never a failure
 
 
 def sha256(path):
@@ -64,11 +66,10 @@ def check_models(data):
     for name, want in sorted(recorded.items()):
         path = data / "models" / name / "end2end.onnx"
         if not path.is_file():
-            level = FAIL if name == "rtmo-s" else WARN  # rtmo-s is the default pose model
             yield (
-                level,
+                WARN,
                 f"model {name}",
-                "end2end.onnx missing",
+                "end2end.onnx missing" + PRIVATE,
                 f"restore data/models/{name}/ (see docs/LICENSES.md)",
             )
         elif sha256(path) != want:
@@ -86,7 +87,7 @@ def check_models(data):
         yield (
             WARN,
             "position model",
-            "data/models/position/pilot.json missing",
+            "data/models/position/pilot.json missing" + PRIVATE,
             "python -m scripts.ufc_train_position",
         )
     else:
@@ -99,7 +100,7 @@ def check_archive(data):
         yield FAIL, "archive", "data/archive.sqlite missing", "python scripts/ufc_inplay.py catalog"
         return
     try:
-        with sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True) as db:
+        with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as db:
             for kind, series in SERIES.items():
                 (n,) = db.execute(
                     "select count(*) from markets where ticker like ?", (series + "-%",)
@@ -116,7 +117,7 @@ def check_pose(data):
         yield (
             WARN,
             "pose caches",
-            "data/videos/index.json missing, no fights indexed",
+            "data/videos/index.json missing, no fights indexed" + PRIVATE,
             "add footage and an index",
         )
         return
@@ -124,30 +125,54 @@ def check_pose(data):
         fights = json.loads(index_path.read_text())
         import numpy as np
 
-        from scripts.ufc_ringside import pose_cache
-        from ufc_analyzer.vision.pipeline import TRACKER_VERSION
+        from ufc_analyzer.vision.pipeline import POSE_ROW, TRACKER_VERSION
     except (ValueError, ImportError) as exc:
         yield WARN, "pose caches", f"cannot check: {exc}", "fix the index / install the vision extra"
         return
+    model_hash = None
     for item in fights:
         fight = item.get("fight_id")
         fix = f"python scripts/ufc_fightvision.py cache {fight}"
-        try:  # the page's own key; the cache lives under this data dir, not the working directory
-            name, key, _ = pose_cache(item, index_path.parent)
-            with np.load(data / "pose" / name.name, allow_pickle=False) as npz:
-                found = npz["key"].item() == key and len(npz["rows"]) > 0
+        try:
+            if model_hash is None:
+                model_hash = sha256(data / "models" / "rtmo-s" / "end2end.onnx")
+            live = item.get("live")
+            # Match pipeline._cache's key without opening its working-directory cache.
+            key = json.dumps(
+                [
+                    TRACKER_VERSION,
+                    item.get("sha256") or sha256(index_path.parent / item["path"]),
+                    model_hash,
+                    None,
+                    np.asarray(item["boxes"], dtype=float).tolist(),
+                    live,
+                    item.get("boxes_at", live[0][0] + 3),
+                ],
+                allow_nan=False,
+            )
+            name = hashlib.sha256(key.encode()).hexdigest() + ".npz"
+            with np.load(data / "pose" / name, allow_pickle=False) as npz:
+                rows = npz["rows"]
+                found = (
+                    npz["key"].item() == key and rows.dtype == POSE_ROW and rows.ndim == 1 and len(rows) > 0
+                )
         except (OSError, EOFError, BadZipFile, ValueError, KeyError, IndexError, TypeError):
             found = False  # missing video or cache file, or a damaged cache: it does not count
         if found:
             yield OK, f"pose {fight}", f"cache built for tracker v{TRACKER_VERSION}", ""
         else:
-            yield WARN, f"pose {fight}", f"no cache for tracker v{TRACKER_VERSION}", fix
+            yield WARN, f"pose {fight}", f"no cache for tracker v{TRACKER_VERSION}" + PRIVATE, fix
 
 
 def check_labels(data):
     path = data / "labels" / "contact.jsonl"
     if not path.is_file():
-        yield WARN, "labels", "contact.jsonl missing", "python -m scripts.ufc_ringside --contact --open"
+        yield (
+            WARN,
+            "labels",
+            "contact.jsonl missing" + PRIVATE,
+            "python -m scripts.ufc_ringside --contact --open",
+        )
     else:
         try:
             from ufc_analyzer.vision import labels
@@ -176,7 +201,7 @@ def check_labels(data):
         yield (
             WARN,
             "audit.json",
-            "missing",
+            "missing" + PRIVATE,
             "python -m scripts.ufc_train_position (freezes the audit windows)",
         )
     except ValueError:
@@ -190,7 +215,7 @@ def check_templates(data):
         yield (
             WARN,
             "score-bug templates",
-            "missing: the graphic reader is off",
+            "missing: the graphic reader is off" + PRIVATE,
             "rebuild data/models/broadcast_templates.npz",
         )
 
@@ -212,7 +237,7 @@ def check_disk(data):
 def check_e2e(data):
     runs = sorted((data / "e2e").glob("*.json"), key=lambda p: p.stat().st_mtime)
     if not runs:
-        yield WARN, "e2e evidence", "no run recorded", "python -m scripts.ufc_e2e"
+        yield WARN, "e2e evidence", "no run recorded" + PRIVATE, "python -m scripts.ufc_e2e"
     else:
         days = (time.time() - runs[-1].stat().st_mtime) / 86400
         yield OK, "e2e evidence", f"{len(runs)} run(s), newest {runs[-1].name} ({days:.1f} d old)", ""

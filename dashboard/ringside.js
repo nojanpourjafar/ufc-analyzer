@@ -114,12 +114,16 @@ function renderPaper(){
 function rewound(to){ // a jump back starts a fresh ledger session on the server
   if(d?.replay&&to<offset-1)fetch("/paper/rewind",{method:"POST",body:JSON.stringify({o:Math.floor(to)})}).then(r=>r.json()).then(r=>{if(!r.error){d.paper=r;renderPaper();}}).catch(()=>{});
 }
+let paperBusy=false;  // one ledger post at a time: a double key press must not buy twice
 async function paperPost(path,body){
+  if(paperBusy)return;
+  paperBusy=true;
   try{
     const r=await (await fetch(path,{method:"POST",body:JSON.stringify({...body,o:Math.floor(offset)})})).json();
     if(r.error)return say(r.error);
     d.paper=r;renderPaper();return true;
   }catch{say("Could not reach the paper ledger");}
+  finally{paperBusy=false;}
 }
 async function buy(list){
   if(!d||d.review)return;
@@ -128,6 +132,7 @@ async function buy(list){
   if(await paperPost("/paper/buy",{side:row.side,list,qty:10}))say("Paper buy filled at the ask");
 }
 async function sellAll(){
+  if(paperBusy)return say("Sell-all blocked while a paper order is pending. Try again once it finishes.");
   if(!d?.paper?.positions.length)return say("No open paper positions");
   if(await paperPost("/paper/sellall",{}))say("Paper positions closed at the bid");
 }
@@ -481,14 +486,14 @@ async function saveNow(key,text,market,label,cap){
   if(name&&!cap.ready)return say("Video is still cueing · key ignored, press again");
   if(name&&(key||label)){
     const t=cap.t,fix=key==="a"||key==="b";
-    // a fighter edit names the newest label this tab saved for this clip, so another tab's row is never touched
+    // a fighter edit can only extend this tab's revision history for this label
     const own=fix&&marks.findLast(x=>x.saved&&!x.market&&x.id&&x.video===name&&x.fight===cap.fight);
     if(fix&&!own)return say("Mark a moment first");
     try{
-      const r=await (await fetch(label?"/ringside/mark":"/mark",{method:"POST",body:JSON.stringify(label?{label,o:cap.o,t,video:name}:{key,t,video:name,...(fix&&{id:own.id})})})).json();
+      const r=await (await fetch(label?"/ringside/mark":"/mark",{method:"POST",body:JSON.stringify(label?{label,o:cap.o,t,video:name}:{key,t,video:name,...(fix&&{id:own.id,expect:own.rev})})})).json();
       if(r.error){say(r.error);return;}
       m.text+=" · saved at "+t.toFixed(1)+"s";m.saved=true;m.t=t;m.id=r.id;m.rev=r.rev||0;
-      if(key==="a"||key==="b"){m.edit=true;m.key=key;m.prev=r.prev||null;} // the server edits the newest label and says who it had before
+      if(fix){m.edit=true;m.key=key;m.prev=r.prev||null;}
     }catch{say("Could not reach local labels");return;}
   }else m.text+=" · this session only";
   marks.push(m);renderMarks();say(m.text);

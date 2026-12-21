@@ -7,8 +7,9 @@ def test_figure_renders_both_themes_with_one_announced():
     html = picture("calibration", 'Curves "a" & b')
     assert "<picture" not in html and "<source" not in html
     assert html.count("<img") == 2
-    assert 'class="fig-light" src="figures/calibration-light.png" alt="Curves &quot;a&quot; &amp; b"' in html
-    assert 'class="fig-dark" src="figures/calibration-dark.png" alt="" aria-hidden="true"' in html
+    assert 'class="fig-light" src="figures/calibration-light.png" alt=""' in html
+    assert 'class="fig-dark" src="figures/calibration-dark.png" alt=""' in html
+    assert html.count('aria-label="Curves &quot;a&quot; &amp; b"') == 1
     assert html.count('loading="lazy"') == 2
 
 
@@ -22,7 +23,11 @@ def test_theme_attribute_and_os_both_pick_the_image():
     assert ':root:not([data-theme="light"]) .figure .fig-dark' in CSS
 
 
-def test_scroller_is_focusable_only_when_it_overflows():
+def test_scroller_is_focusable_without_javascript():
+    assert 'tabindex="0"' in picture("bankroll", "Cumulative profit")
+
+
+def test_scroller_is_focusable_only_when_it_overflows_with_javascript():
     assert "f.scrollWidth > f.clientWidth) f.tabIndex = 0" in THEME_JS
     assert 'removeAttribute("tabindex")' in THEME_JS
 

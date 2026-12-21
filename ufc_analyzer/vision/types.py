@@ -20,7 +20,7 @@ class Frame:
     t: float  # seconds from the start of the source
     image: np.ndarray  # BGR, height x width x 3
     round: int | None = None
-    clock: float | None = None  # active seconds elapsed in the round, when known
+    clock: float | None = None  # seconds ELAPSED in the round (not left; see Bug.elapsed), when known
 
 
 @dataclass(frozen=True)

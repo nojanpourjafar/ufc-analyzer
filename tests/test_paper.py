@@ -178,3 +178,14 @@ def test_legacy_rows_load_and_duplicate_close_is_ignored(tmp_path):
     led = paper.Ledger(tmp_path, "damaged")
     assert led.positions() == {}
     assert led.summary({})["pnl"] == 0.58
+
+
+def test_single_contract_fee_at_cent_boundary():
+    from decimal import Decimal
+
+    # The exact fee is just above one cent, before rounding intermediate products.
+    price = Decimal("0.1726731646460114281008537720")
+    assert replay_fee(price) == paper.fee(1, price) == 0.02
+    for cents in range(1, 100):
+        expected = 0.01 if cents <= 17 or cents >= 83 else 0.02
+        assert replay_fee(cents / 100) == paper.fee(1, cents / 100) == expected

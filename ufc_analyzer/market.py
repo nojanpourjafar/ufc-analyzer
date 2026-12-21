@@ -33,7 +33,7 @@ def name_key(name: str) -> str:
 def attach_odds(scored: pd.DataFrame, odds: pd.DataFrame, max_days: int = 1) -> pd.DataFrame:
     """Return the fights in `scored` that have odds, with dec_a, dec_b (decimal odds) and p_market.
 
-    Matched on both fighters' names and a date within max_days (time zones shift event dates).
+    Match both fighters' names and the closest date within max_days. Drop conflicting closest quotes.
     """
     o = odds.assign(
         key=[frozenset((name_key(r), name_key(b))) for r, b in zip(odds["red"], odds["blue"])],
@@ -44,11 +44,14 @@ def attach_odds(scored: pd.DataFrame, odds: pd.DataFrame, max_days: int = 1) -> 
         key=[frozenset((name_key(a), name_key(b))) for a, b in zip(scored["fighter_a"], scored["fighter_b"])]
     )
     m = s.merge(o, on="key", how="inner")
-    m = m[(m["date"] - m["odds_date"]).abs() <= pd.Timedelta(days=max_days)]
-    m = m.drop_duplicates(subset=["date", "fighter_a", "fighter_b"])
+    fight = ["date", "fighter_a", "fighter_b"]
+    distance = (m["date"] - m["odds_date"]).abs()
+    closest = distance.groupby([m[col] for col in fight]).transform("min")
+    m = m[(distance == closest) & (closest <= pd.Timedelta(days=max_days))]
     a_is_red = m["fighter_a"].map(name_key) == m["red_key"]
     dec_red, dec_blue = american_to_decimal(m["red_odds"]), american_to_decimal(m["blue_odds"])
     m = m.assign(dec_a=np.where(a_is_red, dec_red, dec_blue), dec_b=np.where(a_is_red, dec_blue, dec_red))
+    m = m.drop_duplicates(subset=[*fight, "dec_a", "dec_b"]).drop_duplicates(subset=fight, keep=False)
     m["p_market"] = no_vig_prob(m["dec_a"], m["dec_b"])
     return m.drop(columns=["key", "red_key", "odds_date", "red_odds", "blue_odds"]).reset_index(drop=True)
 

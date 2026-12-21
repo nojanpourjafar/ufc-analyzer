@@ -53,6 +53,10 @@ def in_round_inputs(events, t):
     return np.concatenate(([(t % ROUND) / ROUND], last, cum))
 
 
+def _sigmoid(z):
+    return 1 / (1 + np.exp(-np.maximum(z, -700)))  # exp(710) overflows; the clip only touches p < 1e-304
+
+
 def _logit(p):
     p = min(max(p, 1e-6), 1 - 1e-6)  # a certain win would otherwise be log(0)
     return float(np.log(p / (1 - p)))
@@ -130,18 +134,18 @@ class StateModel:
         if frame.clock is not None and frame.round is not None and self.events is not None and self.inround:
             t = (frame.round - 1) * ROUND + frame.clock
             u, z = in_round_inputs(self.events, t), _logit(win0)
-            win0 = 1 / (1 + np.exp(-in_round_logit(z, u, self.inround)))
+            win0 = _sigmoid(in_round_logit(z, u, self.inround))
             for i, kind in enumerate(KINDS):
                 if u[1 + i]:
                     v = u.copy()
                     v[1 + i] = 0
-                    pp = 100 * (win0 - 1 / (1 + np.exp(-in_round_logit(z, v, self.inround))))
+                    pp = 100 * (win0 - _sigmoid(in_round_logit(z, v, self.inround)))
                     n = int(u[1 + i])
                     reasons.append(f"{n} {kind}{'s' if n > 1 else ''} in last {WINDOW} s: {pp:+.0f} pp")
         used = self.use_perception and self.shift is not None and perception.position_trained
         if used:
             z = _logit(win0) + self.shift(perception)
-            moved = 1 / (1 + np.exp(-z)) - win0
+            moved = _sigmoid(z) - win0
             win0 += moved
             reasons.append(f"video: {100 * moved:+.0f} pp")
         # trained = every input in use is real: stats up to the current round are in, and video only if used.

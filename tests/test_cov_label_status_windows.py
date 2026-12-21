@@ -61,7 +61,7 @@ def index(tmp_path):
 
 def test_main_lists_stale_fights_and_exits_nonzero(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(uw, "load_index", lambda path: [{"fight_id": "f1"}, {"fight_id": "f2", "boxes": 1}])
-    monkeypatch.setattr(uw, "read_labels", lambda path: [])
+    monkeypatch.setattr(uw, "read_labels", lambda path, **_: [])
     monkeypatch.setattr(uw, "load_tracks", lambda item, pose: None)
     rc = uw.main(
         [*index(tmp_path), "--out", str(tmp_path), "--labels", str(tmp_path / "l.jsonl"), "--fight", "f1"]
@@ -74,5 +74,5 @@ def test_main_lists_stale_fights_and_exits_nonzero(tmp_path, monkeypatch, capsys
 @pytest.mark.parametrize("fights", [[]])
 def test_main_with_nothing_indexed_succeeds(tmp_path, monkeypatch, fights):
     monkeypatch.setattr(uw, "load_index", lambda path: fights)
-    monkeypatch.setattr(uw, "read_labels", lambda path: [])
+    monkeypatch.setattr(uw, "read_labels", lambda path, **_: [])
     assert uw.main([*index(tmp_path), "--out", str(tmp_path), "--labels", str(tmp_path / "l.jsonl")]) == 0

@@ -113,6 +113,43 @@ h3.sub-h { font-size: 15px; font-weight: 600; margin: 20px 0 8px; }
 .game .track { flex: none; height: 8px; }
 .result { font-size: 14px; font-weight: 600; }
 
+/* home: focal main event, compact lineup, track-record strip */
+.hero { padding: 32px 0 0; }
+.status { margin: 12px 0 0; font-size: 14px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.focal { background: var(--surface-1); border: 1px solid var(--border); border-radius: 14px; padding: 24px 32px;
+  display: grid; gap: 12px; }
+.focal-h { font-size: 13px; font-weight: 600; margin: 0; color: var(--link); }
+.focal-h span { color: var(--text-secondary); font-weight: 400; margin-left: 8px; }
+.focal .matchup { font-size: 24px; letter-spacing: -0.01em; }
+.focal-pick { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; color: var(--text-secondary); }
+.focal-pick .big { font-size: 56px; line-height: 1; font-weight: 700; letter-spacing: -0.03em; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.focal-pick b { color: var(--text-primary); }
+.cmp { display: grid; grid-template-columns: 72px 1fr 48px; align-items: center; gap: 12px; font-size: 14px; max-width: 560px; }
+.cmp-l { color: var(--text-secondary); }
+.cmp-v { text-align: right; font-variant-numeric: tabular-nums; }
+.cmp .track { height: 8px; background: var(--grid); }
+.cmp-cap { margin: 8px 0 6px; }
+.lineup-cap { margin: -4px 0 8px; }
+.fill.mkt { background: var(--text-primary); }
+.fill.elo { background: var(--axis); }
+.cmp-none { margin: 0; }
+.lineup-h { font-size: 15px; font-weight: 600; margin: 32px 0 8px; }
+.lineup-head, .row { display: grid; grid-template-columns: 1fr 64px 64px; gap: 8px; align-items: baseline; }
+.lineup-head { font-size: 12px; color: var(--text-secondary); padding: 0 0 4px; border-bottom: 1px solid var(--grid); }
+.lineup-head span + span, .row-p { text-align: right; font-variant-numeric: tabular-nums; }
+.lineup { list-style: none; margin: 0; padding: 0; }
+.row { padding: 12px 0; border-bottom: 1px solid var(--grid); font-size: 15px; }
+.row-wc { display: block; font-size: 12px; color: var(--text-secondary); }
+.row-p { font-weight: 600; }
+.row-m details { margin-top: 4px; }
+.no-mkt.lineup-head, .lineup.no-mkt .row { grid-template-columns: 1fr 64px; }
+.row-m .edge { margin-top: 4px; }
+.strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 24px; margin: 0; }
+.strip div { border-top: 1px solid var(--grid); padding-top: 12px; }
+.strip dt { font-size: 13px; color: var(--text-secondary); }
+.strip dd:nth-of-type(1) { margin: 4px 0; font-size: 28px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.strip dd + dd { margin: 0; font-size: 13px; color: var(--text-secondary); }
+
 /* tables */
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--grid); font-size: 14px; }
@@ -228,10 +265,20 @@ footer { border-top: 1px solid var(--border); margin-top: 48px; }
   .tile { padding: 12px 14px; }
   .tile .value { font-size: 22px; }
   .tile .headline { font-size: 16px; }
+  .hero { padding-top: 16px; }
+  .focal { padding: 16px; }
+  .focal .matchup { font-size: 19px; }
+  .focal-pick .big { font-size: 44px; }
+  .cmp { grid-template-columns: 64px 1fr 40px; gap: 8px; }
+  .lineup-head, .row { grid-template-columns: 1fr 52px 52px; }
+  .no-mkt.lineup-head, .lineup.no-mkt .row { grid-template-columns: 1fr 52px; }
+  .strip { gap: 16px; }
   h1 { font-size: 27px; }
-  .topbar-inner { gap: 10px; padding: 0 12px; }
+  .topbar { position: static; }
+  .topbar-inner { gap: 10px; padding: 6px 12px; height: auto; flex-wrap: wrap; }
   .brand-text { display: none; }
-  .nav { -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent); mask-image: linear-gradient(90deg, #000 88%, transparent); padding-right: 18px; }
+  .nav { order: 3; width: 100%; flex-wrap: wrap; overflow: visible; }
+  .theme-toggle { order: 4; }  /* after the nav, as in the DOM, so Tab order matches what is seen */
   .mu-controls input { min-width: 0; width: 100%; }
   .card { padding: 14px; }
   th, td { padding: 8px 4px; font-size: 13px; }
@@ -302,9 +349,9 @@ def page(
 <body>
 <div class="viz-root">
 <header class="topbar"><div class="topbar-inner">
-<a class="brand" href="index.html"><span class="brand-dot"></span><span class="brand-text">UFC fight predictions</span></a>
+<a class="brand" href="index.html" aria-label="UFC fight predictions, home"><span class="brand-dot"></span><span class="brand-text">UFC fight predictions</span></a>
 <nav class="nav" aria-label="Site">{links}</nav>
-<button class="theme-toggle" type="button" id="theme-toggle" aria-label="Switch between light and dark">Theme</button>
+<button class="theme-toggle" type="button" id="theme-toggle">Theme</button>
 </div></header>
 <main>
 {body}

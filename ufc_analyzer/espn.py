@@ -21,35 +21,65 @@ def get_json(url: str, timeout: float = 30) -> dict:
         return json.load(resp)
 
 
+def _complete_bout(comp: dict) -> bool:
+    if not isinstance(comp, dict) or not str(comp.get("id") or "").strip():
+        return False
+    fighters = comp.get("competitors")
+    if not isinstance(fighters, list) or len(fighters) != 2:
+        return False
+    for fighter in fighters:
+        if not isinstance(fighter, dict) or not isinstance(fighter.get("athlete"), dict):
+            return False
+        name = fighter["athlete"].get("displayName")
+        if not isinstance(name, str) or not name.strip():
+            return False
+    return True
+
+
 def parse_card(scoreboard: dict) -> pd.DataFrame:
     """One row per fight on the events in the scoreboard. bout_order counts up to the main event."""
+    if not isinstance(scoreboard, dict):
+        raise TypeError("ESPN scoreboard is not a JSON object")
     rows = []
-    for event in scoreboard.get("events", []):
-        for order, comp in enumerate(event.get("competitions", [])):
-            fighters = sorted(comp.get("competitors", []), key=lambda c: c.get("order", 0))
-            if len(fighters) != 2:
-                continue
+    for event in scoreboard.get("events") or []:
+        event_id = event.get("id")
+        competitions = event.get("competitions", [])
+        # Dropping just one bout could make an event in progress look safe to predict.
+        if (
+            event_id is None
+            or not isinstance(competitions, list)
+            or not all(map(_complete_bout, competitions))
+        ):
+            print(f"ESPN skipped incomplete event {event.get('name', '')!r} (ID {event_id!r})")
+            continue
+        for order, comp in enumerate(competitions):
+            fighters = sorted(comp["competitors"], key=lambda c: c.get("order", 0))
+            ids = [str(c.get("id") or "").strip() or None for c in fighters]
             rows.append(
                 {
-                    "event_id": str(event["id"]),
+                    "event_id": str(event_id),
                     "event": event.get("name", ""),
-                    "fight_id": str(comp["id"]),
-                    "start": pd.Timestamp(comp.get("date") or event["date"]),
+                    "fight_id": str(comp["id"]).strip(),
+                    "start": comp.get("date") or event.get("date"),
                     "weight_class": comp.get("type", {}).get("abbreviation", ""),
                     "fighter_1": fighters[0]["athlete"]["displayName"],
                     "fighter_2": fighters[1]["athlete"]["displayName"],
-                    "id_1": str(fighters[0]["id"]),
-                    "id_2": str(fighters[1]["id"]),
+                    "id_1": ids[0],
+                    "id_2": ids[1],
                     "state": comp.get("status", {}).get("type", {}).get("state", ""),
                     "bout_order": order,
                 }
             )
-    return pd.DataFrame(rows, columns=CARD_COLUMNS)
+    card = pd.DataFrame(rows, columns=CARD_COLUMNS)
+    card["start"] = pd.to_datetime(card["start"], format="mixed", utc=True, errors="coerce")
+    return card
 
 
-def parse_moneylines(odds: dict) -> dict[str, float]:
+def parse_moneylines(odds: dict | None) -> dict[str, float]:
     """{ESPN athlete id: American moneyline} from DraftKings; a feed that names no provider is taken as is."""
-    for item in odds.get("items", []):
+    if not isinstance(odds, dict):
+        return {}
+    for item in odds.get("items") or []:
         name = (item.get("provider") or {}).get("name") or "DraftKings"
         if "draftkings" not in name.lower().replace(" ", ""):
             continue
@@ -72,7 +102,7 @@ def fetch_card() -> pd.DataFrame:
     for f in card.itertuples():
         try:
             lines = parse_moneylines(get_json(ODDS_URL.format(event=f.event_id, fight=f.fight_id)))
-        except (OSError, ValueError):
+        except (OSError, ValueError, TypeError, AttributeError, OverflowError):
             lines = {}  # odds are optional: the picks don't depend on them
         ml1.append(lines.get(f.id_1, float("nan")))
         ml2.append(lines.get(f.id_2, float("nan")))

@@ -1,10 +1,9 @@
 import json
-import pickle
 from pathlib import Path
 from types import SimpleNamespace
 
 import pandas as pd
-from test_doctor import stand_in_pose_model, tree
+from test_doctor import tree
 from test_py_fixes import pick
 from test_ringside import fight
 
@@ -44,7 +43,8 @@ def test_append_first_pick_once_per_batch(tmp_path):
 def test_region_presence_does_not_verify_overlap(tmp_path, monkeypatch, capsys):
     items = [{"fight_id": fid, "live": [(0, 150)]} for fid in ufc_containment.CONTACT]
     for item in items:
-        (tmp_path / f"f_{item['fight_id']}.pkl").write_bytes(pickle.dumps(item))
+        cache = {"fight": item["fight_id"], "boxes": [], "live": item["live"], "frames": []}
+        ufc_containment._save_cache(tmp_path / f"f_{item['fight_id']}.npz", cache)
     monkeypatch.setattr(ufc_containment, "load_index", lambda path: items)
     monkeypatch.setattr(ufc_containment, "replay", lambda data: [(0, (True, ["lost", "lost"]))])
     ufc_containment.score(tmp_path)
@@ -54,7 +54,6 @@ def test_region_presence_does_not_verify_overlap(tmp_path, monkeypatch, capsys):
 
 
 def test_doctor_relative_archive(tmp_path, monkeypatch):
-    stand_in_pose_model(tmp_path, monkeypatch)
     tree(tmp_path)
     monkeypatch.chdir(tmp_path)
     assert [row[0] for row in ufc_doctor.check_archive(Path("."))] == ["OK", "OK"]

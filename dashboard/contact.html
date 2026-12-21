@@ -138,6 +138,7 @@ function draw() {
   if (view.item) sessionStorage.setItem("draft", JSON.stringify({key: view.item.key, choice}));
 }
 function pick(field, value) {
+  if (saving) return;
   choice[field] = typeof value === "boolean" ? value : choice[field] === value ? null : value;
   draw();
 }
@@ -231,13 +232,15 @@ async function submit() {
   status("Saving…");
   const slow = setTimeout(() => status("Saving… still waiting for the server"), 3000);
   try {
+    const submitted = {position: choice.position, control: choice.control || "none"};
     const next = await post("/save", {
-      key: view.item.key, position: choice.position, control: choice.control || "none",
+      key: view.item.key, ...submitted,
       submission: choice.x, false_alarm: choice.f,
       attacker: choice.x ? choice.attacker : null, sub_type: choice.x ? choice.sub_type : null, request_id: choice.rid
     });
+    undoId = null;
     sessionStorage.removeItem("draft");
-    last = {position: choice.position, control: choice.control || "none"};
+    last = submitted;
     sessionStorage.setItem("last", JSON.stringify(last));
     show(next);
     status("Saved");
@@ -245,10 +248,11 @@ async function submit() {
     fail("Save", error, submit);
   } finally { clearTimeout(slow); saving = false; $("enter").removeAttribute("aria-disabled"); }
 }
+let undoId;  // kept across retries so a timed-out undo that did land is not applied twice
 async function undo() {
   if (saving) return;
   saving = true;
-  try { sessionStorage.removeItem("draft"); show(await post("/undo", {request_id: id()})); status("Undone"); }
+  try { sessionStorage.removeItem("draft"); undoId ||= id(); show(await post("/undo", {request_id: undoId})); undoId = null; status("Undone"); }
   catch (error) { fail("Undo", error, undo); }
   finally { saving = false; }
 }
@@ -271,6 +275,7 @@ for (const [k, v] of Object.entries(EXTRA)) add("extra", k, k.toUpperCase() + " 
 $("enter").onclick = submit;
 $("undo").onclick = undo;
 $("same").onclick = () => {
+  if (saving) return;
   if (!last) return status("Nothing to repeat yet");
   Object.assign(choice, last);
   draw();

@@ -12,6 +12,7 @@ import json
 import math
 import os
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 import numpy as np
 from scipy.optimize import minimize
@@ -32,9 +33,13 @@ SOURCES = ("person", "result", "pbp")
 def write_atomic(path, text):
     """Write beside the target then replace, so a crash never leaves a truncated file."""
     path = Path(path)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text)
-    os.replace(tmp, path)
+    with NamedTemporaryFile("w", dir=path.parent, delete=False) as tmp:
+        try:
+            tmp.write(text)
+            tmp.close()
+            os.replace(tmp.name, path)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
 
 
 def active(round_number, clock, length=ROUND_SECONDS):
@@ -99,6 +104,7 @@ def founder_events(path):
                 "source": "person",
                 "axis": "video",
             }
+            | ({"sha256": r["sha256"]} if r.get("sha256") else {})
         )
     return out
 
@@ -124,14 +130,14 @@ def pbp_events(fight, plays):
 
 
 def result_event(fight, round_number, minutes, length=ROUND_SECONDS):
-    """minutes is the results file's cumulative time (5-minute rounds); re-expressed on this fight's own round length."""
-    clock = minutes * 60.0 - (round_number - 1) * ROUND_SECONDS
-    if round_number < 1 or not 0.0 <= clock <= length:
+    """The results file already includes the actual minutes of completed rounds."""
+    t = minutes * 60.0
+    if round_number < 1 or not active(round_number, 0, length) <= t <= round_number * length:
         raise ValueError(f"fight {fight}: finish at {minutes} min is outside round {round_number}")
     return {
         "fight": fight,
         "kind": "finish",
-        "t": active(round_number, clock, length),
+        "t": t,
         "attacker": None,
         "source": "result",
         "axis": "active",
@@ -139,9 +145,14 @@ def result_event(fight, round_number, minutes, length=ROUND_SECONDS):
 
 
 def attempt_times(events, fight, merge=15.0):
-    """Attempt moments for one fight: pbp attempts plus the finish unless an attempt just preceded it."""
+    """Attempt moments for one fight, collapsing weak timestamps and finishes preceded by an attempt."""
     ev = [e for e in events if e["fight"] == fight and e["axis"] == "active"]
-    times = sorted(e["t"] for e in ev if e["kind"] == "attempt")
+    times = []
+    # shortcut: weak timestamps within two seconds of the first count once, revisit with attempt IDs.
+    for t in sorted(e["t"] for e in ev if e["kind"] == "attempt" and e.get("source") == "pbp"):
+        if not times or t - times[-1] > 2:
+            times.append(t)
+    times.extend(e["t"] for e in ev if e["kind"] == "attempt" and e.get("source") != "pbp")
     for e in ev:
         if e["kind"] == "finish" and not any(0 <= e["t"] - t <= merge for t in times):
             times.append(e["t"])
@@ -152,14 +163,12 @@ def attempt_target(a, times, horizon=HORIZON):
     return any(a < t <= a + horizon for t in times)
 
 
-def finish_target(a, finish, horizon=HORIZON):
-    return finish is not None and a < finish <= a + horizon
-
-
 def possible_label(row, founder):
     """Match the exact labeled interval. Unlabeled windows are never negatives."""
     for e in founder:
         if (e["fight"], e["t0"], e["t1"]) == (row["fight"], row.get("t0"), row.get("t1")):
+            if e.get("sha256") and row.get("sha256") and e["sha256"] != row["sha256"]:
+                continue  # a mark made on other footage never matches by time alone
             return e["kind"] == "possible"
     return None
 
@@ -239,7 +248,9 @@ class DangerStage:
         none = Danger(perception.t, self.horizon, None, None, None)
         probs, ctrl = perception.position_probs, perception.control_probs
         rc = self.clock_of(perception.t) if self.clock_of else None
-        if not self.trained or probs is None or ctrl is None or rc is None:
+        if not self.trained or not probs or ctrl is None or rc is None:
+            return none
+        if not np.isfinite([*rc, *probs.values(), *ctrl]).all():
             return none
         if rc[0] != self.round:  # training resets Dwell per round on active seconds
             self.dwell, self.round = Dwell(), rc[0]
@@ -322,15 +333,17 @@ def alert_starts(rows, scores, tau, horizon=HORIZON):
 
 def score_fight(rows, scores, tau, times, horizon=HORIZON):
     starts = alert_starts(rows, scores, tau, horizon)
-    true = sum(any(s < t <= s + horizon for t in times) for s in starts)
-    warns = [
-        min(t - s for s in starts if s < t <= s + horizon)
-        for t in times
-        if any(s < t <= s + horizon for s in starts)
-    ]
+    # Match the oldest eligible alert first, since it expires first.
+    warns, i = [], 0
+    for t in times:
+        while i < len(starts) and starts[i] + horizon < t:
+            i += 1
+        if i < len(starts) and starts[i] < t:
+            warns.append(t - starts[i])
+            i += 1
     return {
         "alerts": len(starts),
-        "true_alerts": true,
+        "true_alerts": len(warns),
         "attempts": len(times),
         "warned": len(warns),
         "warning": warns,

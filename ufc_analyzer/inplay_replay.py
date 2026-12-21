@@ -2,21 +2,18 @@
 
 from bisect import bisect_right
 from collections import defaultdict
-from decimal import ROUND_CEILING, Decimal
 from math import isfinite
 
 import numpy as np
 
+from . import paper
 from .inplay import metrics
 
 DELAYS = (0, 5, 10, 15, 20, 30, 45, 60, 90)
 
 
 def fee(price):
-    price = Decimal(str(price))
-    if not 0 < price < 1:
-        raise ValueError("invalid contract price")
-    return float((price * (1 - price) * Decimal("0.07")).quantize(Decimal("0.01"), rounding=ROUND_CEILING))
+    return paper.fee(1, price)
 
 
 class Book:

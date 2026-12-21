@@ -9,10 +9,13 @@ Frames are the 25 frozen timestamps per fight; CONTACT lists the hand-labelled c
 """
 
 import bisect
+import json
 import math
-import pickle
+import os
 import sys
 from pathlib import Path
+from tempfile import NamedTemporaryFile
+from zipfile import BadZipFile
 
 import numpy as np
 
@@ -24,6 +27,7 @@ from ufc_analyzer.vision.dataset import INDEX, load_index
 from ufc_analyzer.vision.types import Frame
 
 SIZE = (640, 360)
+DETECTION = np.dtype([("box", "f8", (4,)), ("joints", "f4", (17, 3)), ("score", "f8")])
 # Hand-labelled contact frames among each fight's 25 frozen timestamps (93 in all; the other 107 are apart).
 CONTACT = {
     "401817810": "5-9 12-19",
@@ -50,6 +54,71 @@ def frozen_times(live):
     return [ts[math.floor(i * (len(ts) - 1) / 24)] for i in range(25)]
 
 
+def _save_cache(path, data):
+    frames = data["frames"]
+    metadata = json.dumps({key: data[key] for key in ("fight", "boxes", "live")}, allow_nan=False)
+    temporary = None
+    try:
+        with NamedTemporaryFile(dir=path.parent, delete=False) as out:
+            temporary = Path(out.name)
+            np.savez(
+                out,
+                metadata=np.frombuffer(metadata.encode("utf-8"), dtype=np.uint8),
+                times=np.array([t for t, _, _ in frames], dtype=np.float64),
+                sizes=np.array([(len(jpg), len(found)) for _, jpg, found in frames], dtype=np.int64).reshape(
+                    -1, 2
+                ),
+                images=np.frombuffer(b"".join(jpg for _, jpg, _ in frames), dtype=np.uint8),
+                detections=np.array([person for _, _, found in frames for person in found], dtype=DETECTION),
+            )
+        os.replace(temporary, path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def _load_cache(path):
+    if not path.exists() and path.with_suffix(".pkl").exists():
+        raise ValueError(f"Legacy pickle cache is unsupported: {path.with_suffix('.pkl')}. Run record again.")
+    try:
+        with np.load(path, allow_pickle=False) as archive:
+            metadata, times, sizes, images, detections = (
+                archive[key] for key in ("metadata", "times", "sizes", "images", "detections")
+            )
+        if (
+            metadata.dtype != np.uint8
+            or metadata.ndim != 1
+            or times.dtype != np.float64
+            or times.ndim != 1
+            or not np.isfinite(times).all()
+            or sizes.dtype != np.int64
+            or sizes.shape != (len(times), 2)
+            or images.dtype != np.uint8
+            or images.ndim != 1
+            or detections.dtype != DETECTION
+            or detections.ndim != 1
+        ):
+            raise ValueError
+        data = json.loads(metadata.tobytes())
+        if not isinstance(data, dict) or data.keys() != {"fight", "boxes", "live"}:
+            raise ValueError
+        frames = []
+        image_start = person_start = 0
+        for t, (jpg_size, person_count) in zip(times, sizes, strict=True):
+            image_end = image_start + int(jpg_size)
+            person_end = person_start + int(person_count)
+            if not (image_start < image_end <= len(images) and person_start <= person_end <= len(detections)):
+                raise ValueError
+            people = [(b, j, float(s)) for b, j, s in detections[person_start:person_end]]
+            frames.append((float(t), images[image_start:image_end].tobytes(), people))
+            image_start, person_start = image_end, person_end
+        if (image_start, person_start) != (len(images), len(detections)):
+            raise ValueError
+        return dict(data, frames=frames)
+    except (BadZipFile, EOFError, KeyError, TypeError, ValueError) as exc:
+        raise ValueError(f"Invalid containment cache: {path}. Run record again in a new folder.") from exc
+
+
 def record(folder):
     import cv2
     from onnxruntime import InferenceSession
@@ -57,7 +126,7 @@ def record(folder):
     session = InferenceSession(str(pose.DEFAULT_MODEL), providers=["CPUExecutionProvider"])
     Path(folder).mkdir(parents=True, exist_ok=True)
     for item in load_index(INDEX):  # one fight, one decode at a time
-        target = Path(folder) / f"f_{item['fight_id']}.pkl"
+        target = Path(folder) / f"f_{item['fight_id']}.npz"
         if target.exists():
             continue
         cap = cv2.VideoCapture(str(Path("data/videos") / item["path"]))
@@ -81,9 +150,7 @@ def record(folder):
                     )
                 )
         saved = {"fight": item["fight_id"], "boxes": item["boxes"], "live": item["live"], "frames": frames}
-        with open(f"{target}.tmp", "wb") as out:
-            pickle.dump(saved, out)
-        Path(f"{target}.tmp").replace(target)
+        _save_cache(target, saved)
         print(item["fight_id"], len(frames), flush=True)
 
 
@@ -131,8 +198,7 @@ def score(folder):
     parts = []
     for item in load_index(INDEX):
         fid = item["fight_id"]
-        with open(Path(folder) / f"f_{fid}.pkl", "rb") as fh:
-            data = pickle.load(fh)
+        data = _load_cache(Path(folder) / f"f_{fid}.npz")
         rows = [r for r in replay(data) if r[1] is not None]
         starts = [r[0] for r in rows]
         contact = indices(CONTACT[fid])

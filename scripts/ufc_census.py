@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from ufc_analyzer.vision.danger import write_atomic
 from ufc_analyzer.vision.dataset import INDEX, load_index
 from ufc_analyzer.vision.pose import DEFAULT_MODEL, PoseTracker
 from ufc_analyzer.vision.types import Frame
@@ -100,7 +101,8 @@ def main(argv=None):
         result = census(item, PoseTracker(item["boxes"], DEFAULT_MODEL), frames(item))
         print(result, flush=True)
         results.append(result)
-    Path("data/census.json").write_text(json.dumps(results, indent=2) + "\n")
+    Path("data").mkdir(exist_ok=True)
+    write_atomic("data/census.json", json.dumps(results, indent=2) + "\n")
 
 
 if __name__ == "__main__":

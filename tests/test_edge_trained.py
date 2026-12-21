@@ -57,22 +57,15 @@ def test_non_finite_features_never_become_a_confident_label(bad):
     model = PositionModel().fit(m, pos, ctrl)
     shared = m.shared.copy()
     shared[0, 0] = bad
-    try:
-        got, control, _ = model.predict(Matrix(shared, m.a, m.b, m.has_data))
-    except ValueError:
-        return
+    got, control, _ = model.predict(Matrix(shared, m.a, m.b, m.has_data))
     assert got[0] is None and control[0] is None
 
 
 def test_non_finite_training_features_are_refused():
     m, pos, ctrl, _ = matrix()
     m.shared[3, 2] = np.nan
-    model = PositionModel()
-    try:
-        model.fit(m, pos, ctrl)
-    except ValueError:
-        return
-    assert np.isfinite(model.position_probs(matrix()[0])).all()
+    with pytest.raises(ValueError, match="NaN or infinity"):
+        PositionModel().fit(m, pos, ctrl)
 
 
 def test_trained_swap_symmetry_on_asymmetric_data():
@@ -162,8 +155,6 @@ def test_one_fight_bootstrap_has_zero_width_so_nothing_can_pass():
 def test_horizon_boundary_is_open_at_the_start_and_closed_at_thirty_seconds():
     assert dg.attempt_target(100.0, [130.0]) and not dg.attempt_target(100.0, [130.001])
     assert not dg.attempt_target(100.0, [100.0])
-    assert dg.finish_target(0.0, 30.0) and not dg.finish_target(0.0, 30.001)
-    assert not dg.finish_target(0.0, None)
     rows = [{"round": 1, "active": 10.0}]
     assert dg.score_fight(rows, [1.0], 0.5, [40.0])["warned"] == 1
     assert dg.score_fight(rows, [1.0], 0.5, [40.5])["warned"] == 0

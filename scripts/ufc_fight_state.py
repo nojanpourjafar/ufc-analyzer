@@ -255,6 +255,8 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", default="data/fight_state_report.json")
     out = ap.parse_args().out  # parse before the long run so a bad flag fails at once
+    if not Path(out).parent.is_dir():
+        raise SystemExit(f"{Path(out).parent} does not exist: create the folder or pick another --out")
     report, weights = run()
     save_run(Path(out), report, weights)
     for k in ("state", "round_model", "elo_only"):

@@ -20,14 +20,26 @@ def run(body):
 const out={};
 let readyAt=-1e9,video={seeking:false,readyState:4,currentTime:0},name="A.mp4",offset=0,d=null,session="s";
 const say=m=>{out.said=m;return m;},renderMarks=()=>{},mmss=x=>String(x),marks=[];
-const posts=[];let labels=[],fail=null,n=0;
+const posts=[];let labels=[],fail=null;
 const find=b=>labels.find(x=>x.id===b.id);
 const post=async(market,b)=>{
   posts.push({market,...b});
   if(fail==="throw")throw new Error("down");
   if(fail)return{error:fail};
+  if(market)return{};
+  if(b.key==="p"){
+    const x={id:"L",video:b.video,fighter:null,rev:0};
+    labels.push(x);return x;
+  }
+  const x=find(b);
+  if(b.expect!==undefined&&x&&(x.rev??0)!==b.expect)return{error:"That mark was changed since"};
   if(b.key==="u")labels=labels.filter(x=>x.id!==b.id);
-  else if(find(b)){const x=find(b),prev=x.fighter;x.fighter=b.key==="n"?null:b.key.toUpperCase();return{...x,prev};}
+  else if(x){
+    const prev=x.fighter;
+    x.fighter=b.key==="n"?null:b.key.toUpperCase();
+    x.rev=(x.rev??0)+1;
+    return{...x,prev};
+  }
   return{};
 };
 const entry=(o)=>({id:"L",text:"",market:false,o:0,saved:true,video:"A.mp4",fight:"s",t:5,edit:false,rev:0,...o});
@@ -65,23 +77,53 @@ await undoTop(stack,post,"s");"""
 def test_fighter_edits_restore_exactly_including_unset():
     r = run(
         """
-labels=[{id:"L",video:"A.mp4",fighter:null}];
-const stack=[entry({})];
-// U, 1, (a market mark in between), 2, then two undos
-stack.push(entry({edit:true,key:"a",prev:null}));
-stack.push(entry({market:true,id:"M"}));
-stack.push(entry({edit:true,key:"b",prev:"A"}));
-labels[0].fighter="B";
-await undoTop(stack,post,"s");
+global.fetch=async(u,o)=>({json:()=>post(false,JSON.parse(o.body))});
+await save("p","mark");
+await save("a","first fighter");
+marks.push(entry({market:true,id:"M"}));
+await save("b","second fighter");
+await undoTop(marks,post,"s");
 out.f1=labels[0].fighter;
-await undoTop(stack,post,"s");
-await undoTop(stack,post,"s");
+await undoTop(marks,post,"s");
+await undoTop(marks,post,"s");
 out.f2=labels[0].fighter;
-out.left=stack.length;"""
+out.left=marks.length;
+await save("b","edit after undo");
+await undoTop(marks,post,"s");
+await undoTop(marks,post,"s");"""
     )
     assert r["out"]["f1"] == "A"
     assert r["out"]["f2"] is None
-    assert [p.get("key") for p in r["posts"]] == ["a", None, "n"]
+    assert [(p.get("key"), p.get("expect")) for p in r["posts"]] == [
+        ("p", None),
+        ("a", 0),
+        ("b", 1),
+        ("a", 2),
+        (None, None),
+        ("n", 3),
+        ("b", 4),
+        ("n", 5),
+        ("u", 6),
+    ]
+    assert r["out"]["left"] == 1
+    assert r["labels"] == []
+
+
+def test_two_undos_cannot_delete_a_mark_changed_by_another_tab():
+    r = run(
+        """
+global.fetch=async(u,o)=>({json:()=>post(false,JSON.parse(o.body))});
+await save("p","mark");
+await post(false,{key:"a",id:marks[0].id,expect:0});
+await save("b","stale fighter edit");
+out.edit=out.said;
+await undoTop(marks,post,"s");
+out.undo=await undoTop(marks,post,"s");
+out.left=marks.length;"""
+    )
+    assert r["labels"] == [{"id": "L", "video": "A.mp4", "fighter": "A", "rev": 1}]
+    assert "changed since" in r["out"]["edit"]
+    assert "Undo failed" in r["out"]["undo"]
     assert r["out"]["left"] == 1
 
 
@@ -136,6 +178,6 @@ await undoTop(marks,(m,b)=>fetch("/mark",{method:"POST",body:JSON.stringify(b)})
     )
     assert [(p["key"], p.get("id"), p.get("expect")) for p in r["posts"]] == [
         ("p", None, None),
-        ("a", "mine", None),
+        ("a", "mine", 0),
         ("n", "mine", 1),
     ]
