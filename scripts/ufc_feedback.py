@@ -331,6 +331,7 @@ SEED = 20261218
 CONTACT_POSITIONS = label_log.POSITIONS
 CONTACT_CONTROLS = label_log.CONTROLS
 CONTACT_FIELDS = ("fight", "sha256", "t0", "t1", "origin")
+BLIND_GAP = 40  # answers between a window and its blind repeat
 SUBMISSION_TYPES = ("choke", "arm lock", "leg lock", "other")
 
 
@@ -349,7 +350,20 @@ def audit_windows(entries, share=0.3, bins=10):
     """Random share of windows, stratified by fight and time bin. Frozen: never rebuilt once written."""
     path = ROOT / "labels" / "audit.json"
     if path.exists():
-        return json.loads(path.read_text())
+        frozen = json.loads(path.read_text())
+        shas = {e["fight_id"]: e["sha256"] for e in entries}
+        stale = sorted(
+            {
+                w["fight"]
+                for w in frozen["windows"]
+                if w.get("sha256", shas.get(w["fight"])) != shas.get(w["fight"]) and w["fight"] in shas
+            }
+        )
+        if stale:  # the file stays frozen; serving it would collect answers no gate can use
+            raise ValueError(
+                "frozen audit windows were made on other footage than the index holds: " + ", ".join(stale)
+            )
+        return frozen
     rng = random.Random(SEED)
     chosen = []
     for fight in sorted({w["fight"] for w in grid(entries)}):
@@ -437,7 +451,7 @@ def contact_plan(entries, scores=None):
         order = _by_contact(items, scores)
     # Move only late originals ahead of the last 39 other windows.
     repeats = set(audit["repeats"])
-    gap = 40
+    gap = BLIND_GAP
     if len(order) < gap:
         return order
     tail = [w for w in order if w["id"] not in repeats][1 - gap :]
@@ -510,7 +524,12 @@ def contact_next(plan):
     """Next unlabeled window in plan order; a blind repeat waits until its original is labeled."""
     rows = contact_live()
     done = label_log.latest(rows)
-    todo = (w for w in plan if w["key"] not in done and (not w["blind"] or w["id"] in done))
+    saved = {r["key"]: n for n, r in enumerate(rows)}  # a repeat is spaced against what was actually answered
+
+    def ready(w):
+        return w["id"] in saved and len(rows) - saved[w["id"]] >= BLIND_GAP if w["blind"] else True
+
+    todo = (w for w in plan if w["key"] not in done and ready(w))
     item, after = next(todo, None), next(todo, None)
 
     def view(w):

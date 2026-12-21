@@ -483,11 +483,15 @@ def contact_session():
     for e in entries:
         e["live"] = e.get("live") or []
     feedback.backup_marks()
+    try:
+        plan = feedback.contact_plan(entries, contact_scores(entries))
+    except ValueError as error:
+        raise SystemExit(f"Not serving the labeling session: {error}")
     return SimpleNamespace(
         contact=True,
         key="contact",
         names=[],
-        plan=feedback.contact_plan(entries, contact_scores(entries)),
+        plan=plan,
         fights={
             e["fight_id"]: {"path": INDEX.parent / e["path"], "names": e.get("names", e["athlete_ids"])}
             for e in entries

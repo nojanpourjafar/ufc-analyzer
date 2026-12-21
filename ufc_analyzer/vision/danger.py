@@ -104,6 +104,7 @@ def founder_events(path):
                 "source": "person",
                 "axis": "video",
             }
+            | ({"sha256": r["sha256"]} if r.get("sha256") else {})
         )
     return out
 
@@ -166,6 +167,8 @@ def possible_label(row, founder):
     """Match the exact labeled interval. Unlabeled windows are never negatives."""
     for e in founder:
         if (e["fight"], e["t0"], e["t1"]) == (row["fight"], row.get("t0"), row.get("t1")):
+            if e.get("sha256") and row.get("sha256") and e["sha256"] != row["sha256"]:
+                continue  # a mark made on other footage never matches by time alone
             return e["kind"] == "possible"
     return None
 
