@@ -102,6 +102,43 @@ h3.sub-h { font-size: 15px; font-weight: 600; margin: 20px 0 8px; }
 .game .track { flex: none; height: 8px; }
 .result { font-size: 14px; font-weight: 600; }
 
+/* home: focal main event, compact lineup, track-record strip */
+.hero { padding: 32px 0 0; }
+.status { margin: 12px 0 0; font-size: 14px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.focal { background: var(--surface-1); border: 1px solid var(--border); border-radius: 14px; padding: 24px 32px;
+  display: grid; gap: 12px; }
+.focal-h { font-size: 13px; font-weight: 600; margin: 0; color: var(--link); }
+.focal-h span { color: var(--text-secondary); font-weight: 400; margin-left: 8px; }
+.focal .matchup { font-size: 24px; letter-spacing: -0.01em; }
+.focal-pick { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; color: var(--text-secondary); }
+.focal-pick .big { font-size: 56px; line-height: 1; font-weight: 700; letter-spacing: -0.03em; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.focal-pick b { color: var(--text-primary); }
+.cmp { display: grid; grid-template-columns: 72px 1fr 48px; align-items: center; gap: 12px; font-size: 14px; max-width: 560px; }
+.cmp-l { color: var(--text-secondary); }
+.cmp-v { text-align: right; font-variant-numeric: tabular-nums; }
+.cmp .track { height: 8px; background: var(--grid); }
+.cmp-cap { margin: 8px 0 6px; }
+.lineup-cap { margin: -4px 0 8px; }
+.fill.mkt { background: var(--text-primary); }
+.fill.elo { background: var(--axis); }
+.cmp-none { margin: 0; }
+.lineup-h { font-size: 15px; font-weight: 600; margin: 32px 0 8px; }
+.lineup-head, .row { display: grid; grid-template-columns: 1fr 64px 64px; gap: 8px; align-items: baseline; }
+.lineup-head { font-size: 12px; color: var(--text-secondary); padding: 0 0 4px; border-bottom: 1px solid var(--grid); }
+.lineup-head span + span, .row-p { text-align: right; font-variant-numeric: tabular-nums; }
+.lineup { list-style: none; margin: 0; padding: 0; }
+.row { padding: 12px 0; border-bottom: 1px solid var(--grid); font-size: 15px; }
+.row-wc { display: block; font-size: 12px; color: var(--text-secondary); }
+.row-p { font-weight: 600; }
+.row-m details { margin-top: 4px; }
+.no-mkt.lineup-head, .lineup.no-mkt .row { grid-template-columns: 1fr 64px; }
+.row-m .edge { margin-top: 4px; }
+.strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 24px; margin: 0; }
+.strip div { border-top: 1px solid var(--grid); padding-top: 12px; }
+.strip dt { font-size: 13px; color: var(--text-secondary); }
+.strip dd:nth-of-type(1) { margin: 4px 0; font-size: 28px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.strip dd + dd { margin: 0; font-size: 13px; color: var(--text-secondary); }
+
 /* tables */
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--grid); font-size: 14px; }
@@ -217,10 +254,20 @@ footer { border-top: 1px solid var(--border); margin-top: 48px; }
   .tile { padding: 12px 14px; }
   .tile .value { font-size: 22px; }
   .tile .headline { font-size: 16px; }
+  .hero { padding-top: 16px; }
+  .focal { padding: 16px; }
+  .focal .matchup { font-size: 19px; }
+  .focal-pick .big { font-size: 44px; }
+  .cmp { grid-template-columns: 64px 1fr 40px; gap: 8px; }
+  .lineup-head, .row { grid-template-columns: 1fr 52px 52px; }
+  .no-mkt.lineup-head, .lineup.no-mkt .row { grid-template-columns: 1fr 52px; }
+  .strip { gap: 16px; }
   h1 { font-size: 27px; }
-  .topbar-inner { gap: 10px; padding: 0 12px; }
+  .topbar { position: static; }
+  .topbar-inner { gap: 10px; padding: 6px 12px; height: auto; flex-wrap: wrap; }
   .brand-text { display: none; }
-  .nav { -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent); mask-image: linear-gradient(90deg, #000 88%, transparent); padding-right: 18px; }
+  .nav { order: 3; width: 100%; flex-wrap: wrap; overflow: visible; }
+  .theme-toggle { order: 4; }  /* after the nav, as in the DOM, so Tab order matches what is seen */
   .mu-controls input { min-width: 0; width: 100%; }
   .card { padding: 14px; }
   th, td { padding: 8px 4px; font-size: 13px; }
@@ -234,129 +281,31 @@ footer { border-top: 1px solid var(--border); margin-top: 48px; }
 <body>
 <div class="viz-root">
 <header class="topbar"><div class="topbar-inner">
-<a class="brand" href="index.html"><span class="brand-dot"></span><span class="brand-text">UFC fight predictions</span></a>
+<a class="brand" href="index.html" aria-label="UFC fight predictions, home"><span class="brand-dot"></span><span class="brand-text">UFC fight predictions</span></a>
 <nav class="nav" aria-label="Site"><a href="index.html" class="active" aria-current="page">Next card</a><a href="ringside.html">Ringside</a><a href="record.html">Record</a><a href="rankings.html">Rankings</a><a href="matchup.html">Matchup</a><a href="timemachine.html">Time machine</a><a href="about.html">Case study</a></nav>
-<button class="theme-toggle" type="button" id="theme-toggle" aria-label="Switch between light and dark">Theme</button>
+<button class="theme-toggle" type="button" id="theme-toggle">Theme</button>
 </div></header>
 <main>
-<section class="hero"><div class="kicker">Next card</div><h1>UFC Fight Night: Rodriguez vs. Garcia</h1><p class="sub">Sat Jan 16, 5:00 PM ET &middot; 13 fights &middot; picks made 2026-12-14 14:29:08 UTC, before the first bell</p>
-<div class="tiles">
-<div class="tile"><div class="label">Backtest accuracy, 7,632 fights</div><div class="value">61.8%</div>
-<div class="delta">Elo alone 56.1% &middot; bookmakers 65.5%</div></div>
-<div class="tile"><div class="label">Live record</div><div class="value">7–5</div><div class="delta">58% of decided fights</div></div>
-
-</div></section>
-<section class="section"><div class="games"><article class="game">
-<div class="game-top"><span>Featherweight</span><span class=pill>Main event</span></div>
+<section class="hero"><h1>UFC Fight Night: Rodriguez vs. Garcia</h1><p class="sub">Sat Jan 16, 5:00 PM ET &middot; 13 fights</p><p class="status">7–5 live &middot; Backtest on 3,905 matched fights, 2010-03-21 to 2020-03-14 &middot; model 61.4% vs bookmakers 65.5%</p></section>
+<section class="section"><article class="focal"><h2 class="focal-h">Main event <span>Featherweight</span></h2>
 <div class="matchup">Yair Rodriguez<span class="vs">vs</span>Steve Garcia</div>
-<div class="pick"><span class="team-name">Steve Garcia</span><span class="big">52%</span><span class="label">to win</span></div>
-<div class="track"><div class="fill" style="width:51.8%"></div></div>
-<dl class="odds"><div><dt>Model</dt><dd>52%</dd></div><div><dt>Elo only</dt><dd>43%</dd></div>
-<div><dt>Market</dt><dd>–</dd></div></dl>
+<div class="focal-pick"><span class="big">52%</span><span>Model picks <b>Steve Garcia</b> to beat Yair Rodriguez</span></div>
+<p class="note cmp-cap">Chance Steve Garcia wins</p>
+<div class="cmp"><span class="cmp-l">Model</span><div class="track"><div class="fill " style="width:51.8%"></div></div><b class="cmp-v">52%</b></div><p class="note cmp-none">No line at prediction time</p><div class="cmp"><span class="cmp-l">Elo only</span><div class="track"><div class="fill elo" style="width:42.7%"></div></div><b class="cmp-v">43%</b></div>
 <p class="edge"><b>Yair Rodriguez</b>: higher Elo; younger</p><p class="edge"><b>Steve Garcia</b>: absorbs fewer strikes; more active</p>
-</article><article class="game">
-<div class="game-top"><span>Welterweight</span><span class=pill>Co-main</span></div>
-<div class="matchup">Daniel Rodriguez<span class="vs">vs</span>Roberto Soldić</div>
-<div class="pick"><span class="team-name">Roberto Soldić</span><span class="big">61%</span><span class="label">to win</span></div>
-<div class="track"><div class="fill" style="width:60.7%"></div></div>
-<dl class="odds"><div><dt>Model</dt><dd>61%</dd></div><div><dt>Elo only</dt><dd>35%</dd></div>
-<div><dt>Market</dt><dd>–</dd></div></dl>
-<p class="edge"><b>Daniel Rodriguez</b>: higher Elo; finishes more often</p><p class="edge"><b>Roberto Soldić</b>: younger; absorbs fewer strikes</p>
-</article><article class="game">
-<div class="game-top"><span>Welterweight</span></div>
-<div class="matchup">Geoff Neal<span class="vs">vs</span>Chris Curtis</div>
-<div class="pick"><span class="team-name">Geoff Neal</span><span class="big">59%</span><span class="label">to win</span></div>
-<div class="track"><div class="fill" style="width:59.0%"></div></div>
-<dl class="odds"><div><dt>Model</dt><dd>59%</dd></div><div><dt>Elo only</dt><dd>54%</dd></div>
-<div><dt>Market</dt><dd>–</dd></div></dl>
-<p class="edge"><b>Geoff Neal</b>: younger; higher Elo</p><p class="edge"><b>Chris Curtis</b>: lands more strikes</p>
-</article><article class="game">
-<div class="game-top"><span>Welterweight</span></div>
-<div class="matchup">Chidi Njokuani<span class="vs">vs</span>Ignacio Bahamondes</div>
-<div class="pick"><span class="team-name">Ignacio Bahamondes</span><span class="big">64%</span><span class="label">to win</span></div>
-<div class="track"><div class="fill" style="width:63.9%"></div></div>
-<dl class="odds"><div><dt>Model</dt><dd>64%</dd></div><div><dt>Elo only</dt><dd>56%</dd></div>
-<div><dt>Market</dt><dd>–</dd></div></dl>
-<p class="edge"><b>Chidi Njokuani</b>: longer reach; more accurate striking</p><p class="edge"><b>Ignacio Bahamondes</b>: younger; higher Elo</p>
-</article><article class="game">
-<div class="game-top"><span>Heavyweight</span></div>
-<div class="matchup">Ryan Spann<span class="vs">vs</span>Louie Sutherland</div>
-<div class="pick"><span class="team-name">Louie Sutherland</span><span class="big">50%</span><span class="label">to win</span></div>
-<div class="track"><div class="fill" style="width:50.4%"></div></div>
-<dl class="odds"><div><dt>Model</dt><dd>50%</dd></div><div><dt>Elo only</dt><dd>35%</dd></div>
-<div><dt>Market</dt><dd>–</dd></div></dl>
-<p class="edge"><b>Ryan Spann</b>: higher Elo; finishes more often</p><p class="edge"><b>Louie Sutherland</b>: more takedowns; absorbs fewer strikes</p>
-</article><article class="game">
-<div class="game-top"><span>Heavyweight</span></div>
-<div class="matchup">Kennedy Nzechukwu<span class="vs">vs</span>Elisha Ellison</div>
-<div class="pick"><span class="team-name">Kennedy Nzechukwu</span><span class="big">77%</span><span class="label">to win</span></div>
-<div class="track"><div class="fill" style="width:76.6%"></div></div>
-<dl class="odds"><div><dt>Model</dt><dd>77%</dd></div><div><dt>Elo only</dt><dd>58%</dd></div>
-<div><dt>Market</dt><dd>–</dd></div></dl>
-<p class="edge"><b>Kennedy Nzechukwu</b>: absorbs fewer strikes; higher Elo</p><p class="edge"><b>Elisha Ellison</b>: younger; better takedown defence</p>
-</article><article class="game">
-<div class="game-top"><span>Middleweight</span></div>
-<div class="matchup">Gilbert Urbina<span class="vs">vs</span>Robert Valentin</div>
-<div class="pick"><span class="team-name">Gilbert Urbina</span><span class="big">59%</span><span class="label">to win</span></div>
-<div class="track"><div class="fill" style="width:58.6%"></div></div>
-<dl class="odds"><div><dt>Model</dt><dd>59%</dd></div><div><dt>Elo only</dt><dd>50%</dd></div>
-<div><dt>Market</dt><dd>–</dd></div></dl>
-<p class="edge"><b>Gilbert Urbina</b>: lands more strikes; better strike defence</p><p class="edge"><b>Robert Valentin</b>: absorbs fewer strikes; better takedown defence</p>
-</article><article class="game">
-<div class="game-top"><span>Flyweight</span></div>
-<div class="matchup">Alden Coria<span class="vs">vs</span>Michael Aljarouj</div>
-<div class="pick"><span class="team-name">Alden Coria</span><span class="big">62%</span><span class="label">to win</span></div>
-<div class="track"><div class="fill" style="width:62.4%"></div></div>
-<dl class="odds"><div><dt>Model</dt><dd>62%</dd></div><div><dt>Elo only</dt><dd>60%</dd></div>
-<div><dt>Market</dt><dd>–</dd></div></dl>
-<p class="edge"><b>Alden Coria</b>: higher Elo; better strike defence</p><p class="edge"><b>Michael Aljarouj</b>: absorbs fewer strikes; finished less often</p>
-</article><article class="game">
-<div class="game-top"><span>Lightweight</span></div>
-<div class="matchup">Diego Ferreira<span class="vs">vs</span>MarQuel Mederos</div>
-<div class="pick"><span class="team-name">MarQuel Mederos</span><span class="big">64%</span><span class="label">to win</span></div>
-<div class="track"><div class="fill" style="width:64.3%"></div></div>
-<dl class="odds"><div><dt>Model</dt><dd>64%</dd></div><div><dt>Elo only</dt><dd>50%</dd></div>
-<div><dt>Market</dt><dd>–</dd></div></dl>
-<p class="edge"><b>Diego Ferreira</b>: absorbs fewer strikes; longer reach</p><p class="edge"><b>MarQuel Mederos</b>: younger; more accurate striking</p>
-</article><article class="game">
-<div class="game-top"><span>Lightweight</span></div>
-<div class="matchup">Magomed Zaynukov<span class="vs">vs</span>Piero Guaylupo</div>
-<div class="pick"><span class="team-name">Piero Guaylupo</span><span class="big">60%</span><span class="label">to win</span></div>
-<div class="track"><div class="fill" style="width:60.5%"></div></div>
-<dl class="odds"><div><dt>Model</dt><dd>60%</dd></div><div><dt>Elo only</dt><dd>45%</dd></div>
-<div><dt>Market</dt><dd>–</dd></div></dl>
-<p class="edge"><b>Magomed Zaynukov</b>: higher Elo; better UFC record</p><p class="edge"><b>Piero Guaylupo</b>: younger</p><div style="display:flex;gap:6px;flex-wrap:wrap"><span class="pill">Guaylupo: UFC debut</span></div>
-</article><article class="game">
-<div class="game-top"><span>Bantamweight</span></div>
-<div class="matchup">John Garza<span class="vs">vs</span>Toshiomi Kazama</div>
-<div class="pick"><span class="team-name">John Garza</span><span class="big">75%</span><span class="label">to win</span></div>
-<div class="track"><div class="fill" style="width:75.0%"></div></div>
-<dl class="odds"><div><dt>Model</dt><dd>75%</dd></div><div><dt>Elo only</dt><dd>56%</dd></div>
-<div><dt>Market</dt><dd>–</dd></div></dl>
-<p class="edge"><b>John Garza</b>: younger; higher Elo</p><p class="edge"><b>Toshiomi Kazama</b>: more takedowns; finishes more often</p>
-</article><article class="game">
-<div class="game-top"><span>Heavyweight</span></div>
-<div class="matchup">Steven Asplund<span class="vs">vs</span>Gokhan Saricam</div>
-<div class="pick"><span class="team-name">Steven Asplund</span><span class="big">68%</span><span class="label">to win</span></div>
-<div class="track"><div class="fill" style="width:68.3%"></div></div>
-<dl class="odds"><div><dt>Model</dt><dd>68%</dd></div><div><dt>Elo only</dt><dd>50%</dd></div>
-<div><dt>Market</dt><dd>–</dd></div></dl>
-<p class="edge"><b>Steven Asplund</b>: younger; lands more strikes</p><p class="edge"><b>Gokhan Saricam</b>: finishes more often</p>
-</article><article class="game">
-<div class="game-top"><span>W Strawweight</span></div>
-<div class="matchup">Sam Hughes<span class="vs">vs</span>Karolina Kowalkiewicz</div>
-<div class="pick"><span class="team-name">Sam Hughes</span><span class="big">67%</span><span class="label">to win</span></div>
-<div class="track"><div class="fill" style="width:67.3%"></div></div>
-<dl class="odds"><div><dt>Model</dt><dd>67%</dd></div><div><dt>Elo only</dt><dd>59%</dd></div>
-<div><dt>Market</dt><dd>–</dd></div></dl>
-<p class="edge"><b>Sam Hughes</b>: younger; higher Elo</p><p class="edge"><b>Karolina Kowalkiewicz</b>: lands more strikes; better takedown defence</p>
-</article></div>
+<p class="note">Picked 2026-12-14 14:29:08 UTC &middot; legacy forecast</p></article><h2 class="lineup-h">Rest of the card</h2><p class="note lineup-cap">Each percentage is the chance the bold fighter wins.</p><div class="lineup-head no-mkt" aria-hidden="true"><span>Fight</span><span>Model</span></div><ol class="lineup no-mkt"><li class="row"><div class="row-m"><span class="row-wc">Co-main &middot; Welterweight</span>Daniel Rodriguez<span class="vs">vs</span><b>Roberto Soldić</b> <div class="note">Picked 2026-12-14 14:29:08 UTC &middot; legacy forecast &middot; No line at prediction time</div><details><summary>Why</summary><p class="edge"><b>Daniel Rodriguez</b>: higher Elo; finishes more often</p><p class="edge"><b>Roberto Soldić</b>: younger; absorbs fewer strikes</p></details></div><span class="row-p">61%</span></li><li class="row"><div class="row-m"><span class="row-wc">Welterweight</span><b>Geoff Neal</b><span class="vs">vs</span>Chris Curtis <div class="note">Picked 2026-12-14 14:29:08 UTC &middot; legacy forecast &middot; No line at prediction time</div><details><summary>Why</summary><p class="edge"><b>Geoff Neal</b>: younger; higher Elo</p><p class="edge"><b>Chris Curtis</b>: lands more strikes</p></details></div><span class="row-p">59%</span></li><li class="row"><div class="row-m"><span class="row-wc">Welterweight</span>Chidi Njokuani<span class="vs">vs</span><b>Ignacio Bahamondes</b> <div class="note">Picked 2026-12-14 14:29:08 UTC &middot; legacy forecast &middot; No line at prediction time</div><details><summary>Why</summary><p class="edge"><b>Chidi Njokuani</b>: longer reach; more accurate striking</p><p class="edge"><b>Ignacio Bahamondes</b>: younger; higher Elo</p></details></div><span class="row-p">64%</span></li><li class="row"><div class="row-m"><span class="row-wc">Heavyweight</span>Ryan Spann<span class="vs">vs</span><b>Louie Sutherland</b> <div class="note">Picked 2026-12-14 14:29:08 UTC &middot; legacy forecast &middot; No line at prediction time</div><details><summary>Why</summary><p class="edge"><b>Ryan Spann</b>: higher Elo; finishes more often</p><p class="edge"><b>Louie Sutherland</b>: more takedowns; absorbs fewer strikes</p></details></div><span class="row-p">50%</span></li><li class="row"><div class="row-m"><span class="row-wc">Heavyweight</span><b>Kennedy Nzechukwu</b><span class="vs">vs</span>Elisha Ellison <div class="note">Picked 2026-12-14 14:29:08 UTC &middot; legacy forecast &middot; No line at prediction time</div><details><summary>Why</summary><p class="edge"><b>Kennedy Nzechukwu</b>: absorbs fewer strikes; higher Elo</p><p class="edge"><b>Elisha Ellison</b>: younger; better takedown defence</p></details></div><span class="row-p">77%</span></li><li class="row"><div class="row-m"><span class="row-wc">Middleweight</span><b>Gilbert Urbina</b><span class="vs">vs</span>Robert Valentin <div class="note">Picked 2026-12-14 14:29:08 UTC &middot; legacy forecast &middot; No line at prediction time</div><details><summary>Why</summary><p class="edge"><b>Gilbert Urbina</b>: lands more strikes; better strike defence</p><p class="edge"><b>Robert Valentin</b>: absorbs fewer strikes; better takedown defence</p></details></div><span class="row-p">59%</span></li><li class="row"><div class="row-m"><span class="row-wc">Flyweight</span><b>Alden Coria</b><span class="vs">vs</span>Michael Aljarouj <div class="note">Picked 2026-12-14 14:29:08 UTC &middot; legacy forecast &middot; No line at prediction time</div><details><summary>Why</summary><p class="edge"><b>Alden Coria</b>: higher Elo; better strike defence</p><p class="edge"><b>Michael Aljarouj</b>: absorbs fewer strikes; finished less often</p></details></div><span class="row-p">62%</span></li><li class="row"><div class="row-m"><span class="row-wc">Lightweight</span>Diego Ferreira<span class="vs">vs</span><b>MarQuel Mederos</b> <div class="note">Picked 2026-12-14 14:29:08 UTC &middot; legacy forecast &middot; No line at prediction time</div><details><summary>Why</summary><p class="edge"><b>Diego Ferreira</b>: absorbs fewer strikes; longer reach</p><p class="edge"><b>MarQuel Mederos</b>: younger; more accurate striking</p></details></div><span class="row-p">64%</span></li><li class="row"><div class="row-m"><span class="row-wc">Lightweight</span>Magomed Zaynukov<span class="vs">vs</span><b>Piero Guaylupo</b> <div class="note">Piero Guaylupo &middot; possible UFC debut</div><div class="note">Picked 2026-12-14 14:29:08 UTC &middot; legacy forecast &middot; No line at prediction time</div><details><summary>Why</summary><p class="edge"><b>Magomed Zaynukov</b>: higher Elo; better UFC record</p><p class="edge"><b>Piero Guaylupo</b>: younger</p></details></div><span class="row-p">60%</span></li><li class="row"><div class="row-m"><span class="row-wc">Bantamweight</span><b>John Garza</b><span class="vs">vs</span>Toshiomi Kazama <div class="note">Picked 2026-12-14 14:29:08 UTC &middot; legacy forecast &middot; No line at prediction time</div><details><summary>Why</summary><p class="edge"><b>John Garza</b>: younger; higher Elo</p><p class="edge"><b>Toshiomi Kazama</b>: more takedowns; finishes more often</p></details></div><span class="row-p">75%</span></li><li class="row"><div class="row-m"><span class="row-wc">Heavyweight</span><b>Steven Asplund</b><span class="vs">vs</span>Gokhan Saricam <div class="note">Picked 2026-12-14 14:29:08 UTC &middot; legacy forecast &middot; No line at prediction time</div><details><summary>Why</summary><p class="edge"><b>Steven Asplund</b>: younger; lands more strikes</p><p class="edge"><b>Gokhan Saricam</b>: finishes more often</p></details></div><span class="row-p">68%</span></li><li class="row"><div class="row-m"><span class="row-wc">W Strawweight</span><b>Sam Hughes</b><span class="vs">vs</span>Karolina Kowalkiewicz <div class="note">Picked 2026-12-14 14:29:08 UTC &middot; legacy forecast &middot; No line at prediction time</div><details><summary>Why</summary><p class="edge"><b>Sam Hughes</b>: younger; higher Elo</p><p class="edge"><b>Karolina Kowalkiewicz</b>: lands more strikes; better takedown defence</p></details></div><span class="row-p">67%</span></li></ol></section>
+<section class="section"><h2 class="lineup-h">Track record</h2>
+<dl class="strip">
+<div><dt>Backtest accuracy on 3,905 matched fights, 2010-03-21 to 2020-03-14</dt><dd>Model 61.4%</dd><dd>Elo alone 55.8% &middot; bookmakers 65.5%</dd></div>
+<div><dt>Live record</dt><dd>7–5</dd><dd>58% of decided fights</dd></div>
+
+</dl>
 <p class="note" style="margin-top:12px">Model: logistic regression on Elo, age, reach and striking and grappling rates from
 earlier UFC fights, refit on all 8,890 fights through Dec 12, 2026. Market: DraftKings moneyline via ESPN
 when the pick was made, bookmaker margin removed. <a href="about.html">How it works</a>.</p></section>
 </main>
 <footer><div class="footer-inner">
-Updated 2026-12-19 23:55 UTC &middot; Paper trading only, not betting advice. Every pick is committed to
+Updated 2026-12-21 10:51 UTC &middot; Paper trading only, not betting advice. Every pick is committed to
 <a href="https://github.com/nojanpourjafar/ufc-analyzer">the repository</a> before its fight. Data: ufcstats.com via Greco1899/scrape_ufc_stats;
 historical odds from OpenML (CC BY 4.0); the next card and DraftKings lines via ESPN.
 JSON: <a href="api/next.json">next card</a>. Also by the same author: <a href="https://nojanpourjafar.github.io/nba-analyzer/">NBA win probabilities</a>.

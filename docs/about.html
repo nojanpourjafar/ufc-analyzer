@@ -102,6 +102,43 @@ h3.sub-h { font-size: 15px; font-weight: 600; margin: 20px 0 8px; }
 .game .track { flex: none; height: 8px; }
 .result { font-size: 14px; font-weight: 600; }
 
+/* home: focal main event, compact lineup, track-record strip */
+.hero { padding: 32px 0 0; }
+.status { margin: 12px 0 0; font-size: 14px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.focal { background: var(--surface-1); border: 1px solid var(--border); border-radius: 14px; padding: 24px 32px;
+  display: grid; gap: 12px; }
+.focal-h { font-size: 13px; font-weight: 600; margin: 0; color: var(--link); }
+.focal-h span { color: var(--text-secondary); font-weight: 400; margin-left: 8px; }
+.focal .matchup { font-size: 24px; letter-spacing: -0.01em; }
+.focal-pick { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; color: var(--text-secondary); }
+.focal-pick .big { font-size: 56px; line-height: 1; font-weight: 700; letter-spacing: -0.03em; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.focal-pick b { color: var(--text-primary); }
+.cmp { display: grid; grid-template-columns: 72px 1fr 48px; align-items: center; gap: 12px; font-size: 14px; max-width: 560px; }
+.cmp-l { color: var(--text-secondary); }
+.cmp-v { text-align: right; font-variant-numeric: tabular-nums; }
+.cmp .track { height: 8px; background: var(--grid); }
+.cmp-cap { margin: 8px 0 6px; }
+.lineup-cap { margin: -4px 0 8px; }
+.fill.mkt { background: var(--text-primary); }
+.fill.elo { background: var(--axis); }
+.cmp-none { margin: 0; }
+.lineup-h { font-size: 15px; font-weight: 600; margin: 32px 0 8px; }
+.lineup-head, .row { display: grid; grid-template-columns: 1fr 64px 64px; gap: 8px; align-items: baseline; }
+.lineup-head { font-size: 12px; color: var(--text-secondary); padding: 0 0 4px; border-bottom: 1px solid var(--grid); }
+.lineup-head span + span, .row-p { text-align: right; font-variant-numeric: tabular-nums; }
+.lineup { list-style: none; margin: 0; padding: 0; }
+.row { padding: 12px 0; border-bottom: 1px solid var(--grid); font-size: 15px; }
+.row-wc { display: block; font-size: 12px; color: var(--text-secondary); }
+.row-p { font-weight: 600; }
+.row-m details { margin-top: 4px; }
+.no-mkt.lineup-head, .lineup.no-mkt .row { grid-template-columns: 1fr 64px; }
+.row-m .edge { margin-top: 4px; }
+.strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 24px; margin: 0; }
+.strip div { border-top: 1px solid var(--grid); padding-top: 12px; }
+.strip dt { font-size: 13px; color: var(--text-secondary); }
+.strip dd:nth-of-type(1) { margin: 4px 0; font-size: 28px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.strip dd + dd { margin: 0; font-size: 13px; color: var(--text-secondary); }
+
 /* tables */
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--grid); font-size: 14px; }
@@ -217,10 +254,20 @@ footer { border-top: 1px solid var(--border); margin-top: 48px; }
   .tile { padding: 12px 14px; }
   .tile .value { font-size: 22px; }
   .tile .headline { font-size: 16px; }
+  .hero { padding-top: 16px; }
+  .focal { padding: 16px; }
+  .focal .matchup { font-size: 19px; }
+  .focal-pick .big { font-size: 44px; }
+  .cmp { grid-template-columns: 64px 1fr 40px; gap: 8px; }
+  .lineup-head, .row { grid-template-columns: 1fr 52px 52px; }
+  .no-mkt.lineup-head, .lineup.no-mkt .row { grid-template-columns: 1fr 52px; }
+  .strip { gap: 16px; }
   h1 { font-size: 27px; }
-  .topbar-inner { gap: 10px; padding: 0 12px; }
+  .topbar { position: static; }
+  .topbar-inner { gap: 10px; padding: 6px 12px; height: auto; flex-wrap: wrap; }
   .brand-text { display: none; }
-  .nav { -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent); mask-image: linear-gradient(90deg, #000 88%, transparent); padding-right: 18px; }
+  .nav { order: 3; width: 100%; flex-wrap: wrap; overflow: visible; }
+  .theme-toggle { order: 4; }  /* after the nav, as in the DOM, so Tab order matches what is seen */
   .mu-controls input { min-width: 0; width: 100%; }
   .card { padding: 14px; }
   th, td { padding: 8px 4px; font-size: 13px; }
@@ -234,56 +281,61 @@ footer { border-top: 1px solid var(--border); margin-top: 48px; }
 <body>
 <div class="viz-root">
 <header class="topbar"><div class="topbar-inner">
-<a class="brand" href="index.html"><span class="brand-dot"></span><span class="brand-text">UFC fight predictions</span></a>
+<a class="brand" href="index.html" aria-label="UFC fight predictions, home"><span class="brand-dot"></span><span class="brand-text">UFC fight predictions</span></a>
 <nav class="nav" aria-label="Site"><a href="index.html">Next card</a><a href="ringside.html">Ringside</a><a href="record.html">Record</a><a href="rankings.html">Rankings</a><a href="matchup.html">Matchup</a><a href="timemachine.html">Time machine</a><a href="about.html" class="active" aria-current="page">Case study</a></nav>
-<button class="theme-toggle" type="button" id="theme-toggle" aria-label="Switch between light and dark">Theme</button>
+<button class="theme-toggle" type="button" id="theme-toggle">Theme</button>
 </div></header>
 <main>
-<section class="hero"><div class="kicker">Case study</div><h1>Predicting UFC fights, honestly</h1></section>
+<section class="hero"><h1>Predicting UFC fights, honestly</h1></section>
 <div class="prose">
 <p>The question: from public data only, how well can you call a UFC fight before it happens, and is that good enough to
-beat the bookmakers? The answer: <b>61.8%</b> over 7,632 fights since 2010, against
-56.1% for plain Elo ratings, and no, the bookmakers are still clearly better.</p>
-<div class="callout">Every number on this site comes from a walk-forward test: each year is predicted by a model fitted only on
-earlier years, so nothing from the future leaks in.</div>
-<div class="figure" role="region" aria-label="Accuracy and log loss of coin flip, Elo, model and market"><img class="fig-light" src="figures/scoreboard-light.png" alt="Accuracy and log loss of coin flip, Elo, model and market" loading="lazy"><img class="fig-dark" src="figures/scoreboard-dark.png" alt="" aria-hidden="true" loading="lazy"></div>
+beat the bookmakers? The model picked <b>62.1%</b> of winners over 7,632 fights,
+against 56.1% for plain Elo ratings.</p>
+<p class="note">Two accuracy figures appear on this site. 62.1% counts all 7,632 fights. The next-card page quotes 61.4%, which counts only the 3,905 fights that also have bookmaker odds, so the model and the market are scored on the same fights.</p>
+<div class="callout">Each annual fit uses earlier years. But we chose features after reviewing this history,
+and current profiles can include information missing on fight night. Future cards will give a cleaner test.</div>
+<div class="scroll"><table>
+<caption>3,905 fights with odds, 2010-03-21 to 2020-03-14</caption>
+<tr><th scope=col>Forecast</th><th scope=col class=num>Accuracy (higher is better)</th>
+<th scope=col class=num>Log loss (lower is better)</th></tr><tr><th scope=row>Coin flip</th><td class=num>51.1%</td><td class=num>0.693</td></tr><tr><th scope=row>Elo</th><td class=num>55.8%</td><td class=num>0.686</td></tr><tr><th scope=row>Model</th><td class=num>61.4%</td><td class=num>0.663</td></tr><tr><th scope=row>Betting market</th><td class=num>65.5%</td><td class=num>0.613</td></tr></table></div>
+<p class="note">At 50–50 the scorer picks the first fighter alphabetically.</p>
 <h2>What goes in</h2>
-<p>Results, per-round fight stats and fighter profiles for every UFC fight since 1993 come from ufcstats.com. For each
-fight the model describes both fighters using only their <i>earlier</i> fights: an Elo rating, age, reach and height, strikes
-landed and absorbed per minute, accuracy and defence, takedowns, control time, finish rates, experience, recent form and
-time since the last fight. It then learns how much each difference matters with a regularised logistic regression. Height, reach
-and birth date come from each fighter's current profile, not as of the fight, so a later profile edit can reach back into the
-backtest (live picks are not affected).</p>
-<h2>Three traps it avoids</h2>
+<p>Results, per-round fight stats and fighter profiles for every UFC fight since 1993 come from ufcstats.com. Earlier fights
+supply Elo ratings, striking and grappling rates, experience, recent form and time since the last fight. Current fighter
+profiles supply height, reach and birth date for calculating age at the fight. A regularised logistic regression learns
+how much each difference between fighters matters.</p>
+<p>In a 2026-12-19 check on 7,620 decisive fights, refitting without profiles raised log loss from 0.65395 to 0.66384
+(lower is better). That measures the value of all three profile inputs together. It cannot tell us how much came
+from later edits. <a href="https://github.com/nojanpourjafar/ufc-analyzer/blob/main/docs/MODEL_CARD.md#profile-sensitivity">Reproduce the comparison</a>.</p>
+<h2>Backtest safeguards</h2>
 <ul><li><b>Winner-first ordering.</b> ufcstats.com lists the winner first in about 64% of fights. Keep that order and a model
 "learns" to pick the first name. Fighters are put in alphabetical order before anything else.</li>
 <li><b>Same-night leaks.</b> Every fight on a card is predicted before any result from that card updates a rating.</li>
-<li><b>Tuning on the test.</b> Even the Elo K factor is chosen from earlier years only.</li></ul>
+<li><b>Elo tuning.</b> Only earlier years inform the choice of K.</li></ul>
 <h2>What matters</h2>
-<div class="figure" role="region" aria-label="Model weights per feature"><img class="fig-light" src="figures/features-light.png" alt="Model weights per feature" loading="lazy"><img class="fig-dark" src="figures/features-dark.png" alt="" aria-hidden="true" loading="lazy"></div>
+<div class="figure" role="region" aria-label="Model weights per feature" tabindex="0"><img class="fig-light" src="figures/features-light.png" alt="" loading="lazy"><img class="fig-dark" src="figures/features-dark.png" alt="" loading="lazy"></div>
 <p>Elo carries the most weight, then age: with everything else equal, the younger fighter has a real edge. Absorbing
 strikes hurts, while takedowns and striking output help. Recent form and experience come out slightly negative once Elo
 is known, because they mostly repeat what Elo already says.</p>
 <h2>Is it calibrated?</h2>
-<div class="figure" role="region" aria-label="Calibration curves"><img class="fig-light" src="figures/calibration-light.png" alt="Calibration curves" loading="lazy"><img class="fig-dark" src="figures/calibration-dark.png" alt="" aria-hidden="true" loading="lazy"></div>
+<div class="figure" role="region" aria-label="Calibration curves" tabindex="0"><img class="fig-light" src="figures/calibration-light.png" alt="" loading="lazy"><img class="fig-dark" src="figures/calibration-dark.png" alt="" loading="lazy"></div>
 <p>Fighters it gives 60 to 70% won about 64% of the time; the market is equally well calibrated but more confident, and more
 often right.</p>
-<h2>Where the market wins</h2>
-<p>On the 3,905 fights with odds (2010 to 2020), the market scores 65.5% with a log loss of
-0.613, against 61.0% and 0.663 for the model. Betting the model
-wherever it disagreed with the market by 5 points or more would have lost 84 units over
-3,016 bets (-2.8% per bet). The larger the disagreement, the more often the market was right: it knows
-about injuries, camp changes, weight cuts and fights outside the UFC, none of which is in public stats.</p>
-<div class="figure" role="region" aria-label="Cumulative paper betting profit"><img class="fig-light" src="figures/bankroll-light.png" alt="Cumulative paper betting profit" loading="lazy"><img class="fig-dark" src="figures/bankroll-dark.png" alt="" aria-hidden="true" loading="lazy"></div>
+<h2>Betting against the market</h2>
+<p>Betting the model wherever it disagreed with the market by 5 points or more would have returned
+-57 units over 2,984 bets (-1.9% per bet).
+The market can account for injuries, camp changes, weight cuts and fights outside the UFC,
+none of which is in the model.</p>
+<div class="figure" role="region" aria-label="Cumulative paper betting profit" tabindex="0"><img class="fig-light" src="figures/bankroll-light.png" alt="" loading="lazy"><img class="fig-dark" src="figures/bankroll-dark.png" alt="" loading="lazy"></div>
 <h2>Going live</h2>
-<p>A scheduled job predicts every upcoming card with the same model, records the DraftKings line next to each pick, commits
-both before the first fight, and grades them the day after. The <a href="record.html">record</a> builds up one card at a
+<p>A scheduled job saves each pick before the card along with the DraftKings line if available.
+It keeps the original snapshot even if odds appear later and grades picks the day after. The <a href="record.html">record</a> builds up one card at a
 time.</p>
 <p class="note">Code, data sources and tests: <a href="https://github.com/nojanpourjafar/ufc-analyzer">github.com/nojanpourjafar/ufc-analyzer</a>.</p>
 </div>
 </main>
 <footer><div class="footer-inner">
-Updated 2026-12-19 23:55 UTC &middot; Paper trading only, not betting advice. Every pick is committed to
+Updated 2026-12-21 10:51 UTC &middot; Paper trading only, not betting advice. Every pick is committed to
 <a href="https://github.com/nojanpourjafar/ufc-analyzer">the repository</a> before its fight. Data: ufcstats.com via Greco1899/scrape_ufc_stats;
 historical odds from OpenML (CC BY 4.0); the next card and DraftKings lines via ESPN.
 JSON: <a href="api/next.json">next card</a>. Also by the same author: <a href="https://nojanpourjafar.github.io/nba-analyzer/">NBA win probabilities</a>.
