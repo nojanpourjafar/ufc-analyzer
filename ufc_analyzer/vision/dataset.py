@@ -44,6 +44,8 @@ def _validate(index, entries, unseal):
         if not isinstance(item, dict) or not all(_text(item.get(k)) for k in FIELDS):
             raise ValueError(f"Invalid footage metadata at entry {i}")
         fight = item["fight_id"]
+        if "/" in fight or "\\" in fight or fight.startswith("."):
+            raise ValueError(f"Fight id must be a plain name, not a path: {fight!r}")
         if fight in fights:
             raise ValueError(f"Duplicate fight: {fight}")
         fights.add(fight)
