@@ -81,6 +81,13 @@ def status(labels, audit_path):
     for field in ("windows", "repeats"):
         if not isinstance(audit.get(field), list):
             raise TypeError(f"expected {field} to be an array")
+    if not all(
+        isinstance(w, dict) and isinstance(w.get("id"), str) and isinstance(w.get("fight"), str)
+        for w in audit["windows"]
+    ):
+        raise TypeError("expected every window to be an object with a string id and fight")
+    if not all(isinstance(r, str) for r in audit["repeats"]):
+        raise TypeError("expected every repeat to be a window id")
     rows = read_labels(labels)
     p = gates.pilot_progress(rows)
     m = gates.MINIMUMS

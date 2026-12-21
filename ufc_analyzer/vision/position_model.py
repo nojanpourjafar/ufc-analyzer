@@ -226,8 +226,11 @@ def data_hash(matrix: Matrix, rows):
     return h.hexdigest()
 
 
-def read_labels(path):
-    """Active founder labels: undone rows removed, blind repeats left out, person source only."""
-    live = [r for r in labels.live(path) if r["source"] == "person"]
+def read_labels(path, *, require_window=False):
+    """Active founder labels: undone rows removed, blind repeats left out, person source only.
+
+    Consumers of the label's window times pass require_window so a row without both times is skipped.
+    """
+    live = [r for r in labels.live(path, require_window=require_window) if r["source"] == "person"]
     active = labels.latest(live)  # an undone relabel falls back to the earlier label
     return [r for r in active.values() if not labels.is_blind(r)]

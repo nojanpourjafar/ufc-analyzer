@@ -31,7 +31,7 @@ def _valid(row, require_window):
     # Older agreement logs have no window metadata, and some status logs omit both times.
     if not require_window and not row.keys() & {"fight", "origin", "window", "t0", "t1", "sha256"}:
         return True
-    if ("t0" in row or "t1" in row or "sha256" in row) and (
+    if (require_window or "t0" in row or "t1" in row or "sha256" in row) and (
         type(row["t0"]) not in (int, float)
         or type(row["t1"]) not in (int, float)
         or not 0 <= row["t0"] < row["t1"] < math.inf
@@ -60,13 +60,13 @@ def parse(lines, *, require_window=False):
         yield row
 
 
-def events(path):
+def events(path, *, require_window=False):
     """Every valid row (labels and undos) in order; [] when the file does not exist."""
     path = Path(path)
     if not path.exists():
         return []
     with path.open("rb") as stream:
-        return list(parse(stream))
+        return list(parse(stream, require_window=require_window))
 
 
 def survivors(rows):
@@ -86,8 +86,8 @@ def latest(rows):
     return {r["key"]: r for r in rows}
 
 
-def live(path):
-    return survivors(events(path))
+def live(path, *, require_window=False):
+    return survivors(events(path, require_window=require_window))
 
 
 def active(path):
