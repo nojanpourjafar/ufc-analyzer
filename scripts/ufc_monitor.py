@@ -215,7 +215,7 @@ def monitor(
                 label_key = chr(key)
                 if fight and label_key in (*KEYS, "a", "b", "u"):
                     try:
-                        if label_key == "u":
+                        if label_key in "abu":  # side keys and undo act on this session's own last mark only
                             if last_mark is None:
                                 raise ValueError("mark a moment first")
                             saved = mark(
@@ -226,7 +226,7 @@ def monitor(
                                 target=last_mark["id"],
                                 expect=last_mark.get("rev", 0),
                             )
-                            last_mark = None
+                            last_mark = None if label_key == "u" else saved
                         else:
                             saved = last_mark = mark(fight, video, ts, label_key)
                         print(saved, flush=True)
