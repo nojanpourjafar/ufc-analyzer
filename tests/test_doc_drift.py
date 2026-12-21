@@ -198,7 +198,16 @@ def test_documented_keys_exist_on_pages():
 
 
 def test_tracker_version_in_dataset_doc():
-    assert not (errors := tracker_errors(DATASET)), "\n" + "\n".join(errors)
+    assert not (errors := tracker_errors(DATASET) + tracker_errors(INPLAY)), "\n" + "\n".join(errors)
+
+
+def test_blind_repeat_gap_in_docs():
+    from scripts.ufc_feedback import BLIND_GAP
+
+    for doc in (INPLAY, DATASET):
+        assert f"at least {BLIND_GAP} answers" in doc.read_text(), (
+            f"{doc.name} states a stale blind-repeat gap"
+        )
 
 
 def test_ruff_version_in_licenses_doc():
@@ -236,7 +245,7 @@ def test_tracker_check_catches_a_stale_version(tmp_path):
     from ufc_analyzer.vision.pipeline import TRACKER_VERSION
 
     copy = edited(tmp_path, DATASET, f"{TRACKER_VERSION} now", "7 now")
-    assert any("DATASET.md:50" in e and "is 7" in e for e in tracker_errors(copy))
+    assert any("DATASET.md:" in e and "is 7" in e for e in tracker_errors(copy))
 
 
 def test_ruff_check_catches_a_stale_version(tmp_path, monkeypatch):
