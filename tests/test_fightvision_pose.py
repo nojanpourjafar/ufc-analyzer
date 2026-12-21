@@ -275,7 +275,7 @@ def test_round_cache_filters_breaks_and_stops_on_low_disk(clip, session, monkeyp
     monkeypatch.setattr(shutil, "disk_usage", lambda path: SimpleNamespace(free=15 * 2**30))
     first = cache_rounds(item, clip, "model")
     with np.load(first) as cache:
-        assert cache["rows"]["t"].tolist() == [3, *range(6, 12), 26]
+        assert cache["rows"]["t"].tolist() == [3, *range(6, 12), 23, 26]
     with monkeypatch.context() as m:
         m.setattr(cv2, "VideoCapture", lambda *_: pytest.fail("decoded twice"))
         assert cache_rounds(item, clip, "model") == first

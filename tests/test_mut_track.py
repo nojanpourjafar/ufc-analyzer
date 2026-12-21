@@ -448,7 +448,7 @@ def test_round_cache_seeks_in_milliseconds_and_counts_dropped_frames(workdir, mo
         assert cache["rows"]["dropped"].tolist() == [90 - 0, 180 - 1, 210 - 2]
 
 
-def test_round_samples_start_three_seconds_in_only_for_the_first_round(workdir, monkeypatch):
+def test_every_round_samples_three_seconds_in(workdir, monkeypatch):
     import shutil
 
     monkeypatch.setattr(pipeline, "PoseTracker", StubTracker)
@@ -456,7 +456,7 @@ def test_round_samples_start_three_seconds_in_only_for_the_first_round(workdir, 
     monkeypatch.setattr(shutil, "disk_usage", lambda path: SimpleNamespace(free=15 * 2**30))
     item = {"sha256": "abc", "boxes": [[1, 2, 3, 4], [5, 6, 7, 8]], "live": [[0, 10], [20, 30]]}
     with np.load(pipeline.cache_rounds(item, "clip.mp4", "model")) as cache:
-        assert cache["rows"]["t"].tolist() == [3, 6, 7, 26, 27]
+        assert cache["rows"]["t"].tolist() == [3, 6, 7, 23, 26, 27]  # each round gets its +3 s window
 
 
 # --- run(): clock, rate cap, validation -----------------------------------------------------------
