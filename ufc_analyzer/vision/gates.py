@@ -107,7 +107,7 @@ def tune_threshold(conf, correct, min_coverage=THRESHOLDS["coverage"]):
     if len(conf) == 0:
         return 0.0
     best, best_acc = 0.0, -1.0
-    for tau in np.unique(conf):
+    for tau in np.unique(conf[np.isfinite(conf)]):
         keep = conf >= tau
         if keep.mean() >= min_coverage and correct[keep].mean() > best_acc + 1e-12:
             best, best_acc = float(tau), float(correct[keep].mean())
@@ -200,7 +200,9 @@ def _inner_threshold(m, position, control, inner, c, seed):
         _, pred, confidence = model.predict(m.take(test))
         for i, p, cf in zip(test, pred, confidence):
             if control[i] is not None and position[i] != "apart":
-                conf.append(cf)
+                conf.append(
+                    cf if p is not None else -np.inf
+                )  # an unanswered tie is never kept at any cut-off
                 ok.append(p == control[i])
     return tune_threshold(conf, ok)
 
