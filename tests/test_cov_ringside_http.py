@@ -1,6 +1,7 @@
 import http.client
 import json
 from http.server import ThreadingHTTPServer
+from io import BytesIO
 from threading import Thread
 from types import SimpleNamespace
 
@@ -91,3 +92,33 @@ def test_foreign_host_origin_and_bad_bodies_are_refused(serve):
     assert status == 400 and json.loads(body) == {"error": "Paper ledger is off"}
     status, _, body = call(s, "POST", "/paper/buy", body=b"{not json", headers=ok)
     assert status == 400 and json.loads(body) == {"error": "Request failed"}
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "request_headers", "status", "cache", "frame"),
+    [
+        ("GET", "/video", "", 200, "no-store", None),
+        ("GET", "/video", "Range: bytes=10-19\r\n", 206, "no-store", None),
+        ("GET", "/video", "Range: bytes=500-\r\n", 416, None, None),
+        ("GET", "/", "", 200, "no-store", "DENY"),
+        ("GET", "/state", "", 200, "no-store", "DENY"),
+        ("GET", "/favicon.ico", "", 204, None, None),
+        ("GET", "/missing", "", 404, None, None),
+        ("PATCH", "/", "", 501, None, None),
+    ],
+)
+def test_response_security_headers(clip, method, path, request_headers, status, cache, frame):
+    host = "127.0.0.1:8000"
+    request = f"{method} {path} HTTP/1.0\r\nHost: {host}\r\n{request_headers}\r\n".encode()
+    output = BytesIO()
+    connection = SimpleNamespace(
+        makefile=lambda *_: BytesIO(request), sendall=output.write, settimeout=lambda _: None
+    )
+    fight = SimpleNamespace(player={"a": 1}, path=clip, key="k")
+    screen.Handler(connection, ("127.0.0.1", 2020), SimpleNamespace(host=host, fight=fight))
+    response = http.client.HTTPResponse(SimpleNamespace(makefile=lambda *_: BytesIO(output.getvalue())))
+    response.begin()
+    assert response.status == status
+    assert response.headers.get_all("X-Content-Type-Options") == ["nosniff"]
+    assert response.headers.get("Cache-Control") == cache
+    assert response.headers.get("X-Frame-Options") == frame

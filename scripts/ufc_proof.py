@@ -423,6 +423,10 @@ def handler(data):
     class H(BaseHTTPRequestHandler):
         timeout = 30  # a stalled client is dropped, not held forever
 
+        def end_headers(self):
+            self.send_header("X-Content-Type-Options", "nosniff")
+            super().end_headers()
+
         def do_GET(self):
             if refused(self.headers, self.server.server_port, False):
                 return refuse(self)

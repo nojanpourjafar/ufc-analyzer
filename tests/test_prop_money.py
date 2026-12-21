@@ -208,13 +208,12 @@ def books_and_signals(rng):
 def test_replay_fills_never_after_stop_and_pnl_in_cents(seed):
     rng = random.Random(seed)
     signals, books = books_and_signals(rng)
-    stops = {(s["fight"], s["ticker"]): [] for s in signals}
-    for s in signals:
-        stops[(s["fight"], s["ticker"])].append(s["stop"])
     delay = rng.choice(inplay_replay.DELAYS)
+    stops = {(s["fight"], s["ticker"], s["ts"] + delay): s["stop"] for s in signals}
+    assert len(stops) == len(signals)
     result = inplay_replay.run(signals, books, delay)
     for tr in result["trades"]:
-        assert tr["ts"] < max(stops[(tr["fight"], tr["ticker"])])
+        assert tr["ts"] < stops[(tr["fight"], tr["ticker"], tr["ts"])]
         assert tr["fee"] >= 0
         assert cents(tr["cost"]) == cents(tr["cost"]).to_integral_value()
         assert cents(tr["pnl"]) == cents(tr["pnl"]).to_integral_value()
