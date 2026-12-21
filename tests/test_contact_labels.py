@@ -33,13 +33,15 @@ def test_audit_is_frozen_random_stratified_and_non_overlapping(entries):
     assert json.loads((feedback.ROOT / "labels" / "audit.json").read_text()) == audit
 
 
-def test_plan_hides_origin_and_repeats_come_later(entries):
-    plan = feedback.contact_plan(entries)
+@pytest.mark.parametrize("scores", [None, {}])
+def test_plan_hides_origin_and_repeats_come_later(entries, scores):
+    plan = feedback.contact_plan(entries, scores)
     audit = feedback.audit_windows(entries)
     blind = [w for w in plan if w["blind"]]
     assert len(blind) == len(audit["repeats"])
     for w in blind:
-        assert next(i for i, x in enumerate(plan) if x["key"] == w["id"]) < plan.index(w)
+        original = next(i for i, x in enumerate(plan) if x["key"] == w["id"])
+        assert plan.index(w) - original >= 40
     assert set(feedback.contact_next(plan)["item"]) == {"key", "fight", "t0", "t1"}
 
 
@@ -97,16 +99,25 @@ def test_submission_details_are_optional_validated_and_dropped_without_submissio
     assert feedback.contact_next(plan)["pace"] == {"today": 3, "hour": 3}
 
 
-def test_proposals_come_from_pose_cache_never_audit_and_stay_under_a_quarter(entries):
+def test_proposals_come_from_pose_cache_never_audit_and_stay_under_a_quarter(entries, monkeypatch):
     import numpy as np
 
-    kind = [("t", "f8"), ("cut", "?"), ("boxes", "f8", (2, 4)), ("confidence", "f8", (2,))]
-    rows = np.zeros(4, kind)
+    from ufc_analyzer.vision import pipeline
+    from ufc_analyzer.vision.pose import DEFAULT_MODEL
+
+    monkeypatch.chdir(feedback.ROOT)
+    DEFAULT_MODEL.parent.mkdir(parents=True)
+    DEFAULT_MODEL.write_bytes(b"test model")
+    item = entries[0]
+    item["boxes"] = [[0, 0, 10, 10], [50, 0, 10, 10]]
+    path, key, _ = pipeline._cache(
+        item["sha256"], DEFAULT_MODEL, None, item["boxes"], live=item["live"], boxes_at=13
+    )
+    rows = np.zeros(4, pipeline.POSE_ROW)
     rows["t"] = [100, 106, 112, 118]
     rows["boxes"] = [[[0, 0, 10, 10], [50, 0, 10, 10]]] * 2 + [[[0, 0, 10, 10], [5, 0, 10, 10]]] * 2
     rows["confidence"] = [[1, 1], [1, 1], [1, 1], [1, 0]]
-    (feedback.ROOT / "pose").mkdir()
-    np.savez(feedback.ROOT / "pose" / "a.npz", rows=rows, sha256=np.array("a" * 64))
+    pipeline._save_cache(path, key, rows)
     assert feedback.pose_contact_starts(entries) == [("a", 112.0)]
     audit = {w["id"] for w in feedback.audit_windows(entries)["windows"]}
     plan = feedback.contact_plan(entries)
@@ -140,7 +151,9 @@ def test_score_order_keeps_the_audit_set_spreads_fights_and_reports_progress(ent
 
     plain = feedback.contact_plan(entries)
     audit = {w["id"] for w in feedback.audit_windows(entries)["windows"]}
-    scores = {w["id"]: (hash(w["id"]) % 97) / 97 for w in plain}
+    # High-scoring repeat originals already leave room for their blind follow-ups.
+    repeats = feedback.audit_windows(entries)["repeats"]
+    scores = {w["id"]: 1 if w["id"] in repeats else (hash(w["id"]) % 97) / 97 for w in plain}
     plan = feedback.contact_plan(entries, scores)
     assert (
         {w["id"] for w in plan if w["origin"] == "audit"}
@@ -243,3 +256,76 @@ def test_legacy_feedback_locks_snapshot(tmp_path, monkeypatch):
     feedback.mark("f", "clip.mp4", 1, "p")
     feedback.mark("f", "clip.mp4", 2, "p")
     assert [r["t"] for r in read("feedback.json", [])] == [1, 2]
+
+
+def test_short_plan_defers_blind_repeats(entries):
+    entries[0]["live"] = [[0, 90]]
+    audit = feedback.audit_windows(entries[:1])
+    assert audit["repeats"]
+    assert not any(w["blind"] for w in feedback.contact_plan(entries[:1]))
+
+
+@pytest.mark.parametrize("missing", ["origin", "fight", "control", "t0", "t1"])
+def test_incomplete_contact_does_not_hide_next_label(entries, caplog, missing):
+    plan = feedback.contact_plan(entries)
+    feedback.contact_save(plan, plan[1]["key"], "ground", "B", request_id=rid(2))
+    path = feedback.contact_path()
+    good = path.read_text()
+    bad = {**json.loads(good), "id": rid(1), "key": plan[0]["key"]}
+    del bad[missing]
+    path.write_text(json.dumps(bad) + "\n" + good)
+    result = feedback.contact_next(plan)
+    assert result["done"] == result["progress"]["contacts"] == 1
+    assert result["item"]["key"] == plan[0]["key"]
+    assert "Skipping corrupt contact label at line 1" in caplog.text
+
+
+def test_single_log_snapshot_per_contact_response(entries, monkeypatch):
+    plan = feedback.contact_plan(entries)
+    feedback.contact_save(plan, plan[0]["key"], "ground", "A", request_id=rid(1))
+    loads = json.loads
+    reads = []
+
+    def count_reads(line):
+        reads.append(line)
+        return loads(line)
+
+    monkeypatch.setattr(json, "loads", count_reads)
+    assert feedback.contact_next(plan)["progress"]["contacts"] == 1
+    assert len(reads) == 1
+
+
+def test_undo_work_scales_with_events():
+    from ufc_analyzer.vision import labels
+
+    class Counted(dict):
+        reads = 0
+
+        def __getitem__(self, key):
+            Counted.reads += 1
+            return super().__getitem__(key)
+
+    events = [Counted(id=str(i)) for i in range(1000)]
+    events.extend({"undo": str(i)} for i in range(0, 1000, 10))
+    assert labels.survivors(events) == [events[i] for i in range(1000) if i % 10]
+    assert Counted.reads <= 2 * len(events)
+
+
+def test_repeats_at_end_keep_their_original_order_at_minimum_gap(entries):
+    entries[0]["live"] = [[0, 390]]
+    plan = feedback.contact_plan(entries[:1])
+    assert sum(not w["blind"] for w in plan) == 40
+    assert [w["id"] for w in plan[40:]] == [w["id"] for w in plan[:4]]
+
+
+def test_contact_skips_bare_person_rows_and_invalid_timestamps(entries, caplog):
+    plan = feedback.contact_plan(entries)
+    feedback.contact_save(plan, plan[0]["key"], "ground", "A", request_id=rid(1))
+    path = feedback.contact_path()
+    bare = {"id": rid(2), "key": "bare", "position": "apart", "source": "person"}
+    bad_time = {**json.loads(path.read_text()), "id": rid(3), "key": "bad", "received": None}
+    with path.open("a") as stream:
+        for row in (bare, bad_time):
+            stream.write(json.dumps(row) + "\n")
+    assert feedback.contact_next(plan)["done"] == 1
+    assert caplog.text.count("Skipping corrupt contact label") == 2

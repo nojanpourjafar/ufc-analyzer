@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from scripts import ufc_feedback as feedback
+from ufc_analyzer.vision.dataset import load_index
 
 
 @pytest.fixture(autouse=True)
@@ -36,17 +37,28 @@ def test_keyboard_and_queue(tmp_path):
 
 def test_duplicate_fight_content_and_future_locked(tmp_path):
     folder = tmp_path / "videos"
-    a = {"fight": "1", "video": "a.mp4", "year": 2025, "rounds": [[0, 10]]}
+    index = folder / "index.json"
+    a = {
+        "fight_id": "1",
+        "path": "a.mp4",
+        "date": "2025-01-01",
+        "athlete_ids": ["a", "b"],
+        "source": "local",
+        "license": "private",
+        "start_offset": 0,
+    }
     for name in ["a.mp4", "b.mp4"]:
         (folder / name).write_bytes(b"same footage")
-    for updates in (
-        {"year": 2027},
-        {"year": 2026, "video": "b.mp4"},
-        {"year": 2026, "video": "b.mp4", "fight": "2"},
+    index.write_text(json.dumps([a]))
+    assert load_index(index)[0]["fight_id"] == "1"
+    for updates, reason in (
+        ({"fight_id": "2", "date": "2027-01-01"}, "sealed"),
+        ({"date": "2026-01-01", "path": "b.mp4"}, "Duplicate fight"),
+        ({"date": "2026-01-01", "path": "b.mp4", "fight_id": "2"}, "Duplicate video"),
     ):
-        (folder / "index.json").write_text(json.dumps([a, {**a, **updates}]))
-        with pytest.raises(ValueError):
-            feedback.manifest()
+        index.write_text(json.dumps([a, {**a, **updates}]))
+        with pytest.raises(ValueError, match=reason):
+            load_index(index)
 
 
 def test_legacy_mobilenet_model_is_never_loaded(tmp_path):

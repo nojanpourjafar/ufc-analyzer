@@ -166,6 +166,7 @@ def monitor(
     cap = cv2.VideoCapture(int(source.split(":")[1]) if camera else source)
     reader = Source(cap)
     writer = None
+    last_mark = None
     count = 0
     try:
         fps = cap.get(cv2.CAP_PROP_FPS)
@@ -211,9 +212,24 @@ def monitor(
                 key = cv2.waitKey(delay) & 255
                 if key in (27, ord("q")) or cv2.getWindowProperty(TITLE, cv2.WND_PROP_VISIBLE) < 1:
                     return count
-                if fight and chr(key) in (*KEYS, "a", "b", "u"):
+                label_key = chr(key)
+                if fight and label_key in (*KEYS, "a", "b", "u"):
                     try:
-                        print(mark(fight, video, ts, chr(key)), flush=True)
+                        if label_key == "u":
+                            if last_mark is None:
+                                raise ValueError("mark a moment first")
+                            saved = mark(
+                                fight,
+                                video,
+                                ts,
+                                label_key,
+                                target=last_mark["id"],
+                                expect=last_mark.get("rev", 0),
+                            )
+                            last_mark = None
+                        else:
+                            saved = last_mark = mark(fight, video, ts, label_key)
+                        print(saved, flush=True)
                     except ValueError as exc:
                         print(exc, file=sys.stderr)
                 if key == ord(" "):

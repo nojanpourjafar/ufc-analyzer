@@ -2,7 +2,6 @@
 
 import argparse
 import fcntl
-import hashlib
 import json
 import logging
 import math
@@ -16,8 +15,6 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Lock
 from uuid import uuid4
-
-import numpy as np
 
 from ufc_analyzer.vision import gates
 from ufc_analyzer.vision import labels as label_log
@@ -332,7 +329,7 @@ def queue(fight, video, *, sha256=None, repeat=False):
 WINDOW = 3.0
 SEED = 20261218
 CONTACT_POSITIONS = label_log.POSITIONS
-CONTACT_CONTROLS = ("A", "B", "none", "unclear")
+CONTACT_CONTROLS = label_log.CONTROLS
 CONTACT_FIELDS = ("fight", "sha256", "t0", "t1", "origin")
 SUBMISSION_TYPES = ("choke", "arm lock", "leg lock", "other")
 
@@ -369,17 +366,26 @@ def audit_windows(entries, share=0.3, bins=10):
 
 def pose_contact_starts(entries):
     """(fight, t) where the cached tracker saw two apart fighters, then lost one or saw their boxes touch."""
+    from ufc_analyzer.vision import pipeline
+    from ufc_analyzer.vision.pose import DEFAULT_MODEL
+
     found = []
     for e in entries:
-        path = ROOT / "pose" / f"{e['fight_id']}.npz"
-        if not path.exists():
+        live = e.get("live")
+        if not live or "boxes" not in e:
             continue
         try:
-            with np.load(path) as z:
-                if str(z["sha256"]) != e["sha256"]:
-                    continue
-                rows = z["rows"]
+            _, _, rows = pipeline._cache(
+                e["sha256"],
+                DEFAULT_MODEL,
+                None,
+                e["boxes"],
+                live=live,
+                boxes_at=e.get("boxes_at", live[0][0] + 3),
+            )
         except (OSError, ValueError, KeyError):
+            continue
+        if rows is None:
             continue
         seen = (rows["confidence"] > 0).all(axis=1)
         touch = [bool(ok and _touching(b)) for ok, b in zip(seen, rows["boxes"])]
@@ -429,13 +435,21 @@ def contact_plan(entries, scores=None):
         order = [{**w, "key": w["id"], "blind": False} for block in blocks for w in block]
     else:
         order = _by_contact(items, scores)
+    # Move only late originals ahead of the last 39 other windows.
+    repeats = set(audit["repeats"])
+    gap = 40
+    if len(order) < gap:
+        return order
+    tail = [w for w in order if w["id"] not in repeats][1 - gap :]
+    reserved = {w["id"] for w in tail}
+    order = [w for w in order if w["id"] not in reserved] + tail
     spots = []
-    for r in audit["repeats"]:  # a blind repeat comes at least 40 windows after its original
-        i = next(i for i, w in enumerate(order) if w["id"] == r)
-        spots.append(
-            (min(len(order), i + 40 + rng.randrange(20)), {**order[i], "key": "r:" + r, "blind": True})
-        )
-    for at, item in sorted(spots, key=lambda s: -s[0]):
+    for i, w in enumerate(order):
+        if w["id"] in repeats:
+            at = min(len(order), i + gap + rng.randrange(20))
+            spots.append((at, {**w, "key": "r:" + w["id"], "blind": True}))
+    spots.sort(key=lambda s: s[0])
+    for at, item in reversed(spots):  # insert tied repeats in reverse to keep their original order
         order.insert(at, item)
     return order
 
@@ -479,7 +493,7 @@ def contact_events():
 
 def _contact_events(stream):
     stream.seek(0)
-    return label_log.parse(stream)
+    return label_log.parse(stream, require_window=True)
 
 
 def contact_live():
@@ -494,7 +508,8 @@ def contact_active():
 
 def contact_next(plan):
     """Next unlabeled window in plan order; a blind repeat waits until its original is labeled."""
-    done = contact_active()
+    rows = contact_live()
+    done = label_log.latest(rows)
     todo = (w for w in plan if w["key"] not in done and (not w["blind"] or w["id"] in done))
     item, after = next(todo, None), next(todo, None)
 
@@ -508,16 +523,14 @@ def contact_next(plan):
         "done": len(done),
         "total": len(plan),
         "pace": contact_pace(done.values()),
-        "progress": contact_progress(),
+        "progress": contact_progress(rows),
     }
 
 
-def contact_progress():
+def contact_progress(rows):
     """Pilot-minimum counts from the same code the training script uses, plus the minimums themselves."""
-    active = {r["key"]: r for r in contact_live() if r["source"] == "person"}
-    counts = gates.pilot_progress(
-        [r for r in active.values() if not r.get("blind") and not r["key"].startswith("r:")]
-    )
+    active = label_log.latest(r for r in rows if r["source"] == "person")
+    counts = gates.pilot_progress([r for r in active.values() if not label_log.is_blind(r)])
     return {**{k: v for k, v in counts.items() if k != "audit"}, **gates.MINIMUMS}
 
 
@@ -602,44 +615,6 @@ class Signal:
 
     def __call__(self, frame, t):
         return {"status": "experimental · untrained"}
-
-
-def manifest():
-    entries = read("videos/index.json", [])
-    if not entries:
-        raise ValueError("Add authorized fights to data/videos/index.json")
-    ids = set()
-    hashes = set()
-    videos = (ROOT / "videos").resolve()
-    for item in entries:
-        fight, video, year = item["fight"], item["video"], item["year"]
-        path = videos / video
-        if (
-            not isinstance(fight, str)
-            or not fight.strip()
-            or fight != fight.strip()
-            or fight in ids
-            or Path(video).name != video
-            or path.resolve().parent != videos
-            or type(year) != int
-            or not 1993 <= year <= 2026
-            or not 1 <= len(item["rounds"]) <= 5
-        ):
-            raise ValueError("require one local video per unique fight through 2026")
-        ids.add(fight)
-        last = 0
-        for start, stop in item["rounds"]:
-            if not last <= start < stop < 86400:
-                raise ValueError("invalid round boundaries")
-            last = stop
-        digest = hashlib.sha256()
-        with path.open("rb") as f:
-            for block in iter(lambda: f.read(1024 * 1024), b""):
-                digest.update(block)
-        if digest.digest() in hashes:
-            raise ValueError("duplicate video across fights")
-        hashes.add(digest.digest())
-    return entries
 
 
 if __name__ == "__main__":
