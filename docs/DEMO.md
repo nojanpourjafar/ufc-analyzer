@@ -1,6 +1,6 @@
 # Founder demo (5 minutes)
 
-First run `python -m scripts.ufc_doctor`: one line per check (OK/WARN/FAIL) with the fix, including which fights still need a pose rebuild. After a tracker upgrade (now version 11) every fight shows WARN until you run the `cache` command it prints; step 2 has no skeletons until then.
+First run `python -m scripts.ufc_doctor`: one line per check (OK/WARN/FAIL) with the fix, including which fights still need a pose rebuild. After a tracker upgrade (now version 12) every fight shows WARN until you run the `cache` command it prints; step 2 has no skeletons until then.
 
 Run every command from the project root. Nothing here uses real money, odds never reach the model, and the video stays on this Mac. Each step below was run on 2026-12-19, and the pose-dependent counts in step 2 can change once the caches are rebuilt for the current tracker; "Seen" is what the screen showed.
 
