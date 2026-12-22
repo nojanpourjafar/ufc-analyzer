@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from scripts.ufc_windows import load_all
+from scripts.ufc_windows import audit_hash, load_all
 from tests.test_position_model import fixture, matrix, scene
 from tests.test_ringside_fight_replay import build
 from ufc_analyzer.vision import danger, dataset, exits, pipeline, pose
@@ -50,6 +50,8 @@ def replay(tmp_path, monkeypatch):
     assert len(answers) == 100
     Path("data/labels").mkdir()
     Path("data/labels/exits.json").write_text(json.dumps(answers))
+    windows = [{"id": "fx:13", "fight": "fx", "t0": 13, "t1": 16}]
+    Path("data/labels/audit.json").write_text(json.dumps({"windows": windows, "repeats": []}))
     return f
 
 
@@ -71,6 +73,7 @@ def publish():
         "g1_identity": {"verdict": "pass", "exits": 100, "swaps": 0, "lost": 0},
         "tracker_version": pipeline.TRACKER_VERSION,
         "footage": load_all(dataset.INDEX).shas,
+        "audit": audit_hash("data/labels/audit.json"),
     }
     (folder / "report.json").write_text(json.dumps(report))
     d = Path("data/danger")
@@ -104,7 +107,20 @@ def test_replay_reads_current_cached_window_without_moving_prices(replay):
 
 @pytest.mark.parametrize(
     "issue",
-    ["position", "danger", "g3", "g1", "g2", "tracker", "video", "pilot", "retracked", "refilmed", "refit"],
+    [
+        "position",
+        "danger",
+        "g3",
+        "g1",
+        "g2",
+        "tracker",
+        "video",
+        "pilot",
+        "retracked",
+        "refilmed",
+        "refit",
+        "audit",
+    ],
 )
 def test_unverified_heads_abstain(replay, issue, monkeypatch):
     folder, d = publish()
@@ -112,6 +128,8 @@ def test_unverified_heads_abstain(replay, issue, monkeypatch):
         monkeypatch.setattr(pipeline, "TRACKER_VERSION", 999)
     elif issue == "video":
         (dataset.INDEX.parent / "v.mp4").write_bytes(b"replacement")
+    elif issue == "audit":
+        Path("data/labels/audit.json").write_text('{"windows": [], "repeats": []}')
     elif issue == "pilot":
         (folder.parent / "pilot.json").write_text("{}")
     elif issue in ("position", "danger"):
@@ -204,3 +222,13 @@ def test_unreadable_answers_do_not_rehash_the_footage(replay, monkeypatch):
     for _ in range(3):
         assert not replay.state(1006)["vision"]["position_trained"]
     assert hashed == []
+
+
+def test_unnamed_footage_credits_neither_fighter(replay):
+    publish()
+    (item,) = json.loads(dataset.INDEX.read_text())
+    del item["names"]
+    dataset.INDEX.write_text(json.dumps([item]))
+    v = replay.state(1006)["vision"]
+    assert v["position"] == "ground" and v["top"] is None and v["submission_attempt"] is None
+    assert any("no fighter names" in r for r in v["reasons"])

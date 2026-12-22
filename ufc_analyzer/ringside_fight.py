@@ -123,6 +123,7 @@ def _identity(path, stamp, *key):
 
 
 def _replay_input(fight, seconds):
+    from scripts.ufc_windows import audit_hash
     from ufc_analyzer.vision import dataset, pipeline, pose, stages
 
     index = dataset.INDEX.resolve()
@@ -151,6 +152,9 @@ def _replay_input(fight, seconds):
     stamps = tuple((p, p.stat().st_ctime_ns) for p in paths)
     key = index, pose.DEFAULT_MODEL, pipeline.TRACKER_VERSION, stamps
     tracks = _cached_tracks(*key)
+    audit = audit_hash(Path("data/labels/audit.json"))
+    if audit is None or report.get("audit") != audit:
+        raise ValueError("The frozen audit changed since training")
     footage = report.get("footage")
     if report.get("tracker_version") != pipeline.TRACKER_VERSION or not footage:
         raise ValueError("Position model scored on another tracker version")
@@ -236,7 +240,11 @@ def _replay_vision(inputs, names):
     except (ValueError, TypeError, KeyError, IndexError, AttributeError, OSError) as e:
         reasons.append(f"Danger untrained: {e}")
     slots = item.get("names")
-    if slots and names:
+    if not slots:
+        reasons.append("Footage lists no fighter names, so no reading is given to either fighter")
+        seen = replace(seen, top=None)
+        danger = replace(danger, submission_attempt=None, submission_possible=None)
+    elif names:
         keys = list(map(name_key, names))
         order = [keys.index(name_key(n)) for n in slots]
         if sorted(order) != [0, 1]:
