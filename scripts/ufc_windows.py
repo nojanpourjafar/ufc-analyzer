@@ -155,6 +155,8 @@ def audit_labels(path, shas):
     audit = Path(path).with_name("audit.json")
     frozen = json.loads(audit.read_text())["windows"] if audit.exists() else []
     labels, replaced = indexed_labels(path, shas or {}, frozen)
+    held = {(w["fight"], w.get("t0"), w.get("t1")) for w in frozen}
+    labels = [r for r in labels if r["origin"] == "audit" or (r["fight"], r["t0"], r["t1"]) not in held]
     gone = missing_fights(labels + frozen, shas) if shas is not None else []
     return labels, replaced, gone
 

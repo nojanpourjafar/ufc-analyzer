@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 
 from scripts.ufc_feedback import grid
+from scripts.ufc_windows import audit_labels
 from ufc_analyzer.vision import pipeline
 from ufc_analyzer.vision.dataset import INDEX, file_hash
 from ufc_analyzer.vision.pose import DEFAULT_MODEL
@@ -171,3 +172,15 @@ def test_no_covered_fights_still_writes_proof(run):
     output = run()
     assert "G3 WITHHELD" in output and "trained heads none" in output
     assert Path("data/proof/proof.html").is_file()
+
+
+def test_frozen_window_logged_as_a_proposal_never_trains(run):
+    pilot()
+    audit = Path("data/labels/audit.json")
+    frozen = json.loads(audit.read_text())
+    rows = [json.loads(r) for r in Path("data/labels/contact.jsonl").read_text().splitlines()]
+    clash = next(r for r in rows if r["origin"] == "proposal")
+    frozen["windows"].append({k: clash[k] for k in ("id", "fight", "t0", "t1", "sha256")})
+    audit.write_text(json.dumps(frozen))
+    labels, _, _ = audit_labels("data/labels/contact.jsonl", {r["fight"]: r["sha256"] for r in rows})
+    assert len(labels) == len(rows) - 1 and clash["key"] not in {r["key"] for r in labels}
