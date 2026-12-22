@@ -25,6 +25,7 @@ from ufc_analyzer.vision import agreement, gates
 from ufc_analyzer.vision import contact_features as cf
 from ufc_analyzer.vision.danger import write_atomic
 from ufc_analyzer.vision.dataset import INDEX
+from ufc_analyzer.vision.exits import read_exits
 from ufc_analyzer.vision.position_model import (
     CONTROLS,
     POSITIONS,
@@ -169,7 +170,7 @@ def main(argv=None):
     report["containment_measured"] = json.loads(CONTAINMENT.read_text())
     exits = Path(args.labels).parent / "exits.json"
     report["g1_identity"] = (
-        gates.g1_identity(json.loads(exits.read_text())) if exits.exists() else "unresolved: no exit checks"
+        gates.g1_identity(read_exits(exits, tracks)) if exits.exists() else "unresolved: no exit checks"
     )
     position = [r["position"] for r in rows]
     control = [r["control"] if r["control"] in CONTROLS else None for r in rows]
@@ -181,7 +182,7 @@ def main(argv=None):
             m.take(train), [position[i] for i in train], [control[i] for i in train]
         )
         model.threshold = fold_threshold(m, position, control, rows, train)
-        model.save(target, config, digest)
+        model.save(target, config | {"training_fights": sorted({rows[i]["fight"] for i in train})}, digest)
 
     save_model(proposals, folder)
     sharing = gates.holdout_sets(athletes)

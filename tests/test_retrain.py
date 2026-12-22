@@ -116,7 +116,15 @@ def test_retrain_both_holdouts_through_static_proof(run):
     assert len(output.splitlines()) == 6
     assert "200/200" in output and "5 current" in output
     model = next(Path("data/models/position").glob("*/report.json"))
-    assert set(json.loads(model.read_text())["protocols"]) == {"fight", "fighter"}
+    report = json.loads(model.read_text())
+    assert set(report["protocols"]) == {"fight", "fighter"}
+    # The saved answers name no footage or tracker version, so none of the 100 can count.
+    assert report["g1_identity"]["exits"] == 0 and report["g1_identity"]["verdict"] == "unresolved"
+    trained = {
+        p.parent.name: json.loads(p.read_text())["config"]["training_fights"]
+        for p in model.parent.glob("folds/*/model.json")
+    }
+    assert set(trained) == set("abcde") and all(fight not in fights for fight, fights in trained.items())
     feed = Path("data/danger/windows.jsonl").read_text().splitlines()
     assert len(feed) == 500 and all("position_probs" in json.loads(row) for row in feed)
     danger = json.loads(Path("data/danger/report.json").read_text())
