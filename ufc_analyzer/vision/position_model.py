@@ -189,6 +189,7 @@ class PositionModel:
         model = cls(blob["config"]["c"], blob["config"]["seed"])
         model.shared_cols, model.fighter_cols = blob["columns"]
         model.threshold = blob["threshold"]
+        model.training_fights = blob["config"].get("training_fights")
         model.position = np.array(blob["position"])
         model.control = None if blob["control"] is None else np.array(blob["control"])
         for name in ("px_mean", "px_std", "cd_std", "cz_mean", "cz_std"):

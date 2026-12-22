@@ -3,6 +3,9 @@
 import json
 import math
 import time
+from dataclasses import replace
+from functools import lru_cache
+from pathlib import Path
 from threading import Lock
 from types import SimpleNamespace
 from typing import Any, Literal, TypedDict
@@ -103,8 +106,139 @@ def buy_ask(p: float) -> int | None:
     return None
 
 
-def vision(now: float) -> dict[str, Any]:
-    """Current vision-stage outputs. Placeholders stay marked untrained until real models replace them."""
+@lru_cache(maxsize=1)
+def _cached_tracks(index, pose, version, stamps):
+    """Rehash only when an input changes, including any fight used to verify identity."""
+    from scripts.ufc_windows import load_all
+    from ufc_analyzer.vision import exits, gates
+
+    tracks = load_all(index, pose)
+    answers = exits.read_exits(Path("data/labels/exits.json"), tracks)
+    return tracks, gates.g1_identity(answers)
+
+
+def _replay_input(fight, seconds):
+    from ufc_analyzer.vision import dataset, pipeline, pose, stages
+
+    index = dataset.INDEX.resolve()
+    if not index.exists():
+        return None
+    entries = json.loads(index.read_text())
+    item = next((i for i in entries if i["fight_id"] == fight), None)
+    if not item:
+        return None
+    for start, end in item["live"]:
+        if 0 <= seconds < end - start:
+            t = start + seconds
+            break
+        seconds -= end - start
+    else:
+        raise ValueError("Outside indexed live footage")
+    if t < item.get("boxes_at", item["live"][0][0] + 3):
+        raise ValueError("Before tracker initialization")
+    model, report = stages.position_model(Path("data"))
+    paths = [
+        index,
+        pose.DEFAULT_MODEL,
+        *(index.parent / e["path"] for e in entries),
+        *Path("data/pose").glob("*.npz"),
+        Path("data/labels/exits.json"),
+    ]
+    stamps = tuple((p, p.stat().st_ctime_ns) for p in paths)
+    tracks, identity = _cached_tracks(index, pose.DEFAULT_MODEL, pipeline.TRACKER_VERSION, stamps)
+    if identity != report["g1_identity"]:
+        raise ValueError("G1 identity checks changed since training")
+    item["sha256"] = tracks.shas[fight]
+    history = tracks[fight]
+    if not history:
+        raise ValueError("Missing or stale track cache")
+    return item, history, t, model, report
+
+
+def _replay_vision(inputs, names):
+    from scripts.ufc_feedback import grid
+    from scripts.ufc_windows import clock_of
+    from ufc_analyzer.vision import stages
+    from ufc_analyzer.vision.danger import active
+    from ufc_analyzer.vision.types import Frame
+
+    item, history, t, model, report = inputs
+    fight = item["fight_id"]
+    data = Path("data")
+    at = clock_of(item["live"])
+    tracks = next((tr for tr in reversed(history) if tr.t <= t), None)
+    if tracks is None:
+        raise ValueError("No cached sample yet")
+    frame = Frame(t, np.empty((0, 0, 3), np.uint8), *at(t))
+    reader = stages.Perceiver(model, history)
+    seen = reader.update(frame, tracks)
+    position = "apart" if seen.position == "standing" else seen.position
+    if position not in report["supported_classes"]:
+        raise ValueError(f"G2 unverified for {position}")
+    reasons = []
+    trained_here = fight in (model.training_fights or ())
+    if model.training_fights is None:
+        # Older saves have no roster. The matching window export records the fitted proposals.
+        path = data / "windows" / f"{fight}.jsonl"
+        if path.exists():
+            with path.open() as stream:
+                trained_here = any(
+                    row.get("fight") == fight and row.get("origin") == "proposal" and row.get("has_data")
+                    for row in map(json.loads, stream)
+                )
+        elif fight in report["protocols"]["fight"].get("per_fight", {}):
+            reasons.append("possibly seen in training")
+    if trained_here:
+        reasons.append("seen in training")
+    danger = stages.DangerModel().update(tracks, seen)
+    try:
+        stage, detail = stages.danger_model(data, at)
+        # Reconstruct dwell on the training grid, independent of seeks and UI polling frequency.
+        for w in grid([item]):
+            end = w["t1"]
+            if end >= t:
+                break
+            rc = at(end)
+            if rc and rc[0] == frame.round:
+                past = reader.update(Frame(end, frame.image, *rc), tracks)
+                stage.round = frame.round
+                stage.dwell.update(active(*rc), past.position_probs)
+        result = stages.DangerModel(stage).update(tracks, seen)
+        if not all(
+            math.isfinite(x)
+            for pair in (result.submission_possible, result.submission_attempt)
+            if pair
+            for x in pair
+        ):
+            raise ValueError("Invalid danger probabilities")
+        danger = result
+        if not danger.submission_attempt:
+            reasons.append("No trained attempt head with passing G3")
+        roster = detail.get(
+            "training_fights", detail.get("g3", {}).get("fight", {}).get("model", {}).get("per_fight", {})
+        )
+        if fight in roster and "seen in training" not in reasons:
+            reasons.append("seen in training")
+    except (ValueError, TypeError, KeyError, IndexError, AttributeError, OSError) as e:
+        reasons.append(f"Danger untrained: {e}")
+    slots = item.get("names")
+    if slots and names:
+        keys = list(map(name_key, names))
+        order = [keys.index(name_key(n)) for n in slots]
+        if sorted(order) != [0, 1]:
+            raise ValueError("Footage fighter mismatch")
+        if order == [1, 0]:
+            seen = replace(seen, top=None if seen.top is None else 1 - seen.top)
+            danger = replace(
+                danger,
+                submission_attempt=danger.submission_attempt and danger.submission_attempt[::-1],
+                submission_possible=danger.submission_possible and danger.submission_possible[::-1],
+            )
+    return seen, danger, reasons
+
+
+def vision(now: float, fight=None, seconds=None, names=None) -> dict[str, Any]:
+    """Only indexed replay footage can replace the untrained video readings."""
     try:
         from ufc_analyzer.vision import stages
         from ufc_analyzer.vision.types import Body, Frame, Tracks
@@ -114,6 +248,14 @@ def vision(now: float) -> dict[str, Any]:
         tracks = Tracks(now, (lost, lost), False)
         seen = stages.Perceiver().update(frame, tracks)
         danger = stages.DangerModel().update(tracks, seen)
+        reasons = []
+        if fight is not None:
+            try:
+                inputs = _replay_input(fight, seconds)
+                if inputs:
+                    seen, danger, reasons = _replay_vision(inputs, names)
+            except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError) as e:
+                reasons.append(f"Video untrained: {e}")
         state = stages.StateModel().update(frame, seen, danger)
     except Exception as e:  # noqa: BLE001  missing cv2 or a stage mid-edit must never take the page down
         return {"available": False, "error": str(e)}
@@ -131,7 +273,8 @@ def vision(now: float) -> dict[str, Any]:
         "win": state.win,
         "momentum": state.momentum,
         "trained": state.trained,
-        "reasons": state.reasons,
+        "reasons": (*state.reasons, *reasons),
+        **({"submission_possible": danger.submission_possible} if danger.submission_possible else {}),
     }
 
 
@@ -254,7 +397,7 @@ class Fight:
         """Once the replay reaches the official result, close open paper positions at what Kalshi paid."""
         if self.ledger is None or self.start is None or not self.payouts:
             return
-        s = self.state(self.end)
+        s = self.state(self.end, include_vision=False)
         left = int(max(0, s["n"] * 300 - s["seconds"]))
         clock = f"R{s['n']} {left // 60}:{left % 60:02d}"
         self.ledger.settle(clock, self.end, payouts=self.payouts)
@@ -288,7 +431,7 @@ class Fight:
     def _fresh(self, feed: str, now: float) -> bool:
         return feed not in self.errors and 0 <= now - self.receipts.get(feed, -math.inf) <= 5
 
-    def state(self, now: float) -> dict[str, Any]:
+    def state(self, now: float, *, include_vision: bool = True) -> dict[str, Any]:
         replay = self.start is not None
         n, seconds, phase, last, actions = clock(self.plays, now)
         ages = {k: round(now - v, 1) for k, v in self.receipts.items() if v <= now}
@@ -382,7 +525,9 @@ class Fight:
             "method": self.method_view(now),
             "result": self.results,
             "outcome": self.outcome(),
-            "vision": vision(now),
+            "vision": vision(now, self.key.rsplit("/", 1)[-1], seconds, self.names)
+            if include_vision and replay and phase == "Active"
+            else vision(now),
             "offset": now - self.start if replay else None,
             "duration": self.end - self.start if replay and self.end else None,
         }
@@ -390,7 +535,7 @@ class Fight:
     def paper(self, now: float | None = None) -> dict[str, Any] | None:
         if self.ledger is None:
             return None
-        state = self.state(self.at(now) if now is not None else time.time())
+        state = self.state(self.at(now) if now is not None else time.time(), include_vision=False)
         return self.ledger.summary(
             {k: v["bid"] for k, v in state["market"].items()}, tickers=self.market_tickers()
         )
@@ -402,7 +547,7 @@ class Fight:
         now = self.at(o)
         if self.start is not None and now >= self.end:
             raise ValueError("The fight is over")
-        s = self.state(now)
+        s = self.state(now, include_vision=False)
         q = s["market"].get(side)
         if not q:
             raise ValueError("No quote to trade against")
@@ -449,7 +594,7 @@ class Fight:
         if self.cached is None:
             points = []
             for o in [*range(0, int(self.end - self.start), step), int(self.end - self.start)]:
-                s = self.state(self.start + o)
+                s = self.state(self.start + o, include_vision=False)
                 m = s["market"].get("a")
                 points.append(
                     {
