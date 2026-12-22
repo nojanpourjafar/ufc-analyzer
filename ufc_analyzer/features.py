@@ -64,7 +64,9 @@ LABELS = {
     "height_in_diff": "Height",
 }
 FINISHES = ("KO", "TKO", "Submission")
+RATE_STATS = ("sig_landed", "sig_absorbed", "td_landed", "sub_att", "kd", "ctrl_sec")
 TOTALS = [
+    *(f"{key}_minutes" for key in RATE_STATS),
     "minutes",
     "sig_landed",
     "sig_attempted",
@@ -131,7 +133,7 @@ class FighterHistory:
 
     def side(self, f: str, date: pd.Timestamp) -> dict[str, float]:
         rec, tot, prof = self.record[f], self.totals[f], self.profile.get(f, {})
-        n, mins = rec["fights"], tot["minutes"]
+        n = rec["fights"]
         recent = self.recent[f]
         dob = prof.get("dob")
         return {
@@ -145,16 +147,16 @@ class FighterHistory:
             "age": (date - dob).days / 365.25 if isinstance(dob, pd.Timestamp) else np.nan,
             "height_in": prof.get("height_in", np.nan),
             "reach_in": prof.get("reach_in", np.nan),
-            "sig_landed_pm": _rate(tot["sig_landed"], mins, 4),
-            "sig_absorbed_pm": _rate(tot["sig_absorbed"], mins, 4),
+            "sig_landed_pm": _rate(tot["sig_landed"], tot["sig_landed_minutes"], 4),
+            "sig_absorbed_pm": _rate(tot["sig_absorbed"], tot["sig_absorbed_minutes"], 4),
             "sig_accuracy": _accuracy(tot["sig_landed"], tot["sig_attempted"], 50, 0.45),
             "sig_defence": 1 - _accuracy(tot["sig_absorbed"], tot["sig_faced"], 50, 0.45),
-            "td_per15": _rate(15 * tot["td_landed"], mins, 1.5),
+            "td_per15": _rate(15 * tot["td_landed"], tot["td_landed_minutes"], 1.5),
             "td_accuracy": _accuracy(tot["td_landed"], tot["td_attempted"], 5, 0.40),
             "td_defence": 1 - _accuracy(tot["td_allowed"], tot["td_faced"], 5, 0.40),
-            "sub_att_per15": _rate(15 * tot["sub_att"], mins, 0.5),
-            "kd_per15": _rate(15 * tot["kd"], mins, 0.3),
-            "ctrl_share": _rate(tot["ctrl_sec"] / 60, mins, 0.2),
+            "sub_att_per15": _rate(15 * tot["sub_att"], tot["sub_att_minutes"], 0.5),
+            "kd_per15": _rate(15 * tot["kd"], tot["kd_minutes"], 0.3),
+            "ctrl_share": _rate(tot["ctrl_sec"] / 60, tot["ctrl_sec_minutes"], 0.2),
         }
 
     def features(self, a: str, b: str, date: pd.Timestamp) -> dict[str, float]:
@@ -193,20 +195,22 @@ class FighterHistory:
             if mine is None or theirs is None or not minutes > 0:
                 continue
             tot["minutes"] += minutes
-            for key, value in (
-                ("sig_landed", mine["sig_landed"]),
-                ("sig_attempted", mine["sig_attempted"]),
-                ("sig_absorbed", theirs["sig_landed"]),
-                ("sig_faced", theirs["sig_attempted"]),
-                ("td_landed", mine["td_landed"]),
-                ("td_attempted", mine["td_attempted"]),
-                ("td_allowed", theirs["td_landed"]),
-                ("td_faced", theirs["td_attempted"]),
-                ("sub_att", mine["sub_att"]),
-                ("kd", mine["kd"]),
-                ("ctrl_sec", mine["ctrl_sec"]),
+            for landed, attempted, source, kind in (
+                ("sig_landed", "sig_attempted", mine, "sig"),
+                ("sig_absorbed", "sig_faced", theirs, "sig"),
+                ("td_landed", "td_attempted", mine, "td"),
+                ("td_allowed", "td_faced", theirs, "td"),
             ):
-                tot[key] += 0.0 if pd.isna(value) else value
+                hits, tries = source[kind + "_landed"], source[kind + "_attempted"]
+                if pd.notna(hits) and pd.notna(tries):
+                    tot[landed] += hits
+                    tot[attempted] += tries
+                    if landed in RATE_STATS:
+                        tot[landed + "_minutes"] += minutes
+            for key in ("sub_att", "kd", "ctrl_sec"):
+                if pd.notna(mine[key]):
+                    tot[key] += mine[key]
+                    tot[key + "_minutes"] += minutes
 
 
 def build_features(
@@ -222,6 +226,7 @@ def build_features(
     stats = fight_stats.set_index(["event", "bout", "fighter"]).to_dict("index")
     hist = FighterHistory(fighters, k)
     keyed = keyed_fights(fights)
+    keyed["date"] = keyed["date"].dt.normalize()
     for side in ("fighter_a", "fighter_b"):
         hist.names.update(zip(keyed[side], fights[side]))
         keyed[side + "_name"] = fights[side]

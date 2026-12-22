@@ -30,6 +30,8 @@ class EloModel:
 
     def update(self, a: str, b: str, result: float) -> None:
         """Apply one result: 1 if a won, 0 if b won, 0.5 for a draw."""
+        if result not in (0.0, 0.5, 1.0):
+            raise ValueError("fight result must be 0, 0.5 or 1")
         shift = self.k * (result - self.win_prob(a, b))
         self.ratings[a] = self.rating(a) + shift
         self.ratings[b] = self.rating(b) - shift
@@ -44,7 +46,7 @@ def run_elo(fights: pd.DataFrame, k: float = 32.0) -> tuple[np.ndarray, EloModel
     if not fights["date"].is_monotonic_increasing:
         raise ValueError("fights must be sorted by date")
     model = EloModel(k=k)
-    dates = fights["date"].to_numpy()
+    dates = fights["date"].dt.normalize().to_numpy()
     a = fights["fighter_a"].to_numpy()
     b = fights["fighter_b"].to_numpy()
     result = fights["result"].to_numpy(dtype=float)
