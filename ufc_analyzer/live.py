@@ -250,6 +250,10 @@ def _orientation(a, b) -> bool | None:
         for y in _pairs(b):
             for flipped in (False, True):
                 ids = _aligned(right, flipped)
+                if (x != _names(a) or y != _names(b)) and any(
+                    one and two and one != two for one, two in zip(left, ids)
+                ):
+                    continue
                 names = _aligned(y, flipped)
                 if all((left[i] and left[i] == ids[i]) or key(x[i]) == key(names[i]) for i in (0, 1)):
                     return flipped
@@ -623,7 +627,9 @@ def append_picks(
             current = old if settled else (pick.fight_id, pick.start, pick.event)
             known = _athletes(original) if archived else (None, None)
             incoming = tuple(a or b for a, b in zip(known, _aligned(ids, reverse)))
-            missing = {_aligned(pair, reverse) for pair in aliases}.difference(_pairs(original))
+            # A new pick stores only names. Disputed IDs won't be recoverable from the fixed columns.
+            saved = _pairs(original) if archived or incoming == _athletes(original) else [_names(original)]
+            missing = {_aligned(pair, reverse) for pair in aliases}.difference(saved)
             if not missing and (old != current or incoming != known):
                 missing.add(_names(original))
             updates.extend((*key, *current, *names, *incoming) for names in sorted(missing))
@@ -653,7 +659,9 @@ def append_picks(
 
 
 def grade(log: pd.DataFrame, fights: pd.DataFrame, now: pd.Timestamp) -> pd.DataFrame:
-    """Add result_1 (1 if fighter_1 won, 0 if lost, 0.5 draw) and status: won / lost / draw / pending / no result.
+    """Add result_1 (1 if fighter_1 won, 0 if lost, 0.5 draw) and status.
+
+    Status is won, lost, draw, pending, no result or duplicate for a linked copy.
 
     Results come from the ufcstats data, matched on both names within two days of the scheduled start.
     An unmatched bout needs both three days of grace and source coverage through its New York date
@@ -699,12 +707,22 @@ def grade(log: pd.DataFrame, fights: pd.DataFrame, now: pd.Timestamp) -> pd.Data
         waiting[first.Index] = first, day, names, prior, [(r.Index, rev) for r, rev in group], set()
 
     # An exact date beats a neighbour. Both sides of one distance are read together: opposite results withhold.
-    for offsets in ((0,), (-1, 1), (-2, 2)):
+    for offsets in ((0,), None, (-1, 1), (-2, 2)):
         for pick, day, names, prior, _, outcomes in waiting.values():
-            if outcomes or (offsets[0] and now - pick.start < pd.Timedelta(days=3)):
+            if outcomes:
                 continue
+            if offsets is None:
+                # Reserve exact dates before rechecking both sides of a settled neighbour.
+                if not prior:
+                    continue
+                sources = {source for source, _ in prior}
+                sources |= {day + (day - source) for source in sources if abs((day - source).days) in (1, 2)}
+            elif prior or (offsets[0] and now - pick.start < pd.Timedelta(days=3)):
+                continue
+            else:
+                sources = {day + pd.Timedelta(days=o) for o in offsets}
             forecast = pd.Timestamp(getattr(pick, "predicted_at", pd.NaT))
-            for source in {source for source, _ in prior} or {day + pd.Timedelta(days=o) for o in offsets}:
+            for source in sources:
                 if pd.notna(forecast) and source < bout_day(forecast):
                     continue
                 for a, b in names:
@@ -712,11 +730,15 @@ def grade(log: pd.DataFrame, fights: pd.DataFrame, now: pd.Timestamp) -> pd.Data
                         outcomes.add((source, value if a <= b else 1 - value))
                 for pair in names:
                     available.pop((source, frozenset(pair)), None)
-    for pick, _, _, prior, members, outcomes in waiting.values():
-        if len(outcomes or prior) != 1:
+    for _, _, _, prior, members, outcomes in waiting.values():
+        # A partial feed cannot move a settlement to the opposite neighbour.
+        if prior:
+            observed = {source for source, _ in outcomes}
+            outcomes.update(result for result in prior if result[0] not in observed)
+        if len(outcomes) != 1:
             continue
         # The first linked row is graded once; the others are marked duplicates so nothing stays pending or counts twice.
-        day, r = next(iter(outcomes or prior))
+        day, r = next(iter(outcomes))
         first, *rest = sorted(members)
         for i, _ in rest:
             status[i] = "duplicate"

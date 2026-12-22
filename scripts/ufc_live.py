@@ -75,8 +75,8 @@ def main(*, build_site=None) -> None:
 
     if card is not None and len(card):
         print(f"Card: {card['event'].iloc[0]}, {len(card)} fights; {added} new picks logged")
-    counts = graded["status"].value_counts().to_dict()
-    print(f"Log: {len(graded)} picks {counts}")
+    statuses = graded.loc[graded["status"] != "duplicate", "status"]
+    print(f"Log: {len(statuses)} picks {statuses.value_counts().to_dict()}")
     print(f"Site: {len(written)} files in {args.site}/")
 
 
