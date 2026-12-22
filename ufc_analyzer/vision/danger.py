@@ -1,10 +1,10 @@
 """Danger stage: chance of a submission attempt within a fixed horizon, per attacking fighter.
 
 Labels come from three sources, recorded on every event:
-  person  - the founder's marks on video time (most trusted; "possible" and "false_alarm" only)
+  person  - the founder's contact windows and confirmed attempts (most trusted)
   result  - an official submission finish at its finish time (strong)
   pbp     - a timestamped play-by-play submission attempt (weak; it only proposes a moment, no attacker)
-Everything except the founder's marks is on the active-seconds axis (rounds completed + clock).
+Only contact windows use video time. Attempt and finish targets use active seconds.
 "Position allows a submission" (possible) and "attempt happening" (attempt/finish) are separate targets.
 """
 
@@ -152,19 +152,26 @@ def result_event(fight, round_number, minutes, length=ROUND_SECONDS):
     }
 
 
-def attempt_times(events, fight, merge=15.0):
-    """Attempt moments for one fight, collapsing weak timestamps and finishes preceded by an attempt."""
+def attempt_events(events, fight, merge=15.0):
+    """Keep the source of each distinct attempt for both scoring and reporting."""
     ev = [e for e in events if e["fight"] == fight and e["axis"] == "active"]
-    times = []
+    answers = [e for e in ev if e.get("source", "person") == "person"]
+    attempts = [e for e in answers if e["kind"] == "attempt"]
     # shortcut: weak timestamps within two seconds of the first count once, revisit with attempt IDs.
-    for t in sorted(e["t"] for e in ev if e["kind"] == "attempt" and e.get("source") == "pbp"):
-        if not times or t - times[-1] > 2:
-            times.append(t)
-    times.extend(e["t"] for e in ev if e["kind"] == "attempt" and e.get("source") != "pbp")
+    last = -math.inf
+    for e in sorted(ev, key=lambda e: e["t"]):
+        if e["kind"] == "attempt" and e.get("source") == "pbp" and e["t"] - last > 2:
+            last = e["t"]
+            if not any(abs(last - mark["t"]) <= 2 for mark in answers):
+                attempts.append(e)
     for e in ev:
-        if e["kind"] == "finish" and not any(0 <= e["t"] - t <= merge for t in times):
-            times.append(e["t"])
-    return sorted(times)
+        if e["kind"] == "finish" and not any(0 <= e["t"] - a["t"] <= merge for a in attempts):
+            attempts.append(e)
+    return attempts
+
+
+def attempt_times(events, fight, merge=15.0):
+    return sorted(e["t"] for e in attempt_events(events, fight, merge))
 
 
 def attempt_target(a, times, horizon=HORIZON):
@@ -174,6 +181,8 @@ def attempt_target(a, times, horizon=HORIZON):
 def possible_label(row, founder):
     """Use the latest compatible mark for the exact interval. Unlabeled windows never count as negatives."""
     for e in reversed(founder):
+        if e.get("axis") == "active":
+            continue
         if (e["fight"], e["t0"], e["t1"]) == (row["fight"], row.get("t0"), row.get("t1")):
             if e.get("sha256") and row.get("sha256") and e["sha256"] != row["sha256"]:
                 continue  # a mark made on other footage never matches by time alone

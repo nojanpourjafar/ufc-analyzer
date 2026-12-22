@@ -23,7 +23,8 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from scripts.ufc_windows import audit_labels
+from scripts import ufc_feedback as feedback
+from scripts.ufc_windows import audit_labels, clock_of
 from ufc_analyzer.market import name_key
 from ufc_analyzer.vision import danger as dg
 from ufc_analyzer.vision.dataset import load_index
@@ -31,8 +32,44 @@ from ufc_analyzer.vision.dataset import load_index
 DATA = Path(__file__).resolve().parent.parent / "data"
 
 
-def build_labels(data=DATA):
-    """(events, covered fights, round lengths). Covered = play-by-play exists, so no attempt there means none."""
+def indexed_answers(data, lengths):
+    path = data / "index_feedback.jsonl"
+    if not path.exists():
+        return
+    items = load_index(data / "videos" / "index.json")
+    with path.open("rb") as stream:
+        fcntl.flock(stream, fcntl.LOCK_SH)
+        for item in items:
+            fight, sha = item["fight_id"], item["sha256"]
+            log = feedback._events(stream, fight, Path(item["path"]).name, sha)
+            marks = feedback._active(r for r in log if r["source"] == "person")
+            latest = {
+                r["t"]: r
+                for r in marks
+                if r["repeat"] is None
+                and r.get("origin") != "audit"
+                and r["label"] in ("possible", "attempt", "false alarm")
+            }
+            length = lengths.get(fight, dg.ROUND_SECONDS)
+            at = clock_of(item.get("live") or [], length)
+            for t, mark in latest.items():
+                if mark["label"] != "possible" and (rc := at(t)):
+                    yield {
+                        "fight": fight,
+                        "sha256": sha,
+                        "kind": "attempt" if mark["label"] == "attempt" else "false_alarm",
+                        "source": "person",
+                        "axis": "active",
+                        "t": dg.active(*rc, length),
+                        "attacker": mark["fighter"],
+                        "sub_type": mark.get("type"),
+                    }
+
+
+def build_labels(data=None):
+    """Individual indexed marks do not certify review of an entire fight."""
+    if data is None:
+        data = DATA
     events = dg.founder_events(data / "labels" / "contact.jsonl")
     covered, lengths = set(), {}
     finish = {}
@@ -47,7 +84,7 @@ def build_labels(data=DATA):
         }
     db = data / "archive.sqlite"
     if db.exists():
-        with closing(sqlite3.connect(db)) as conn:
+        with closing(sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True)) as conn:
             fights = conn.execute("select id, day, a, b, plays from fights").fetchall()
         for key, day, a, b, plays in fights:
             fight = key.rsplit("/", 1)[-1]
@@ -63,6 +100,7 @@ def build_labels(data=DATA):
                     events.append(dg.result_event(fight, row.round, row.minutes, lengths[fight]))
                 except ValueError as e:
                     print(f"skipped finish: {e}", file=sys.stderr)
+    events.extend(indexed_answers(data, lengths))
     return events, covered, lengths
 
 
@@ -80,7 +118,7 @@ def load_windows(path, covered, lengths):
     return rows, dropped
 
 
-def validate_footage(rows):
+def validate_footage(rows, attempts=()):
     """Recheck footage at scoring time because an incomplete export leaves the previous feed in place."""
     items = load_index(DATA / "videos" / "index.json")
     shas = {item["fight_id"]: item["sha256"] for item in items}
@@ -92,6 +130,19 @@ def validate_footage(rows):
     stale = {r["fight"] for r in rows if r["fight"] not in shas or r.get("sha256") != shas[r["fight"]]}
     if stale:
         raise ValueError("regenerate stale danger windows for: " + ", ".join(sorted(stale)))
+    fights = {r["fight"] for r in rows}
+    for e in attempts:
+        if e["fight"] not in fights or shas.get(e["fight"]) != e["sha256"]:
+            raise ValueError(f"{e['fight']}: confirmed attempt without matching footage windows")
+    # Unanswered frozen windows have no origin in the export.
+    audit = DATA / "labels" / "audit.json"
+    if audit.exists():
+        frozen = {(w["fight"], w["t0"], w["t1"]) for w in json.loads(audit.read_text())["windows"]}
+        if not frozen:
+            raise ValueError("empty frozen audit")
+        for r in rows:
+            if (r["fight"], r.get("t0"), r.get("t1")) in frozen:
+                r["origin"] = "audit"
     return {item["fight_id"]: item["athlete_ids"] for item in items}
 
 
@@ -172,16 +223,23 @@ def main(argv=None):
     p.add_argument("--draws", type=int, default=1000)
     args = p.parse_args(argv)
     events, covered, lengths = build_labels()
+    counts = Counter(e["source"] for f in covered for e in dg.attempt_events(events, f))
     report = {
         "label_counts": {
             f"{s}/{k}": n for (s, k), n in Counter((e["source"], e["kind"]) for e in events).items()
         },
         "fights_with_play_by_play": len(covered),
-        "attempts_total": sum(len(dg.attempt_times(events, f)) for f in covered),
-        # play-by-play attempts are weak (no attacker, no video time); only founder marks and finishes are firmer
-        "attempts_weak_pbp": sum(e["source"] == "pbp" and e["kind"] == "attempt" for e in events),
+        "attempts_total": sum(counts.values()),
+        "attempts_by_source": {s: counts[s] for s in dg.SOURCES},
+        "attempts_weak_pbp": counts["pbp"],
     }
     rows, dropped = load_windows(args.windows, covered, lengths)
+    confirmed = [e for e in events if e["source"] == "person" and e["kind"] == "attempt"]
+    report["attempts_withheld_no_review"] = sum(e["fight"] not in covered for e in confirmed)
+    if dropped or report["attempts_withheld_no_review"]:
+        report["coverage_note"] = (
+            "Fights without play-by-play withheld: no explicit full-fight review marker."
+        )
     report["windows"] = {
         "used": len(rows),
         "dropped_no_labels": dropped,
@@ -193,10 +251,12 @@ def main(argv=None):
     heads = None
     athletes = None
     if not rows:
-        report["status"] = f"no windows at {args.windows}: perception output not available yet"
+        report["status"] = report.get(
+            "coverage_note", f"no windows at {args.windows}: perception output not available yet"
+        )
     else:
         try:
-            athletes = validate_footage(rows)
+            athletes = validate_footage(rows, [e for e in confirmed if e["fight"] in covered])
         except (OSError, ValueError) as error:
             report["status"] = f"G3 withheld: {error}"
             report["windows"]["used"] = 0
