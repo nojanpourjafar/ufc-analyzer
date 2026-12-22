@@ -426,7 +426,9 @@ def record_page(log: pd.DataFrame, bt: Backtest, now: pd.Timestamp | None = None
     if now is not None and now.tzinfo is None:
         now = now.tz_localize("UTC")
     started = log["start"] <= now if now is not None else False
-    shown = log[(log["status"] != "pending") | started].sort_values("start", ascending=False)
+    shown = log[((log["status"] != "pending") | started) & (log["status"] != "duplicate")].sort_values(
+        "start", ascending=False
+    )
     table = (
         '<div class="scroll"><table class="stack" role=table><tbody role=rowgroup>'
         "<tr role=row><th role=columnheader>Date</th><th role=columnheader>Fight</th><th role=columnheader>Pick</th>"

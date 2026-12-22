@@ -276,6 +276,17 @@ def test_home_live_record_counts_wins_and_losses_but_not_draws_or_pending():
     assert "3–1 live" in html and "0–0" not in html
 
 
+def test_record_page_hides_linked_duplicate_rows():
+    log = _log(
+        [
+            {"fighter_1": "Ann", "fighter_2": "Bo", "status": "won"},
+            {"fighter_1": "Joan", "fighter_2": "Bo", "status": "duplicate"},
+        ]
+    )
+    html = site.record_page(log, _bt(), NOW)
+    assert "Ann vs Bo" in html and "Joan vs Bo" not in html
+
+
 def test_home_live_record_with_nothing_graded():
     html = site.index_page(_log([{"fighter_1": "A", "fighter_2": "B"}]), _bt(), LM, NOW)
     assert (
