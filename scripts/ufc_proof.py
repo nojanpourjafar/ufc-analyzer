@@ -470,7 +470,7 @@ def main(argv=None):
         print(f"wrote {write_static(DATA / 'proof', args.data)}")
         return 0
     server = Server(("127.0.0.1", args.port), handler(args.data))
-    print(f"http://127.0.0.1:{args.port}/")
+    print(f"http://127.0.0.1:{server.server_port}/")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

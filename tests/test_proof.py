@@ -89,6 +89,16 @@ def test_static_copy_goes_to_target_only(tmp_path):
     assert sorted(p.name for p in out.iterdir()) == ["proof.css", "proof.data.js", "proof.html", "proof.js"]
 
 
+def test_port_zero_prints_bound_port(monkeypatch, capsys):
+    def bind(address, _handler):
+        assert address == ("127.0.0.1", 0)
+        return SimpleNamespace(server_port=43210, serve_forever=lambda: None)
+
+    monkeypatch.setattr(proof, "Server", bind)
+    assert proof.main(["--port", "0"]) == 0
+    assert capsys.readouterr().out == "http://127.0.0.1:43210/\n"
+
+
 def test_agreement_follows_selected_data_directory(tmp_path, monkeypatch):
     first, second = tmp_path / "first", tmp_path / "second"
     for data, repeats in ((first, 1), (second, 2)):
