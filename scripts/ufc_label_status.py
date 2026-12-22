@@ -8,7 +8,10 @@ import itertools
 import json
 import math
 import statistics
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ufc_analyzer.vision import agreement, gates
 from ufc_analyzer.vision.labels import survivors
@@ -178,7 +181,7 @@ def render(s):
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--labels", default=ROOT / "contact.jsonl")
+    ap.add_argument("--labels", type=Path)
     ap.add_argument("--audit", default=ROOT / "audit.json")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
@@ -188,11 +191,16 @@ def main(argv=None):
             '(python -m scripts.ufc_ringside --contact --open, needs your own footage in data/videos/index.json; see INPLAY.md "Fight vision")'
         )
     try:
-        s = status(args.labels, args.audit)
+        s = status(args.labels or ROOT / "contact.jsonl", args.audit)
     except (TypeError, ValueError) as error:
         raise SystemExit(f"{args.audit} is not a valid audit file: {error}")
+    if args.labels is not None and not args.labels.exists():
+        raise SystemExit(f"Labels file is missing: {args.labels}")
     print(json.dumps(s, indent=1) if args.json else render(s))
 
 
 if __name__ == "__main__":
-    main()
+    from scripts.ufc_cli import cli_errors
+
+    with cli_errors():
+        main()

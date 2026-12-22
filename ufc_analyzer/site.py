@@ -127,6 +127,8 @@ def fight_card(r) -> str:
 
 def current_card(log: pd.DataFrame, now: pd.Timestamp, roster: pd.DataFrame | None = None) -> pd.DataFrame:
     """The picks of the latest event that started within the last day or hasn't started yet."""
+    if "status" in log:
+        log = log[log["status"] != "duplicate"]
     if "current_id" in log:
         log = log.assign(fight_id=log["current_id"])
     if roster is not None:
@@ -426,7 +428,9 @@ def record_page(log: pd.DataFrame, bt: Backtest, now: pd.Timestamp | None = None
     if now is not None and now.tzinfo is None:
         now = now.tz_localize("UTC")
     started = log["start"] <= now if now is not None else False
-    shown = log[(log["status"] != "pending") | started].sort_values("start", ascending=False)
+    shown = log[((log["status"] != "pending") | started) & (log["status"] != "duplicate")].sort_values(
+        "start", ascending=False
+    )
     table = (
         '<div class="scroll"><table class="stack" role=table><tbody role=rowgroup>'
         "<tr role=row><th role=columnheader>Date</th><th role=columnheader>Fight</th><th role=columnheader>Pick</th>"

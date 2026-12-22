@@ -296,7 +296,7 @@ def test_failed_append_leaves_log_intact(tmp_path, monkeypatch, model):
         raise OSError("disk full")
 
     monkeypatch.setattr(pd.DataFrame, "to_csv", boom)
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, match="disk full"):
         run(tmp_path, monkeypatch, model, sb, both_odds())
     assert path.read_bytes() == before
 

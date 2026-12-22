@@ -1,5 +1,6 @@
 """Time-ordered historical feature store with event-day barriers."""
 
+import sys
 from collections import defaultdict
 from datetime import date as calendar_date
 from hashlib import sha256
@@ -54,7 +55,11 @@ def _walk(cutoff=None, pair=None, *, replay=False):
         nc, _ = to_fights(raw.loc[raw.OUTCOME.str.strip() == NO_CONTEST].assign(OUTCOME="D/D"), events)
         fights = pd.concat([fights, nc.assign(result=np.nan)], ignore_index=True)
     if missing:
-        print("Unmatched events", missing)
+        print(
+            f"In-play history: skipped {missing} fight result{'s' if missing != 1 else ''} "
+            f"without an event date in {FILES[1]}",
+            file=sys.stderr,
+        )
     schedule = {"3 Rnd (5-5-5)": 3, "5 Rnd (5-5-5-5-5)": 5}
     durations = {
         (e.strip(), b.strip()): schedule.get(str(t).strip())

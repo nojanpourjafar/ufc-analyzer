@@ -29,9 +29,9 @@ def test_keyboard_and_queue(tmp_path):
     assert feedback.queue("f", "a.mp4")[0]["t"] == 7
     assert feedback.marks("f", "a.mp4")[0]["fighter"] == "A"
     assert feedback.marks("other", "a.mp4")[0]["label"] == "false alarm"
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="invalid feedback"):
         mark("f", "a.mp4", float("nan"), "p")
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="invalid feedback"):
         mark("f", "../a.mp4", 1, "p")
 
 

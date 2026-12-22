@@ -198,7 +198,7 @@ def test_certain_round_win_does_not_crash_in_round(certain):
     assert np.isfinite(s.win[0]) and sum(s.win) == pytest.approx(1)
 
 
-def test_out_flag_is_parsed_before_the_long_run(monkeypatch):
+def test_out_flag_is_parsed_before_the_long_run(monkeypatch, capsys):
     import runpy
     import sys
 
@@ -207,6 +207,7 @@ def test_out_flag_is_parsed_before_the_long_run(monkeypatch):
 
     # a fresh import under __main__ stops runpy warning about the cached module
     monkeypatch.delitem(sys.modules, "scripts.ufc_fight_state")
-    with pytest.raises(SystemExit) as e:
+    with pytest.raises(SystemExit, match="^2$") as e:
         runpy.run_module("scripts.ufc_fight_state", run_name="__main__")
     assert e.value.code == 2  # argparse rejected the flag before any run
+    assert "unrecognized arguments: --nope" in capsys.readouterr().err

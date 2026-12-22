@@ -187,7 +187,7 @@ def test_census_counts_only_observed_exits():
         "sample_seconds": 1,
         "fight_id": "test",
         "contact_seconds": 3,
-        "contact_seconds_corrected": 0,
+        "contact_seconds_corrected": 3,
         "apart_seconds": 3,
         "unobserved_seconds": 2,
         "exchanges": 3,

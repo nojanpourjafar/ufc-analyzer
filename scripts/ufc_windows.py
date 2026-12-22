@@ -11,10 +11,14 @@ the command that rebuilds it.
 
 import argparse
 import json
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.ufc_feedback import grid
 from ufc_analyzer.vision import contact_features as cf
+from ufc_analyzer.vision import labels as label_log
 from ufc_analyzer.vision import pipeline
 from ufc_analyzer.vision.danger import write_atomic
 from ufc_analyzer.vision.dataset import INDEX, load_index
@@ -125,9 +129,34 @@ def current_labels(labels, shas):
     return kept, len(labels) - len(kept)
 
 
+def indexed_labels(path, shas, frozen=()):
+    """Pick the latest matching answer per key and flag replaced footage even on unanswered audits."""
+    live = read_labels(path, require_window=True, latest_only=False)
+    kept, skipped = current_labels(live, shas)
+    if skipped:
+        print(f"skipped {skipped} labels made on different footage than the index now holds")
+
+    def audits(rows):
+        return {(r["fight"], r["key"]) for r in rows if r["origin"] == "audit"}
+
+    lost = audits(live) - audits(kept) if skipped else set()
+    replaced = {fight for fight, _ in lost}
+    replaced.update(w["fight"] for w in frozen if w["fight"] in shas and w.get("sha256") != shas[w["fight"]])
+    return list(label_log.latest(kept).values()), sorted(replaced)
+
+
 def missing_fights(labels, shas):
     """Fights that have labels but no index entry: the audit is incomplete, never a pass."""
     return sorted({r["fight"] for r in labels} - shas.keys())
+
+
+def audit_labels(path, shas):
+    """Check the full frozen audit, including fights with no answers yet."""
+    audit = Path(path).with_name("audit.json")
+    frozen = json.loads(audit.read_text())["windows"] if audit.exists() else []
+    labels, replaced = indexed_labels(path, shas or {}, frozen)
+    gone = missing_fights(labels + frozen, shas) if shas is not None else []
+    return labels, replaced, gone
 
 
 def jsonl(rows):
@@ -153,16 +182,18 @@ def main(argv=None):
             '(add it with python -m scripts.ufc_fightvision add; see INPLAY.md "Fight vision")'
         )
     folds = args.model / "folds" if args.model else None
-    labels = read_labels(args.labels, require_window=True)
     try:
         items = load_index(args.index)
     except ValueError as error:
         raise SystemExit(f"{args.index} is not a valid footage index: {error}")
     shas = {i["fight_id"]: i.get("sha256") for i in items}
-    labels, skipped = current_labels(labels, shas)
-    if skipped:
-        print(f"skipped {skipped} labels made on different footage than the index now holds")
-    gone = missing_fights(labels, shas)
+    unknown = set(args.fight or ()) - shas.keys()
+    if unknown:
+        print(f"requested fights missing from the index: {', '.join(sorted(unknown))}")
+        return 1
+    labels, replaced, gone = audit_labels(args.labels, shas)
+    if replaced:
+        print(f"audit windows lost to replaced footage: {', '.join(replaced)}")
     if gone:
         print(f"labels kept, but these fights are missing from the index: {', '.join(gone)}")
     (args.out / "windows").mkdir(parents=True, exist_ok=True)
@@ -194,7 +225,8 @@ def main(argv=None):
                         del window["position"], window["control"]
                     danger.append(window)
         print(f"{fight}: {len(rows)} windows, {sum(r['has_data'] for r in rows)} with samples")
-    if folds is not None and (stale or gone):
+    incomplete = stale or gone or replaced
+    if folds is not None and incomplete:
         print("incomplete export: the danger feed was left as it was")
     elif folds is not None:
         (args.out / "danger").mkdir(exist_ok=True)
@@ -207,8 +239,11 @@ def main(argv=None):
         print(f"danger feed: {len(danger)} rows")
     for fight in stale:
         print(f"no current cache for {fight}: python -m scripts.ufc_fightvision cache {fight}")
-    return 1 if stale or gone else 0
+    return 1 if incomplete else 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    from scripts.ufc_cli import cli_errors
+
+    with cli_errors():
+        raise SystemExit(main())

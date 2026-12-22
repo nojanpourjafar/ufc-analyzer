@@ -29,19 +29,23 @@ We ran `run_backtest` before and after on 7,620 decisive bouts at 658 events fro
 | Brier score | 0.23368 [0.23096, 0.23649] | 0.23081 [0.22785, 0.23387] | −0.00288 [−0.00421, −0.00149] |
 | Accuracy (%) | 60.64 [59.50, 61.73] | 61.85 [60.71, 62.97] | +1.21 pp [+0.39, +2.02] |
 
-Current model (commit `7141521`, with shrinkage, same 7,620 fights): log loss 0.65294, Brier 0.23040, accuracy 62.14%. The "After" column above is the earlier benchmark and is kept for the record of that change.
+Earlier model (commit `7141521`, with shrinkage, same 7,620 fights): log loss 0.65294, Brier 0.23040, accuracy 62.14%. The "After" column above is the earlier benchmark and is kept for the record of that change.
 
 ### Shrinkage of short records (c07cd57)
 
 Striking and takedown rates are now blended toward priors for fighters with short records. The same walk-forward on the same 7,620 fights moved log loss from 0.65395 to **0.65294**, Brier to 0.23040 and accuracy from 61.85% to **62.14%**. The paired event-bootstrap change against the commit before it (5,000 resamples, seed 42) is log loss −0.00101 [−0.00217, +0.00012] and accuracy +0.29 pp [−0.20, +0.80]. Both intervals include zero, so this is not a demonstrated improvement. As above, the change was chosen after looking at this history.
 
+### Per-minute rate correction (c315ac0)
+
+Each rate now uses minutes from bouts where its stat was recorded. With the results cutoff held at 2026-12-05, the corrected model scored log loss 0.65299, Brier 0.23043 and accuracy 62.09% on 7,620 bouts. On the 3,905 bouts with odds, it scored log loss 0.6628 against 0.6855 for Elo and 0.6126 for the market.
+
 ### Profile sensitivity
 
 We used current profiles because we lack fight-night snapshots. Later additions or corrections can affect a historical prediction. We also chose features after reviewing the same history, so the annual training cutoff alone cannot rule out bias.
 
-On 2026-12-19 we refit the model without profiles on the same 7,620 decisive fights. Log loss rose from **0.65294** with profiles to **0.66320** without them (lower is better). This measures sensitivity to removing age, height and reach together. It cannot isolate the effect of later edits. The full-model baseline here is the current model with shrinkage, so it differs from the 0.65388 in the table above.
+On 2026-12-19 we refit the model without profiles on the same 7,620 decisive fights. Log loss rose from **0.65294** with profiles to **0.66320** without them (lower is better). This measures sensitivity to removing age, height and reach together. It cannot isolate the effect of later edits. Rerunning the comparison after the rate correction, on the same 7,620 bouts, gave **0.65299** with profiles and **0.66324** without them.
 
-Run from the repository root with the local CSVs and code at `7141521`. The SHA-256 prefixes for `fights.csv`, `fight_stats.csv` and `fighters.csv` were `3a41053723da`, `ebb336cf0294` and `80e2e779946a`. Refreshing the inputs can change the scores.
+For the original comparison, run from the repository root with the local CSVs and code at `7141521`. The SHA-256 prefixes for `fights.csv`, `fight_stats.csv` and `fighters.csv` were `3a41053723da`, `ebb336cf0294` and `80e2e779946a`. Refreshing the inputs can change the scores.
 
 ```python
 from ufc_analyzer.backtest import run_backtest
@@ -58,16 +62,19 @@ for fighters in (profiles, profiles.iloc[:0]):
 
 ### Calibration at high probabilities
 
-Bins use fighter A's predicted win probability, including the lower endpoint. Membership changes with the model. Only 9 of the 13 fighters assigned at least 90% by the current model won. The "Now" rows are the model at `7141521`, with shrinkage; the "After" column of the first table is the model before shrinkage.
+Bins use fighter A's predicted win probability, including the lower endpoint. Membership changes with the model. The shrinkage rows record the model at `7141521`. After the rate correction, 9 of 13 fighters assigned at least 90% won.
 
 | Model | Bin | Bouts | Mean forecast (%) | Win rate (%) |
 |---|---|---:|---:|---:|
 | Before | 70–80% | 418 | 73.8 [73.6, 74.1] | 72.5 [68.2, 76.6] |
-| Now | 70–80% | 566 | 74.2 [74.0, 74.4] | 73.0 [69.2, 76.6] |
+| Shrinkage | 70–80% | 566 | 74.2 [74.0, 74.4] | 73.0 [69.2, 76.6] |
+| Corrected rates | 70–80% | 561 | 74.2 [74.0, 74.4] | 72.9 [68.9, 76.6] |
 | Before | 80–90% | 100 | 83.4 [82.9, 83.9] | 82.0 [74.3, 89.0] |
-| Now | 80–90% | 142 | 83.6 [83.2, 84.1] | 81.7 [75.0, 87.7] |
+| Shrinkage | 80–90% | 142 | 83.6 [83.2, 84.1] | 81.7 [75.0, 87.7] |
+| Corrected rates | 80–90% | 145 | 83.6 [83.1, 84.1] | 81.4 [75.2, 87.5] |
 | Before | 90–100% | 14 | 93.0 [91.9, 94.2] | 64.3 [37.5, 88.9] |
-| Now | 90–100% | 13 | 92.8 [91.5, 94.3] | 69.2 [40.0, 92.3] |
+| Shrinkage | 90–100% | 13 | 92.8 [91.5, 94.3] | 69.2 [40.0, 92.3] |
+| Corrected rates | 90–100% | 13 | 92.8 [91.5, 94.3] | 69.2 [41.7, 92.3] |
 
 Brackets show 95% percentile intervals from 5,000 paired event bootstraps (NumPy `default_rng(42)`). Each draw sampled 658 events with replacement in first-appearance order, kept their bouts together and recomputed bout averages from the original walk-forward predictions. These intervals omit feature selection uncertainty and dependence across events involving the same fighter. Historical snapshots of profile availability were unavailable.
 
@@ -75,7 +82,7 @@ Brackets show 95% percentile intervals from 5,000 paired event bootstraps (NumPy
 
 | Part | State |
 |---|---|
-| Tracking and pose | Tracker version 11 (`TRACKER_VERSION` in `ufc_analyzer/vision/pipeline.py`; older caches are ignored). Works when fighters are apart. Fails in contact: no ground frame had both fighters in the checked set (0 of 12 with RTMO-s and RTMO-m), clinch 1 of 28. Only identity-verified bodies fill the two fighter slots: a body that fails the identity checks never fills one, and after a camera cut a slot stays lost until a verified match. Fighters in contact are one shared region (`ufc_analyzer/vision/contact.py`): it ends after 5 consecutive apart samples (5 s at one sample per second), or at once when two confident bodies (both detection scores ≥0.75) are more than 0.8 body heights apart; a weaker body that far away (referee, spectator) neither widens the region nor counts as a separation. The region is dropped after 10 s with no detection. When it ends, the fighters are re-matched by shorts colour, and a failed match leaves both slots lost. |
+| Tracking and pose | Tracker version 12 (`TRACKER_VERSION` in `ufc_analyzer/vision/pipeline.py`; older caches are ignored). Works when fighters are apart. Fails in contact: no ground frame had both fighters in the checked set (0 of 12 with RTMO-s and RTMO-m), clinch 1 of 28. Only identity-verified bodies fill the two fighter slots: a body that fails the identity checks never fills one, and after a camera cut a slot stays lost until a verified match. Fighters in contact are one shared region (`ufc_analyzer/vision/contact.py`): it ends after 5 consecutive apart samples (5 s at one sample per second), or at once when two confident bodies (both detection scores ≥0.75) are more than 0.8 body heights apart; a weaker body that far away (referee, spectator) neither widens the region nor counts as a separation. The region is dropped after 10 s with no detection. When it ends, the fighters are re-matched by shorts colour, and a failed match leaves both slots lost. |
 | Position and control | Regularised logistic regression on symmetric geometry, motion and pose-fragment features from full-frame tracks (`ufc_analyzer/vision/position_model.py`); swapping A and B swaps the output exactly (tested). When a window contains contact, the identity fraction is the share of contact samples with known identity. Below 50%, control is withheld even if the predicted position is apart. Withholding counts against control coverage on contact windows labeled A, B or none. Joint accuracy counts both position and control correct over all contact windows labeled A or B (`tests/test_position_model.py`). Untrained: needs more labels. |
 | Danger | Position-allows-a-submission and attempt-happening are separate targets (`ufc_analyzer/vision/danger.py`). Untrained. |
 | Fight state | Still the round and clock model; the video state returns 50/50. |
@@ -89,7 +96,7 @@ Momentum is the change in win chance over 60 active seconds, never a made-up sco
 - **G2:** each supported class beats the best baseline (majority, geometry rule, logistic regression) by at least 0.05 F1 on paired held-out predictions, fight-level 95% interval; a lower bound at or below zero is inconclusive. Status: not run.
 - **G3 danger:** horizon 30 s, at least 30 attempts over 4 or more fights; F1 above constant-rate and position-only baselines with bootstrap lower bound above 0 under both holdouts; also precision, recall, false alarms per round, median warning seconds. An alert re-arms every horizon seconds for the model and both baselines, so an always-on baseline pays for each alert. Status: no result yet; founder-marked attempts are far below the minimum (need 30 over 4 fights).
 - **G4 win and method:** calibrated, and better than the round model on the same unseen fights. Status: not run.
-- **G5:** every configured report must match a clean-checkout rerun by a named person other than the commit author. Status: inconclusive. The last run matched the fight-state report (0 of 236 fields differ); the other reports need trained models, and no independent person has rerun it.
+- **G5:** every configured report must match a clean-checkout rerun by a named person other than the commit author. Status: inconclusive. The last matching run was at commit 8fcff00 (0 of 236 fields differ); the in-round layer has changed since, so the saved fight-state report must be regenerated before the next rerun can match; the other reports need trained models, and no independent person has rerun it.
 
 Containment is measured separately from the gates. In the v6 hand check, the region enclosed the contact at 77 of 93 timestamps (82.8%) and appeared at up to 5 of 107 apart timestamps. On the same timestamps, continuous v10 replay at 1 Hz recorded [region presence](../ufc_analyzer/vision/containment.json) on 82 of 93 contact frames and 13 of 107 apart frames. Presence alone cannot establish containment.
 

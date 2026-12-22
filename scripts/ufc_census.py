@@ -1,8 +1,8 @@
 """Estimate contact duration at one sample per live second on registered local fights.
 
-The tracker confirms an exit after five apart samples, so at one sample per second every exit
-keeps four apart seconds inside contact. `contact_seconds_corrected` removes them. A weak-detection
-entry needs three samples, so a short exchange that never reaches three can still be missed.
+`contact_seconds_corrected` removes only the apart samples held in contact before a confirmed
+exit. A confident far pair can end contact immediately. Weak detections after a pair was seen
+need three samples to enter contact, so short exchanges can still be missed.
 """
 
 import argparse
@@ -16,8 +16,6 @@ from ufc_analyzer.vision.danger import write_atomic
 from ufc_analyzer.vision.dataset import INDEX, load_index
 from ufc_analyzer.vision.pose import DEFAULT_MODEL, PoseTracker
 from ufc_analyzer.vision.types import Frame
-
-EXIT_LAG = 4  # apart samples still reported as contact before an exit is confirmed
 
 
 def frames(item):
@@ -50,7 +48,7 @@ def frames(item):
 def census(item, tracker, samples):
     live = item["live"]
     seed = item.get("boxes_at", live[0][0] + 3)
-    contact = apart = exchanges = exits = cuts = 0
+    contact = apart = exchanges = exits = cuts = exit_lag = 0
     active = False
     for frame in samples:
         if frame.t == seed:
@@ -60,6 +58,7 @@ def census(item, tracker, samples):
             tracker.contacts.reset()
             tracker.reidentify = True
             active = False
+        pending_apart = tracker.contacts.apart  # The tracker clears this streak on exit.
         tracks = tracker.update_live(frame, live)
         if tracks is None:
             active = False
@@ -74,13 +73,14 @@ def census(item, tracker, samples):
                     cuts += 1
                 else:
                     exits += 1
+                    exit_lag += pending_apart
         active = tracks.contact is not None
     total = sum(end - start for start, end in live)
     return {
         "sample_seconds": 1,
         "fight_id": item["fight_id"],
         "contact_seconds": contact,
-        "contact_seconds_corrected": max(contact - EXIT_LAG * exits, 0),
+        "contact_seconds_corrected": contact - exit_lag,
         "apart_seconds": apart,
         "unobserved_seconds": total - contact - apart,
         "exchanges": exchanges,
@@ -106,4 +106,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    main()
+    from scripts.ufc_cli import cli_errors
+
+    with cli_errors():
+        main()

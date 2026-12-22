@@ -3,10 +3,44 @@ import json
 import numpy as np
 import pytest
 
-from tests.test_danger import perceive, probs, synthetic
+from tests.test_danger import g3_sample, perceive, probs, synthetic
 from ufc_analyzer.data import fight_minutes
 from ufc_analyzer.vision import danger as dg
 from ufc_analyzer.vision.types import Perception, Tracks
+
+
+@pytest.mark.parametrize(
+    ("order", "sha256", "expected"),
+    [
+        (("positive", "stale"), "current", True),
+        (("stale", "positive"), "current", True),
+        (("positive", "stale", "undo_stale"), "current", True),
+        (("positive", "stale", "undo_positive"), "current", None),
+        (("positive", "stale", "clear"), "current", False),
+        (("positive", "stale", "clear", "undo_clear"), "current", True),
+        (("positive", "stale"), None, False),
+        (("clear", "stale", "positive"), None, True),
+        (("positive", "legacy_clear"), "current", False),
+        (("positive", "invalid_hash"), "current", True),
+    ],
+)
+def test_possible_label_selects_latest_matching_footage(tmp_path, order, sha256, expected):
+    path = tmp_path / "contact.jsonl"
+    interval = {"fight": "1", "t0": 488, "t1": 491}
+    mark = interval | {"source": "person", "origin": "proposal", "key": "same", "position": "ground"}
+    answers = {
+        "positive": mark | {"sha256": "current", "submission": True},
+        "clear": mark | {"sha256": "current", "submission": False},
+        "stale": mark | {"sha256": "stale", "submission": False},
+        "legacy_clear": mark | {"submission": False},
+        "invalid_hash": mark | {"sha256": ["current"], "submission": False},
+        "undo_clear": {"undo": "clear"},
+        "undo_positive": {"undo": "positive"},
+        "undo_stale": {"undo": "stale"},
+    }
+    path.write_text("\n".join(json.dumps(answers[name] | {"id": name}) for name in order))
+    row = interval | ({"sha256": sha256} if sha256 else {})
+    assert dg.possible_label(row, dg.founder_events(path)) is expected
 
 
 def test_uninformative_scorer_cannot_win_by_alerting_once_per_round():
@@ -20,13 +54,14 @@ def test_uninformative_scorer_cannot_win_by_alerting_once_per_round():
 
 
 def test_noise_model_does_not_pass_g3():
-    rows, events, athletes = synthetic()
+    rows, events, athletes = g3_sample()
     rng = np.random.default_rng(1)
     for r in rows:  # every feature the model sees is pure noise
         r["position_probs"] = probs(str(rng.choice(["apart", "clinch", "ground"])))
         r["clock"], r["round"] = float(rng.uniform(0, 300)), 1
         r["control_probs"] = tuple(rng.dirichlet([1, 1, 1]))
     out = dg.g3(dg.add_dwell(rows), events, athletes, "fight", draws=100)
+    assert out["fights"] == 16 and out["model"]["attempts"] == 32
     assert out["verdict"] != "pass"
 
 
@@ -69,7 +104,7 @@ def test_dwell_matches_training_across_rounds():
 def test_non_finite_rows_are_rejected(monkeypatch):
     x = np.random.default_rng(0).random((20, 3))
     x[3, 1] = np.nan
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="non-finite training row"):
         dg.fit_head(x, [0, 1] * 10)
     rows, events, athletes = synthetic()
     real = dg.position_rows
@@ -106,7 +141,7 @@ def test_outputs_are_written_atomically(tmp_path, monkeypatch):
     dg.DangerStage({"attempt": None, "possible": None, "finish": None}).save(tmp_path)
     before = (tmp_path / "danger.json").read_text()
     monkeypatch.setattr(dg.os, "replace", lambda *a: (_ for _ in ()).throw(OSError("crash")))
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, match="crash"):
         dg.DangerStage({"attempt": None, "possible": None, "finish": None}, horizon=5.0).save(tmp_path)
     assert (tmp_path / "danger.json").read_text() == before
     assert json.loads(before)["horizon"] == dg.HORIZON
@@ -167,7 +202,7 @@ def test_empty_rerun_replaces_trained_model_and_failure_keeps_run(tmp_path, monk
     windows = tmp_path / "windows.jsonl"
     windows.write_text("{")
     args = ["--out", str(tmp_path), "--windows", str(windows)]
-    with pytest.raises(json.JSONDecodeError):
+    with pytest.raises(json.JSONDecodeError, match="Expecting property name enclosed in double quotes"):
         ufc_danger.main(args)
     assert [path.read_bytes() for path in files] == before
     windows.write_text("")
@@ -207,3 +242,53 @@ def test_publication_keeps_current_and_previous_generations(tmp_path):
             assert (previous / "report.json").read_text() == "legacy"
         assert generations == {latest, previous}
         previous = latest
+
+
+@pytest.mark.parametrize(
+    "case", ["replaced", "missing", "stale_feed", "unhashed", "missing_video", "current"]
+)
+def test_g3_checks_frozen_audit_and_feed_before_training(tmp_path, monkeypatch, case):
+    from scripts import ufc_danger
+    from tests.test_script_writes import make_index
+    from ufc_analyzer.vision import dataset
+
+    rows, events, athletes = g3_sample()
+    monkeypatch.setattr(ufc_danger, "DATA", tmp_path)
+    monkeypatch.setattr(
+        ufc_danger, "build_labels", lambda: (events, set(athletes), dict.fromkeys(athletes, 300))
+    )
+    videos = tmp_path / "videos"
+    videos.mkdir()
+    index = make_index(videos, *athletes)
+    items = dataset.load_index(index)
+    for item in items:
+        item["athlete_ids"] = athletes[item["fight_id"]]
+    index.write_text(json.dumps(items))
+    shas = {item["fight_id"]: item["sha256"] for item in items}
+    frozen = {"fight": "0", "sha256": shas["0"], "id": "0:0", "t0": 0, "t1": 3}
+    if case == "missing":
+        frozen["fight"] = "absent"
+    elif case == "replaced":
+        frozen["sha256"] = "old"
+    (tmp_path / "labels").mkdir()
+    (tmp_path / "labels/audit.json").write_text(json.dumps({"windows": [frozen]}))
+    for row in rows:
+        row["sha256"] = shas[row["fight"]]
+    if case == "stale_feed":
+        (videos / "1.mp4").write_bytes(b"replacement")
+    elif case == "unhashed":
+        del rows[0]["sha256"]
+    elif case == "missing_video":
+        (videos / "0.mp4").unlink()
+    (tmp_path / "danger").mkdir()
+    (tmp_path / "danger/windows.jsonl").write_text("\n".join(map(json.dumps, rows)))
+
+    assert ufc_danger.main(["--draws", "50"]) == 0
+    report = json.loads((tmp_path / "danger/report.json").read_text())
+    if case == "current":
+        assert [report["g3"][p]["verdict"] for p in ("fight", "fighter")] == ["pass", "pass"]
+        assert report["trained_heads"] == ["attempt"]
+    else:
+        assert "g3" not in report and report["trained_heads"] == []
+        assert report["windows"]["used"] == 0 and "withheld" in report["status"]
+        assert not dg.DangerStage.load(tmp_path / "danger").trained

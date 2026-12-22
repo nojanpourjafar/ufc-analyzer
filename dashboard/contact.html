@@ -74,7 +74,11 @@ body{height:auto;min-height:100%}
   <video id="clip" muted playsinline preload="auto" aria-label="Fight footage"></video>
   <video id="spare" muted playsinline preload="auto" hidden aria-label="Fight footage"></video>
   <div id="who" role="group" aria-label="Fighters"></div>
-  <div id="done" role="status" hidden><h2>All windows labeled</h2><p>Nothing left to label. Press U to undo the last label, or close this tab.</p></div>
+  <div id="done" role="status" hidden>
+    <h2 id="doneTitle"></h2>
+    <p id="deferred" hidden>Blind repeats need more answers between showings. No other windows are available.</p>
+    <p>Press U to undo the last label, or close this tab.</p>
+  </div>
 </main>
 <div class="desk" role="region" aria-label="Label choices">
   <section><h2>Position</h2><span class="keys" id="position" role="group" aria-label="Position"></span></section>
@@ -152,13 +156,21 @@ function show(next) {
   for (const el of [document.querySelector(".desk"), ...["enter", "same", "play", "replay"].map($)]) el.hidden = !item;
   $("bar").firstChild.style.width = (100 * view.done / view.total) + "%";
   $("bar").setAttribute("aria-valuenow", Math.round(100 * view.done / view.total));
-  setText($("progress"), (item ? (view.done + 1) + " of " + view.total : "All windows labeled")
+  setText($("progress"), (item ? view.done + 1 : view.done) + " of " + view.total
     + " · today " + view.pace.today + " · last hour " + view.pace.hour);
   const m = view.progress;
   if (m) setText($("minimums"), "audit contacts " + m.contacts + "/" + m.audit_contacts + " · " + m.contact_fights + "/"
     + m.audit_fights + " fights · windows with a clear leader " + m.clear + "/" + m.clear_control + " · " + m.clear_fights + "/"
     + m.control_fights + " fights");
-  if (!item) { clip.removeAttribute("src"); clip.load(); return status("Done"); }
+  if (!item) {
+    clip.removeAttribute("src");
+    clip.load();
+    $("deferred").hidden = !view.deferred;
+    setText($("doneTitle"), view.deferred
+      ? view.deferred + (view.deferred === 1 ? " repeat deferred" : " repeats deferred")
+      : "All windows labeled");
+    return status(view.deferred ? "Paused" : "Done");
+  }
   const [a, b] = names[item.fight];
   $("who").innerHTML = "";
   for (const [cls, slot, name] of [["a", "A", a], ["b", "B", b]]) {

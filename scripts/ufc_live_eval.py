@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ufc_analyzer.evaluate import score_live
 from ufc_analyzer.live import grade, read_log, with_settlements
+from ufc_analyzer.vision.danger import write_atomic
 
 MIN_N = 100  # below this the intervals are too wide to separate skill from luck
 BENCHMARKS = {
@@ -60,7 +61,7 @@ def main() -> None:
     fights = pd.read_csv(Path(args.data_dir) / "fights.csv", parse_dates=["date"])
     report = evaluate(Path(args.log), fights)
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
-    Path(args.out).write_text(json.dumps(report, indent=2) + "\n")
+    write_atomic(args.out, json.dumps(report, indent=2) + "\n")
 
     print(f"Live picks: N={report['n']} decisive graded, {report['events']} events", end="")
     print(f", {report['start']} .. {report['end']}" if report["n"] else "")
@@ -83,4 +84,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    from scripts.ufc_cli import cli_errors
+
+    with cli_errors():
+        main()

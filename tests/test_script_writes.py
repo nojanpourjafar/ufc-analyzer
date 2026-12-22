@@ -73,7 +73,7 @@ def test_census_write_survives_a_crash(tmp_path, monkeypatch):
     monkeypatch.setattr(ufc_census, "frames", lambda item: [])
     monkeypatch.setattr(ufc_census, "census", lambda *a: {"ok": 1})
     monkeypatch.setattr(os, "replace", boom)
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, match="crash mid-write"):
         ufc_census.main([])
     assert (tmp_path / "data/census.json").read_text() == "old"
     assert [p.name for p in (tmp_path / "data").iterdir()] == ["census.json"]
@@ -85,7 +85,7 @@ def test_windows_write_survives_a_crash(tmp_path, monkeypatch):
     (tmp_path / "o/windows").mkdir(parents=True)
     (tmp_path / "o/windows/f.jsonl").write_text("old")
     monkeypatch.setattr(os, "replace", boom)
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, match="crash mid-write"):
         run_windows(tmp_path)
     assert (tmp_path / "o/windows/f.jsonl").read_text() == "old"
 
@@ -98,7 +98,7 @@ def test_train_report_survives_a_crash(tmp_path, monkeypatch):
     (tmp_path / "labels.jsonl").touch()
     monkeypatch.setattr(ufc_train_position, "load_all", lambda i: {"f": None})
     monkeypatch.setattr(os, "replace", boom)
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, match="crash mid-write"):
         ufc_train_position.main(
             ["--videos", str(index), "--labels", str(tmp_path / "labels.jsonl"), "--out", str(out)]
         )
@@ -130,7 +130,7 @@ def test_export_leaves_the_label_file_alone(tmp_path):
     labels.parent.mkdir(parents=True)
     labels.write_bytes(b"precious")
     make_index(tmp_path, "../labels/contact")
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit, match="Fight id must be a plain name, not a path"):
         run_windows(tmp_path)
     assert labels.read_bytes() == b"precious"
 
@@ -167,7 +167,7 @@ def test_interrupted_backup_does_not_block_the_day(tmp_path, monkeypatch):
         raise OSError("disk full")
 
     monkeypatch.setattr(shutil, "copyfileobj", die)
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, match="disk full"):
         ufc_train_position.backup(labels)
     assert list((tmp_path / "backups").iterdir()) == []
     monkeypatch.setattr(shutil, "copyfileobj", real)
@@ -222,3 +222,103 @@ def test_training_reports_a_wrong_shape_index_in_one_line(tmp_path):
         )  # fmt: skip
         assert done.returncode != 0 and "Traceback" not in done.stderr, done.stderr[-300:]
         assert "not a valid footage index" in done.stderr
+
+
+@pytest.mark.parametrize("stale_last", [False, True])
+def test_export_selects_latest_matching_survivor(tmp_path, monkeypatch, stale_last):
+    index = make_index(tmp_path, "f")
+    sha = dataset.load_index(index)[0]["sha256"]
+    row = {
+        "id": "1",
+        "key": "f:0",
+        "fight": "f",
+        "sha256": sha,
+        "t0": 0,
+        "t1": 3,
+        "origin": "audit",
+        "position": "ground",
+        "control": "A",
+        "source": "person",
+    }
+    stale = dict(row, id="2", sha256="old", position="back")
+    current = dict(row, id="3", position="clinch")
+    rows = [row, current, stale] if stale_last else [stale, row, current]
+    rows.extend([dict(row, id="4"), {"id": "5", "undo": "4"}])
+    (tmp_path / "labels.jsonl").write_text("\n".join(map(json.dumps, rows)))
+
+    monkeypatch.setattr(ufc_windows, "load_tracks", lambda item, pose: [])
+    assert run_windows(tmp_path) == 0
+    first = json.loads((tmp_path / "o/windows/f.jsonl").read_text().splitlines()[0])
+    assert first.get("position") == "clinch"
+
+
+def test_unknown_requested_fight_preserves_feed(tmp_path, capsys):
+    make_index(tmp_path, "f")
+    feed = tmp_path / "o/danger/windows.jsonl"
+    feed.parent.mkdir(parents=True)
+    feed.write_bytes(b'{"fight":"gone","t":1}\n{"fight":"gone","t":2}\n')
+    before = feed.read_bytes()
+    code = run_windows(tmp_path, "--model", str(tmp_path / "model"), "--fight", "gone")
+    assert (code, feed.read_bytes()) == (1, before)
+    assert "gone" in capsys.readouterr().out
+
+
+def test_overlapping_backups_publish_only_once(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    labels = tmp_path / "contact.jsonl"
+    labels.write_text("one\n")
+    waiting, published = Event(), Event()
+    replace = os.replace
+    publications = []
+
+    def publish(src, dst):
+        if not waiting.is_set():
+            waiting.set()
+            published.wait(0.5)
+        replace(src, dst)
+        publications.append(dst)
+        published.set()
+
+    monkeypatch.setattr(os, "replace", publish)
+    with ThreadPoolExecutor(2) as pool:
+        first = pool.submit(ufc_train_position.backup, labels)
+        assert waiting.wait(5)
+        second = pool.submit(ufc_train_position.backup, labels)
+        first.result(timeout=5)
+        second.result(timeout=5)
+    assert len(publications) == 1
+
+
+def test_matching_proposal_cannot_replace_lost_audit(tmp_path):
+    path = tmp_path / "contact.jsonl"
+    audit = {
+        "id": "1",
+        "key": "f:0",
+        "fight": "f",
+        "sha256": "old",
+        "t0": 0,
+        "t1": 3,
+        "origin": "audit",
+        "position": "ground",
+        "control": "A",
+        "source": "person",
+    }
+    new = dict(audit, id="2", sha256="new")
+    for origin, lost in [("audit", []), ("proposal", ["f"])]:
+        current = dict(new, origin=origin)
+        path.write_text("\n".join(map(json.dumps, [current, audit])))
+        assert ufc_windows.indexed_labels(path, {"f": "new"}) == ([current], lost)
+
+
+@pytest.mark.parametrize("fight", ["f", "missing"])
+def test_incomplete_frozen_audit_preserves_danger_feed(tmp_path, monkeypatch, fight):
+    make_index(tmp_path, "f")
+    stub_windows(monkeypatch)
+    (tmp_path / "audit.json").write_text(json.dumps({"windows": [{"fight": fight, "sha256": "old"}]}))
+    feed = tmp_path / "o/danger/windows.jsonl"
+    feed.parent.mkdir(parents=True)
+    feed.write_text('{"fight":"f","t":1}\n')
+    assert run_windows(tmp_path, "--model", str(tmp_path / "model")) == 1
+    assert feed.read_text() == '{"fight":"f","t":1}\n'

@@ -26,6 +26,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from scripts.ufc_cli import cli_errors, staged_files
 from scripts.ufc_windows import clock_of
 from ufc_analyzer import paper
 from ufc_analyzer.vision import fight_state
@@ -300,7 +301,9 @@ def main(argv=None):
             f"{INDEX} is missing: it indexes your own footage, which the repo does not ship "
             '(see INPLAY.md "Fight vision" to create it)'
         )
-    item = next(i for i in load_index(INDEX) if i["fight_id"] == args.fight)
+    item = next((i for i in load_index(INDEX) if i["fight_id"] == args.fight), None)
+    if item is None:
+        raise SystemExit(f"Unknown indexed fight: {args.fight}")
     free = available_mb()
     if free < MIN_AVAILABLE_MB:
         raise SystemExit(f"Only {free:.0f} MB available; free memory first")
@@ -329,11 +332,13 @@ def main(argv=None):
     # a default run never overwrites the saved evidence file; timestamped names stay apart
     out = args.out or Path("data/e2e") / f"{args.fight}-{time.strftime('%Y%m%d-%H%M%S')}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(report, indent=2, allow_nan=False, default=int) + "\n")
+    with staged_files(out.parent) as staging:
+        (staging / out.name).write_text(json.dumps(report, indent=2, allow_nan=False, default=int) + "\n")
     print(headline(report))
     print(out)
     return 1 if report["exceptions"] or not report["identical_model_output"] else 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    with cli_errors():
+        raise SystemExit(main())

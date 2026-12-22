@@ -308,7 +308,7 @@ def test_sell_all_closes_accumulated_position(tmp_path, monkeypatch):
         f.trade("buy", "a", qty, "likely", 740)
     with pytest.raises(ValueError, match="1 to 1000"):
         f.trade("sell", "a", 1010, "sell", 760)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Sell all must match the current position"):
         f.trade("sell", "a", 1001, "sell all", 760)
     handler = screen.Handler.__new__(screen.Handler)
     handler.server = SimpleNamespace(fight=f)
@@ -483,10 +483,10 @@ def run_polls(monkeypatch, fight, rounds, fail_after=None):
         if fail_after and len(calls) == fail_after[0]:
             live_feeds(monkeypatch, fight, fail_after[1])
         if len(calls) >= rounds:
-            raise Stop
+            raise Stop("poll limit reached")
 
     monkeypatch.setattr(screen.time, "sleep", sleep)
-    with pytest.raises(Stop):
+    with pytest.raises(Stop, match="^poll limit reached$"):
         screen.poll(fight)
 
 
@@ -531,17 +531,17 @@ def test_live_poll_with_failed_and_garbled_feeds_shows_stale_state(monkeypatch, 
 
 
 @pytest.mark.parametrize(
-    "change",
+    ("change", "error"),
     [
-        {"ts": 355.99},
-        {"close": 361},
-        {"status": "suspended"},
-        {"size": 0},
-        {"bid": 0.46},
-        {"ticker": TB},
+        ({"ts": 355.99}, "No fresh, active two-sided market"),
+        ({"close": 361}, "No fresh, active two-sided market"),
+        ({"status": "suspended"}, "No fresh, active two-sided market"),
+        ({"size": 0}, "No fresh, active two-sided market"),
+        ({"bid": 0.46}, "No fresh, active two-sided market"),
+        ({"ticker": TB}, "Sell all must match the current position"),
     ],
 )
-def test_live_sell_requires_current_executable_quote(tmp_path, monkeypatch, change):
+def test_live_sell_requires_current_executable_quote(tmp_path, monkeypatch, change, error):
     monkeypatch.setattr(time, "time", lambda: 361)
     f = live_fight()
     live_feeds(monkeypatch, f, {})
@@ -550,7 +550,7 @@ def test_live_sell_requires_current_executable_quote(tmp_path, monkeypatch, chan
     f.ledger.trade("buy", "a", 10, 0.45, {}, "R1", 360, ticker=TA)
     quote = f.quotes["a"]
     f.quotes["a"] = {**quote, **change}
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=error):
         f.trade("sell", "a", 10, "sell all", 0)
     assert len(f.ledger.trades) == 1
     f.quotes["a"] = quote
@@ -565,7 +565,7 @@ def test_failed_live_poll_blocks_sale_at_retained_bid(tmp_path, monkeypatch):
     live_feeds(monkeypatch, f, {})
     run_polls(monkeypatch, f, 2, fail_after=(1, {"/markets": OSError("down")}))
     assert f.quotes["a"]["bid"] == 0.40
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="No fresh, active two-sided market"):
         f.trade("sell", "a", 10, "sell", 0)
     assert len(f.ledger.trades) == 1
 
@@ -628,9 +628,13 @@ def test_main_builds_the_ledger_and_serves_until_interrupted(tmp_path, monkeypat
     assert capsys.readouterr().out.startswith("http://127.0.0.1:1234 " + A)
 
 
-@pytest.mark.parametrize("argv", [["--repeat"], ["--replay", "not-a-key"]])
-def test_main_rejects_bad_arguments(monkeypatch, argv):
+@pytest.mark.parametrize(
+    ("argv", "error"),
+    [(["--repeat"], "--repeat requires --label"), (["--replay", "not-a-key"], "Use numeric EVENT/FIGHT")],
+)
+def test_main_rejects_bad_arguments(monkeypatch, capsys, argv, error):
     monkeypatch.setattr(screen.sys, "argv", ["ringside", *argv])
-    with pytest.raises(SystemExit) as e:
+    with pytest.raises(SystemExit, match="^2$") as e:
         screen.main()
     assert e.value.code == 2
+    assert f"error: {error}" in capsys.readouterr().err

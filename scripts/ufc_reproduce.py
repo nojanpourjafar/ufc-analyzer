@@ -18,6 +18,8 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 REPO = Path(__file__).resolve().parent.parent
 TOL = 1e-9
 
@@ -218,4 +220,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    from scripts.ufc_cli import cli_errors
+
+    with cli_errors(subprocess.CalledProcessError):
+        sys.exit(main())

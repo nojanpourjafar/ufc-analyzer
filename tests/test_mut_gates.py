@@ -297,10 +297,10 @@ def test_g2_compares_against_the_strongest_baseline():
 
 
 def test_danger_gate_does_not_pass_when_the_fight_interval_only_touches_zero(monkeypatch):
-    from tests.test_danger import synthetic
+    from tests.test_danger import g3_sample
     from ufc_analyzer.vision import danger
 
-    rows, events, athletes = synthetic()
+    rows, events, athletes = g3_sample()
     monkeypatch.setattr(danger.gates, "bootstrap", lambda stat, fights, draws=1000, seed=0: (0.0, 1.0))
     out = danger.g3(rows, events, athletes, "fight", draws=5)
     assert all(v["delta_f1"] > 0 for v in out["vs"].values())  # the point estimate alone would pass
@@ -382,10 +382,10 @@ def test_danger_head_never_trains_on_windows_of_the_audit_set(monkeypatch):
 
     def spy(x, y, c=1.0):
         sizes.append(len(x))
-        raise Stop
+        raise Stop("training inputs captured")
 
     monkeypatch.setattr(danger, "fit_head", spy)
-    with pytest.raises(Stop):
+    with pytest.raises(Stop, match="^training inputs captured$"):
         danger.g3(rows, events, athletes, "fight", draws=5)
     assert sizes == [14 * 200]  # fight 0 held out, fight 1 is audit: 14 of 16 fights train
 
@@ -403,10 +403,10 @@ def test_danger_head_fighter_holdout_drops_every_fight_sharing_a_fighter(monkeyp
 
     def spy(x, y, c=1.0):
         sizes.append(len(x))
-        raise Stop
+        raise Stop("training inputs captured")
 
     monkeypatch.setattr(danger, "fit_head", spy)
-    with pytest.raises(Stop):
+    with pytest.raises(Stop, match="^training inputs captured$"):
         danger.g3(rows, events, athletes, "fighter", draws=5)
     assert sizes == [14 * 200]
 

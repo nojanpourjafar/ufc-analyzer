@@ -8,6 +8,7 @@ not calibrated identities. The only output is an annotation sidecar.
 import argparse
 import json
 import math
+import sys
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -240,7 +241,10 @@ if __name__ == "__main__":
     parser.add_argument("--threshold", type=float, default=0.75)
     parser.add_argument("--max-frames", type=int)
     args = parser.parse_args()
-    try:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from scripts.ufc_cli import cli_errors
+
+    with cli_errors():
         analyze(
             args.video,
             [args.boxes[:4], args.boxes[4:]],
@@ -250,5 +254,3 @@ if __name__ == "__main__":
             args.pose,
             args.max_frames,
         )
-    except ValueError as e:
-        parser.error(str(e))

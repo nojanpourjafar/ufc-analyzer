@@ -15,6 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.http_guard import refuse, refused
+from scripts.ufc_cli import cli_errors, staged_files
 from scripts.ufc_reproduce import verdict
 from ufc_analyzer.vision import agreement, gates
 from ufc_analyzer.vision.danger import HORIZON
@@ -409,9 +410,10 @@ def script(data):
 def write_static(out, data=DATA):
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
-    for f in PAGE:
-        shutil.copy(UI / f, out / f)
-    (out / "proof.data.js").write_text(script(data))
+    with staged_files(out) as staging:
+        for f in PAGE:
+            shutil.copy(UI / f, staging / f)
+        (staging / "proof.data.js").write_text(script(data))
     return out
 
 
@@ -422,6 +424,10 @@ class Server(ThreadingHTTPServer):
 def handler(data):
     class H(BaseHTTPRequestHandler):
         timeout = 30  # a stalled client is dropped, not held forever
+
+        def end_headers(self):
+            self.send_header("X-Content-Type-Options", "nosniff")
+            super().end_headers()
 
         def do_GET(self):
             if refused(self.headers, self.server.server_port, False):
@@ -464,7 +470,7 @@ def main(argv=None):
         print(f"wrote {write_static(DATA / 'proof', args.data)}")
         return 0
     server = Server(("127.0.0.1", args.port), handler(args.data))
-    print(f"http://127.0.0.1:{args.port}/")
+    print(f"http://127.0.0.1:{server.server_port}/")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -473,4 +479,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    with cli_errors():
+        sys.exit(main())

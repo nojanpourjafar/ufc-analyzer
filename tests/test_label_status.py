@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from scripts import ufc_label_status as ls
 
 
@@ -91,3 +93,19 @@ def test_empty_label_file(tmp_path):
     s = ls.status(tmp_path / "none.jsonl", audit)
     assert s["hours_left"] is None and "cannot estimate" in ls.render(s)
     json.dumps(s)
+
+
+def test_main_rejects_explicit_missing_labels(tmp_path, capsys):
+    _, audit = build(tmp_path, [])
+    missing = tmp_path / "missing.jsonl"
+    with pytest.raises(SystemExit) as exc:
+        ls.main(["--labels", str(missing), "--audit", str(audit)])
+    assert str(exc.value) == f"Labels file is missing: {missing}"
+    assert capsys.readouterr().out == ""
+
+
+def test_main_accepts_missing_default_labels(tmp_path, monkeypatch, capsys):
+    _, audit = build(tmp_path, [])
+    monkeypatch.setattr(ls, "ROOT", tmp_path / "cold")
+    ls.main(["--audit", str(audit), "--json"])
+    assert json.loads(capsys.readouterr().out)["audit_labeled"] == 0

@@ -49,7 +49,7 @@ def test_fetch_all_crash_mid_write_leaves_old_tables(tmp_path, monkeypatch):
         return real(self, path, *a, **k)
 
     monkeypatch.setattr(pd.DataFrame, "to_csv", flaky)
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, match="disk full"):
         data.fetch_all(tmp_path)
     assert (tmp_path / "odds.csv").read_text() == before
     assert not list(tmp_path.glob("*.tmp"))

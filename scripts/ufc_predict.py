@@ -22,7 +22,7 @@ from ufc_analyzer.model import fit, predict
 
 def resolve(name: str, hist) -> str:
     """Return the history key for a fighter: a unique name, or an ID when two fighters share a name."""
-    if name in hist.names:  # an ID typed directly
+    if name in hist.names and hist.names[name] != name:  # an ID typed directly
         return name
     by_name: dict[str, list[str]] = {}
     for key, display in hist.names.items():
@@ -58,7 +58,9 @@ def main() -> None:
         tables = load_tables(args.data_dir)
     except FileNotFoundError as e:
         sys.exit(str(e))
+    today = pd.Timestamp.today().normalize()
     fights = tables["fights"]
+    fights = fights[fights["date"] < today]
     k = live_k(fights)
     X, hist = build_features(fights, tables["fight_stats"], tables["fighters"], k)
     f1, f2 = resolve(args.fighter_1, hist), resolve(args.fighter_2, hist)
@@ -67,7 +69,6 @@ def main() -> None:
     decisive = (fights["result"] != 0.5).to_numpy()
     model = fit(X[FEATURES].to_numpy(float)[decisive], fights["result"].to_numpy()[decisive])
 
-    today = pd.Timestamp.today().normalize()
     row = hist.features(f1, f2, today)
     p1 = float(predict(model, np.array([[row[f] for f in FEATURES]], dtype=float))[0])
     p_elo = hist.elo.win_prob(f1, f2)
@@ -100,4 +101,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    from scripts.ufc_cli import cli_errors
+
+    with cli_errors():
+        main()

@@ -89,7 +89,7 @@ def test_espn_stats_mapping():
         },
     }
     assert screen.stats(body, "3022345").tolist() == [2, 144, 254, 3, 3, 0, 355]
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Wrong competitor"):
         screen.stats(body, "4008549")
 
 
@@ -261,8 +261,11 @@ def test_mark_label_is_saved_as_person_source(tmp_path, monkeypatch):
     row = screen.save_mark("f1", {"video": "a.mp4", "t": 12.5, "label": "finish", "o": 40})
     saved = json.loads((tmp_path / "ringside_marks.jsonl").read_text())
     assert saved["source"] == "person" and saved["label"] == "finish" and saved["id"] == row["id"]
-    for bad in ({"video": "../a.mp4", "t": 1, "label": "finish"}, {"video": "a.mp4", "t": 1, "label": "x"}):
-        with pytest.raises(ValueError):
+    for bad, error in (
+        ({"video": "../a.mp4", "t": 1, "label": "finish"}, "Use a video basename"),
+        ({"video": "a.mp4", "t": 1, "label": "x"}, "Invalid mark"),
+    ):
+        with pytest.raises(ValueError, match=error):
             screen.save_mark("f1", bad)
 
 

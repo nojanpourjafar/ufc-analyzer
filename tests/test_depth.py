@@ -60,7 +60,7 @@ def test_isolated_clip_evaluation():
     assert r["macro_recall"] == 0.75
     assert r["accuracy"] == pytest.approx(2 / 3)
     np.testing.assert_allclose(normalized(np.array([[3, 4]])), [[0.6, 0.8]])
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="degenerate embeddings"):
         normalized(np.zeros((2, 3)))
 
 

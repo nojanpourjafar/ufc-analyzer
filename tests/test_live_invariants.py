@@ -1,11 +1,13 @@
 """Replay synthetic careers. Only the simulator knows the bout serial and winning corner."""
 
 import csv
+import json
 import random
+from itertools import permutations
 
 import pandas as pd
 import pytest
-from test_feed_robustness import board, bouts
+from test_feed_robustness import board, bouts, run
 
 from scripts.ufc_live_eval import decisive_picks
 from ufc_analyzer import espn, live, site
@@ -479,6 +481,7 @@ def test_truncated_sidecar_headers_never_crash(tmp_path, suffix):
     target = path.with_suffix(suffix)
     data = target.read_bytes()
     header = data.split(b"\n")[0]
+    _, unpriced = snapshot(entries, START - DAY)
     commas = [i for i, byte in enumerate(header) if byte == ord(",")]
     for cut in sorted({1, len(header), *(c + d for c in commas for d in (-1, 0, 1))}):
         target.write_bytes(data[:cut])
@@ -486,7 +489,7 @@ def test_truncated_sidecar_headers_never_crash(tmp_path, suffix):
         live.grade_log(path, log, feed, START + 4 * DAY)
         evaluate(path, feed, START + 4 * DAY)
         target.write_bytes(data[:cut])
-        assert len(live.append_picks(path, snapshot(entries, START - DAY)[1])[0]) == 1
+        assert len(live.append_picks(path, unpriced)[0]) == 1
 
 
 @pytest.mark.parametrize("seed", range(8))
@@ -676,3 +679,212 @@ def test_versioned_retry_keeps_every_legacy_row(tmp_path, seed):
     log, added = live.append_picks(path, picks.iloc[count:])
     assert (added, len(log), path.read_bytes().startswith(legacy)) == (1, count + 1, True)
     assert log.model_version.notna().tolist() == [False] * count + [True]
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_simultaneous_aliases(tmp_path, seed):
+    rng = random.Random(seed)
+    path = tmp_path / "picks.csv"
+    anon = [(None, name) for _, name in PAIR]
+    live.append_picks(path, snapshot([("7001", START, anon)], START - 3 * DAY)[1])
+    renamed = [("11", "John Alpha"), PAIR[1]]
+    entries = [("7002", START, PAIR), ("7101", START, renamed[::-1] if seed % 2 else renamed)]
+    _, picks = snapshot(entries[:: 1 if seed < 2 else -1], START - DAY)
+    log, added = live.append_picks(path, picks)
+    assert (added, len(log)) == (0, 1)
+    day = "2099-03-14"
+    rows = [(day, "Joao Alpha", "Ben Beta", 1), (day, "Ben Beta", "John Alpha", 1)]
+    rng.shuffle(rows)
+    feed = pd.DataFrame(rows, columns=EMPTY.columns)
+    assert evaluate(path, feed, START + DAY).empty
+    assert pd.isna(settled(path, feed, START + DAY)[0])
+    assert settled(path, outcome(day, "John Alpha", "Ben Beta", 1), START + DAY) == [1]
+
+
+@pytest.mark.parametrize("order", list(permutations(range(3))))
+@pytest.mark.parametrize("seed", range(2))
+def test_connected_listings(tmp_path, order, seed):
+    rng = random.Random(seed)
+    path = tmp_path / "picks.csv"
+    anon = [(None, name) for _, name in PAIR]
+    if seed:
+        live.append_picks(path, snapshot([("7000", START, anon)], START - 4 * DAY)[1])
+    pairs = [anon, [PAIR[0], anon[1]], [("11", "John Alpha"), PAIR[1]]]
+    entries = [(str(7001 + i), START + i * DAY, pairs[i][:: rng.choice([-1, 1])]) for i in order]
+    card, picks = snapshot(entries, START - DAY)
+    log, added = live.append_picks(path, picks)
+    assert (added, len(log)) == (1 - seed, 1)
+    assert site.current_card(log, START, card).start.tolist() == [START + 2 * DAY]
+    day = "2099-03-16"
+    conflict = pd.concat(
+        [outcome(day, "Joao Alpha", "Ben Beta", 1), outcome(day, "John Alpha", "Ben Beta", 0)]
+    )
+    assert evaluate(path, conflict, START + 3 * DAY).empty
+    before = path.read_bytes()
+    for entry in entries:
+        assert live.append_picks(path, snapshot([entry], START - DAY)[1])[1] == 0
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("seed", range(7))
+def test_malformed_legacy_marker(tmp_path, seed, capsys):
+    rng = random.Random(seed)
+    path = tmp_path / "picks.csv"
+    entries = [(str(7000 + i), START, [(None, f"A {chr(65 + i)}"), PAIR[1]]) for i in range(26)]
+    _, picks = snapshot(entries, START - DAY)
+    picks["event"] = "UFC\nOpen"
+    raw = picks[live.LEGACY_COLUMNS].to_csv(index=False).encode().rstrip(b"\n")
+    path.write_bytes(raw)
+    marker = path.with_suffix(".legacy")
+    inside = raw.index(b"Open")
+    marker.write_bytes(
+        [b"oops", b"\xff", b"", b"-1", str(len(raw) + 1).encode(), b"100", str(inside).encode()][seed]
+    )
+    i = rng.randrange(26)
+    feed = outcome("2099-03-14", f"A {chr(65 + i)}", "Ben Beta", 1)
+    assert evaluate(path, feed, START + DAY).result.tolist() == [1]
+    report = capsys.readouterr().out
+    assert "picks.legacy" in report and str(len(raw)) in report
+    assert len(live.read_log(path)) == 26
+    assert path.read_bytes() == raw
+
+
+@pytest.mark.parametrize("seed", range(2))
+def test_schedule_bridges_duplicate_listings(tmp_path, seed):
+    path = tmp_path / "picks.csv"
+    for name in ("Joao Alpha", "John Alpha"):
+        pair = [("11", name), PAIR[1]]
+        live.append_picks(path, snapshot([("7001", START, pair)], START - 4 * DAY)[1])
+    # These two have no direct match, but both spellings are in the same schedule.
+    stale = ("7001", START, [(None, "Joao Alpha"), (None, "Ben Beta")])
+    later = ("7002", START + DAY, [(None, "Ben Beta"), (None, "John Alpha")])
+    _, picks = snapshot([stale, later][:: 1 if seed else -1], START - DAY, True)
+    log, added = live.append_picks(path, picks)
+    assert (added, len(log)) == (0, 1)
+    assert log.start.tolist() == [START + DAY]
+    assert log.later_ml_1.tolist() == [130]
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_stale_id_cannot_replace_archived_id(tmp_path, seed):
+    path = tmp_path / "picks.csv"
+    live.append_picks(path, snapshot([("7001", START, PAIR)], START - 5 * DAY)[1])
+    before = path.read_bytes()
+    later = START + 3 * DAY
+    stale = ("7001", START, [("99", "Joao Alpha"), PAIR[1]])
+    fresh = ("7101", later, [(None, "Joao Alpha"), PAIR[1]][:: -1 if seed % 2 else 1])
+    entries = [stale, fresh][:: 1 if seed < 2 else -1]
+    moved, _ = live.append_picks(path, snapshot(entries, START - 4 * DAY)[1])
+    renamed = ("7201", later, [("11", "John Alpha"), PAIR[1]])
+    log, added = live.append_picks(path, snapshot([renamed], START - DAY)[1])
+    assert (added, len(log), moved.id_1.tolist()) == (0, 1, ["11"])
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_separate_archives_later_linked(tmp_path, seed, monkeypatch, capsys):
+    path = tmp_path / "predictions" / "picks.csv"
+    anonymous = ("7001", START, [(None, name) for _, name in PAIR])
+    renamed = ("7101", START, [("11", "John Alpha"), PAIR[1]][:: -1 if seed % 2 else 1])
+    for entry in [anonymous, renamed][:: 1 if seed < 2 else -1]:
+        assert live.append_picks(path, snapshot([entry], START - 3 * DAY)[1])[1] == 1
+    before = path.read_bytes()
+    linked = [("7001", START, PAIR), renamed]
+    assert live.append_picks(path, snapshot(linked, START - DAY)[1])[1] == 0
+    assert path.read_bytes() == before
+    day = "2099-03-14"
+    feed = outcome(day, "Joao Alpha", "Ben Beta", 1)
+    conflict = pd.concat([feed, outcome(day, "Ben Beta", "John Alpha", 1)])
+    assert evaluate(path, conflict, START + DAY).empty
+    assert pd.isna(settled(path, conflict, START + DAY)).all()
+    agreement = pd.concat([feed, outcome(day, "Ben Beta", "John Alpha", 0)])
+    assert evaluate(path, agreement, START + DAY).result.tolist() == [0 if seed == 3 else 1]
+    now = START + DAY / 2
+    graded = live.grade_log(path, live.read_log(path), agreement, now)
+    assert graded.status.tolist() == ["lost" if seed == 3 else "won", "duplicate"]
+    assert site.current_card(graded, now).fighter_1.tolist() == [graded.fighter_1[0]]
+    fights = json.loads(site.next_json(graded, now))["fights"]
+    assert [(f["fighter_1"], f["status"]) for f in fights] == [(graded.fighter_1[0], graded.status[0])]
+    run(tmp_path, monkeypatch, ({"fights": agreement}, None), OSError(), now=now)
+    counts = {"lost": 1} if seed == 3 else {"won": 1}
+    assert f"Log: 1 picks {counts}" in capsys.readouterr().out.splitlines()
+
+
+@pytest.mark.parametrize("marker", [b"oops", b"100", b""])
+def test_malformed_marker_with_torn_append(tmp_path, marker):
+    path = tmp_path / "picks.csv"
+    entries = [(str(7000 + i), START, [(None, f"A {chr(65 + i)}"), PAIR[1]]) for i in range(26)]
+    _, picks = snapshot(entries + [("7101", START, PAIR)], START - DAY)
+    picks.iloc[:-1][live.LEGACY_COLUMNS].to_csv(path, index=False)
+    retry = picks.iloc[-1:]
+    live.append_picks(path, retry)
+    torn = path.read_bytes().split(b",v1,")[0]
+    path.write_bytes(torn)
+    path.with_suffix(".legacy").write_bytes(marker)
+    assert len(live.read_log(path, repair=False)) == 26
+    log, added = live.append_picks(path, retry)
+    assert added == 1 and path.read_bytes().startswith(torn)
+    assert log.model_version.notna().tolist() == [False] * 26 + [True]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_linked_settlements_must_agree(tmp_path, reverse):
+    path = tmp_path / "picks.csv"
+    anon = ("7001", START, [(None, name) for _, name in PAIR])
+    john = ("7101", START, [("11", "John Alpha"), PAIR[1]][:: -1 if reverse else 1])
+    for entry in [anon, john]:
+        live.append_picks(path, snapshot([entry], START - 3 * DAY)[1])
+    day = "2099-03-14"
+    feed = pd.concat([outcome(day, "Joao Alpha", "Ben Beta", 1), outcome(day, "John Alpha", "Ben Beta", 0)])
+    assert len(evaluate(path, feed, START + DAY)) == 2
+    settled(path, feed, START + DAY)
+    live.append_picks(path, snapshot([("7001", START, PAIR), john], START - DAY)[1])
+    assert evaluate(path, EMPTY, START + DAY).empty
+    assert pd.isna(settled(path, EMPTY, START + DAY)).all()
+
+
+@pytest.mark.parametrize("athlete", ["11", "99"])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_disputed_first_listing_keeps_both_aliases(tmp_path, athlete, reverse):
+    path = tmp_path / "picks.csv"
+    disputed = [("99", "Joao Alpha"), PAIR[1]]
+    entries = [("7001", START, PAIR), ("7101", START, disputed[::-1] if reverse else disputed)]
+    log, added = live.append_picks(path, snapshot(entries, START - 3 * DAY)[1])
+    assert added == 1 and pd.isna(log.id_1[0])
+    renamed = ("7201", START, [(athlete, "John Alpha"), PAIR[1]])
+    log, added = live.append_picks(path, snapshot([renamed], START - DAY)[1])
+    assert added == 0 and log.id_1.tolist() == [athlete]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_disputed_alias_cannot_override_fixed_id(tmp_path, reverse):
+    path = tmp_path / "picks.csv"
+    first = ("7001", START, PAIR)
+    live.append_picks(path, snapshot([first], START - 4 * DAY)[1])
+    dispute = ("7101", START, [("99", "Joao Alpha"), PAIR[1]])
+    log, added = live.append_picks(path, snapshot([dispute, first], START - 3 * DAY)[1])
+    assert added == 0 and log.id_1.tolist() == ["11"]
+    replacement = [("99", "Dan Delta"), PAIR[1]]
+    entry = ("7201", START, replacement[::-1] if reverse else replacement)
+    _, added = live.append_picks(path, snapshot([entry], START - DAY)[1])
+    feed = outcome("2099-03-14", "Dan Delta", "Ben Beta", 1)
+    assert evaluate(path, feed, START + DAY).fighter_1.tolist() == [entry[2][0][1]]
+    assert added == 1
+
+
+@pytest.mark.parametrize("offset", [-2, -1, 1, 2])
+def test_settled_neighbour_rechecks_opposite_day(tmp_path, offset):
+    path = tmp_path / "picks.csv"
+    anon = ("7001", START, [(None, "Joao Alpha"), PAIR[1]])
+    john = ("7101", START, [("11", "John Alpha"), PAIR[1]])
+    for entry in [anon, john]:
+        live.append_picks(path, snapshot([entry], START - 4 * DAY)[1])
+    live.append_picks(path, snapshot([("7001", START, PAIR), john], START - DAY)[1])
+    day = pd.Timestamp("2099-03-14")
+    now = START + 5 * DAY
+    win = outcome(day + offset * DAY, "Joao Alpha", "Ben Beta", 1)
+    loss = outcome(day - offset * DAY, "Ben Beta", "John Alpha", 1)
+    assert settled(path, win, now)[0] == 1
+    assert evaluate(path, pd.concat([win, loss]), now).empty
+    assert evaluate(path, loss, now).empty
+    assert pd.isna(settled(path, pd.concat([win, loss]), now)).all()

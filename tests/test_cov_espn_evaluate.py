@@ -21,7 +21,7 @@ def test_get_json_sends_user_agent_and_parses(monkeypatch):
 
 def test_get_json_rejects_non_json(monkeypatch):
     monkeypatch.setattr(espn.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(b"<html>"))
-    with pytest.raises(json.JSONDecodeError):
+    with pytest.raises(json.JSONDecodeError, match="Expecting value"):
         espn.get_json("http://x")
 
 

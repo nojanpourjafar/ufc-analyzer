@@ -27,6 +27,8 @@ def _sigmoid(z: np.ndarray) -> np.ndarray:
 
 def fit(X: np.ndarray, y: np.ndarray, l2: float = 5.0, max_iter: int = 50) -> LogisticModel:
     """Fit on decisive fights (y is 0 or 1) by Newton's method; the loss is convex, so this converges."""
+    if not len(y) or not np.isin(y, (0, 1)).all():
+        raise ValueError("training requires decisive results (0 or 1)")
     X = np.nan_to_num(np.asarray(X, dtype=float), nan=0.0)
     scale = np.sqrt((X**2).mean(axis=0))
     scale[scale == 0] = 1.0

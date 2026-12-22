@@ -522,12 +522,14 @@ def test_main_label_and_contact_modes_build_their_fight(tmp_path, monkeypatch, c
 
     monkeypatch.setattr(screen, "indexed_fight", unknown)
     monkeypatch.setattr(screen.sys, "argv", ["ringside", "--label", "zz"])
-    with pytest.raises(SystemExit) as e:
+    with pytest.raises(SystemExit, match="^2$") as e:
         screen.main()
     assert e.value.code == 2
+    assert "error: Unknown indexed fight" in capsys.readouterr().err
     monkeypatch.setattr(screen.sys, "argv", ["ringside", "--contact", "--repeat"])
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit, match="^2$"):
         screen.main()
+    assert "error: --repeat requires --label" in capsys.readouterr().err
 
 
 def test_contact_session_plans_from_the_index_without_pose_caches(tmp_path, monkeypatch):

@@ -14,7 +14,7 @@ R = {"text": "t", "list": "value"}
 def test_fee_matches_replay_fee_and_rounds_total_up():
     assert paper.fee(1, 0.2) == replay_fee(0.2) == 0.02
     assert paper.fee(10, 0.5) == 0.18  # 0.07 * 10 * .25 = 0.175, rounded up to the cent
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="invalid contract price or size"):
         paper.fee(1, 1.0)
 
 
@@ -34,8 +34,13 @@ def test_buy_sell_pnl_and_reload(tmp_path):
 
 def test_rejects_bad_trades_and_survives_torn_line(tmp_path):
     led = paper.Ledger(tmp_path, "s2")
-    for args in [("sell", "a", 1, 0.5), ("buy", "c", 1, 0.5), ("buy", "a", 0, 0.5), ("buy", "a", 1, 1.0)]:
-        with pytest.raises(ValueError):
+    for args, error in [
+        (("sell", "a", 1, 0.5), "Not enough contracts to sell"),
+        (("buy", "c", 1, 0.5), "Unknown trade"),
+        (("buy", "a", 0, 0.5), "Quantity must be 1 to 1000"),
+        (("buy", "a", 1, 1.0), "No usable price"),
+    ]:
+        with pytest.raises(ValueError, match=error):
             led.trade(*args, R, "c", 0.0, ticker="A")
     led.trade("buy", "b", 1, 0.3, R, "c", 0.0, ticker="B")
     led.path.write_text(led.path.read_text() + '{"ts": 1, "cl')
@@ -127,7 +132,7 @@ def test_no_buys_after_settle(tmp_path):
     led = paper.Ledger(tmp_path, "done")
     led.trade("buy", "a", 1, 0.40, R, "R1", 1.0, ticker="A")
     led.settle("R3", 2.0, payouts={"A": 1.0})
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Session is settled"):
         led.trade("buy", "a", 1, 0.40, R, "R3", 3.0, ticker="A")
     assert led.positions() == {}
 

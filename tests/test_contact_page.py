@@ -9,7 +9,9 @@ import pytest
 
 PAGE = Path(__file__).resolve().parents[1] / "dashboard" / "contact.html"
 
-HARNESS = r"""
+HARNESS = (
+    Path(__file__).with_name("clock.js").read_text()
+    + r"""
 const els = {}, handlers = {}, store = {};
 const stub = () => {
   const el = {hidden: false, textContent: "", children: [], style: {}, dataset: {}, value: "1", attrs: {}, readyState: 4, seeking: false,
@@ -32,7 +34,6 @@ global.fetch = async (path, init) => {
   if (path === "/save") { posts.push(JSON.parse(init.body)); if (down) throw new TypeError("Failed to fetch"); }
   return {ok: true, json: async () => view};
 };
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 const press = key => handlers.keydown({key, target: {tagName: "BODY"}, preventDefault() {}, repeat: false});
 await (async () => { SCRIPT })();
 await sleep(20);
@@ -49,6 +50,7 @@ assert(els.alert.hidden, "alert cleared");
 assert(posts.length === 2 && posts[0].request_id === posts[1].request_id && posts[1].position === "apart", "same request retried");
 console.log("ok");
 """
+)
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="node missing")

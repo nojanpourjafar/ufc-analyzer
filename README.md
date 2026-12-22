@@ -24,11 +24,11 @@ The question: how much do age, reach, striking and grappling stats add to Elo, a
 
 | Predictor | Accuracy | Log loss | Log loss minus model |
 |---|---:|---:|---:|
-| Elo | 55.8% | 0.6855 | +0.0229 [+0.0144, +0.0315] |
-| **Model** | **61.4%** | **0.6627** | |
-| Betting market | 65.5% | 0.6126 | −0.0501 [−0.0613, −0.0387] |
+| Elo | 55.8% | 0.6855 | +0.0227 [+0.0142, +0.0313] |
+| **Model** | **61.4%** | **0.6628** | |
+| Betting market | 65.5% | 0.6126 | −0.0502 [−0.0614, −0.0388] |
 
-The model beats Elo on log loss (−0.0229 [−0.0315, −0.0144]) and accuracy (+5.6 points [+3.7, +7.5]). The market beats the model on log loss (by 0.0501 [0.0387, 0.0613]) and accuracy (+4.1 points [+2.3, +5.8]). Neither interval is close to zero, so the ordering Elo < model < market is not noise on this sample.
+The model beats Elo on log loss (−0.0227 [−0.0313, −0.0142]) and accuracy (+5.6 points [+3.7, +7.5]). The market beats the model on log loss (by 0.0502 [0.0388, 0.0614]) and accuracy (+4.1 points [+2.3, +5.9]). Neither interval is close to zero, so the ordering Elo < model < market is not noise on this sample.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/scoreboard-dark.png">
@@ -41,22 +41,22 @@ The model beats Elo on log loss (−0.0229 [−0.0315, −0.0144]) and accuracy 
 |---|---:|---:|---:|
 | Coin flip | 50.3% | 0.2500 | 0.6931 |
 | Elo | 56.1% | 0.2449 | 0.6829 |
-| **Model** | **62.1%** | **0.2304** | **0.6529** |
+| **Model** | **62.1%** | **0.2304** | **0.6530** |
 
-Against Elo the log loss gap is −0.0299 [−0.0360, −0.0238]. Lower Brier and log loss are better; the coin flip assigns 50% to each fighter. The scorer breaks a 50–50 tie by picking the first fighter alphabetically, so accuracy varies slightly by sample. The numbers come from [`reports/ufc_backtest.json`](reports/ufc_backtest.json), written by `scripts/ufc_backtest.py`.
+Against Elo the log loss gap is −0.0299 [−0.0359, −0.0238]. Lower Brier and log loss are better; the coin flip assigns 50% to each fighter. The scorer breaks a 50–50 tie by picking the first fighter alphabetically, so accuracy varies slightly by sample. The numbers come from [`reports/ufc_backtest.json`](reports/ufc_backtest.json), written by `scripts/ufc_backtest.py` on results through 2026-12-05.
 
-**The newest change did not clearly help.** Shrinking striking and takedown rates toward priors for short records moved log loss from 0.65395 to 0.65294 and accuracy from 61.85% to 62.14%. The paired interval for that change includes zero: log loss −0.00101 [−0.00217, +0.00012], accuracy +0.29 points [−0.20, +0.80]. I kept it, but I would not call it an improvement. I also chose these features after looking at the same history, so the gains over the earlier model still need confirming on future cards ([model card](docs/MODEL_CARD.md#pre-fight-model-changes-2026-12-19)).
+**The earlier shrinkage experiment was inconclusive.** Shrinking striking and takedown rates toward priors for short records moved log loss from 0.65395 to 0.65294 and accuracy from 61.85% to 62.14%. The paired interval for that change includes zero: log loss −0.00101 [−0.00217, +0.00012], accuracy +0.29 points [−0.20, +0.80]. I kept it, but I would not call it an improvement. I also chose these features after looking at the same history, so the gains over the earlier model still need confirming on future cards ([model card](docs/MODEL_CARD.md#pre-fight-model-changes-2026-12-19)).
 
 **Picks made before the fight.** Everything above is a backtest. The only evidence that can't be tuned after the fact is the picks the live site logs before each card (`predictions/picks.csv`, committed by the scheduled job). `python scripts/ufc_live_eval.py` scores them against Elo and the betting line and writes [`reports/live_eval.json`](reports/live_eval.json). So far that is 12 decided fights from one card (7–5, model log loss 0.775 against 0.709 for the line), far too few to say anything either way.
 
 ## Sixty seconds
 
-1. **A historical prediction.** Run `python scripts/ufc_predict.py "Islam Makhachev" "Arman Tsarukyan"` (after the [quick start](#quick-start)). It prints the win chance, Elo alone and the inputs behind the pick. On 2026-12-19, with results through 2026-12-05, it gave Makhachev 58.8% against Elo's 77.4%. Ages and layoffs depend on the day you run it. To see picks as the backtest saw them before each fight, open the [time machine](https://nojanpourjafar.github.io/ufc-analyzer/timemachine.html).
+1. **A historical prediction.** Run `python scripts/ufc_predict.py "Islam Makhachev" "Arman Tsarukyan"` (after the [quick start](#quick-start)). It prints the win chance, Elo alone and the inputs behind the pick. As of 2026-12-19, using results through 2026-12-05 and the rate correction in `c315ac0`, the model gave Makhachev 59.0% against Elo's 77.4%. Ages and layoffs depend on the day you run it. To see picks as the backtest saw them before each fight, open the [time machine](https://nojanpourjafar.github.io/ufc-analyzer/timemachine.html).
    ```
    $ python scripts/ufc_predict.py "Islam Makhachev" "Arman Tsarukyan"
 
-     Islam Makhachev   58.8%  ██████████████████
-     Arman Tsarukyan   41.2%  ████████████
+     Islam Makhachev   59.0%  ██████████████████
+     Arman Tsarukyan   41.0%  ████████████
 
      Elo alone: 77.4% / 22.6%  (ratings 2155 vs 1941)
 
@@ -78,9 +78,9 @@ Against Elo the log loss gap is −0.0299 [−0.0360, −0.0238]. Lower Brier an
 
 ## Where the model fails
 
-- **The market is better.** 61.4% against 65.5% on the same fights, with the log loss gap above. A one-unit bet whenever the model beat the margin-adjusted market price by 5 points lost 57.5 units on 2,984 bets (−1.9% ROI).
-- **It is overconfident at the top.** In the 90% and above group, 9 of 13 fighters won (69%), against a mean forecast of 92.8% (interval for the win rate: 40% to 92%). In the 60% to 70% range the model is close: 1,249 fights, forecast 64.5%, win rate 63.9%. See [calibration at high probabilities](docs/MODEL_CARD.md#calibration-at-high-probabilities).
-- **Profiles are not time-stamped.** Age, height and reach come from current profiles, because I have no fight-night snapshots. Refitting without profiles raised log loss from 0.65294 to 0.66320 on the same 7,620 fights, so they matter, and I cannot rule out that later corrections leak into old predictions ([profile sensitivity](docs/MODEL_CARD.md#profile-sensitivity)).
+- **The market is better.** 61.4% against 65.5% on the same fights, with the log loss gap above. A one-unit bet whenever the model beat the margin-adjusted market price by 5 points lost 69.7 units on 2,985 bets (−2.3% ROI).
+- **It is overconfident at the top.** In the 90% and above group, 9 of 13 fighters won (69%), against a mean forecast of 92.8% (interval for the win rate: 42% to 92%). In the 60% to 70% range the model is close: 1,252 fights, forecast 64.5%, win rate 64.0%. See [calibration at high probabilities](docs/MODEL_CARD.md#calibration-at-high-probabilities).
+- **Profiles are not time-stamped.** Age, height and reach come from current profiles, because I have no fight-night snapshots. Refitting without profiles raised log loss from 0.65299 to 0.66324 on the same 7,620 fights, so they matter, and I cannot rule out that later corrections leak into old predictions ([profile sensitivity](docs/MODEL_CARD.md#profile-sensitivity)).
 - **The features were chosen after looking at the history.** The walk-forward is clean in time, but feature selection is not, so these are exploratory numbers until future cards confirm them. The [live record](https://nojanpourjafar.github.io/ufc-analyzer/record.html) is where that happens: each pick is an append-only row written before the fight.
 - **The in-fight model lost to Kalshi.** Across 266 fights in [historical replay](INPLAY.md#frozen-winner-experiment--2026-retrospective), the market midpoint scored 0.1802 Brier against the model's 0.2026. Paper trades lost $5.23 on $77.23. There is no evidence of an edge.
 - **Video does not work yet where it matters.** The position, control and danger models are untrained, and no gate has passed. Tracking is fine when fighters are apart but fails in contact: both fighters were found in 0 of 12 checked ground frames and 1 of 28 clinch frames. Only eight fights are in the pilot, so everything from video is a pilot result, not a performance claim.

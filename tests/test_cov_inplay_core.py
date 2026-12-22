@@ -136,14 +136,23 @@ def test_ticks_skip_out_of_order_round_start():
 def test_design_validates_inputs():
     a = b = np.zeros(6)
     assert risk.design(a, b, 3, [0, 15]).shape[0] == 2
-    for kwargs in (
-        {"a": np.zeros(5), "b": b, "total": 3, "seconds": [0]},
-        {"a": np.array([np.nan] * 6), "b": b, "total": 3, "seconds": [0]},
-        {"a": a, "b": b, "total": 4, "seconds": [0]},
-        {"a": a, "b": b, "total": 3, "seconds": [900]},
-        {"a": a, "b": b, "total": 3, "seconds": [-1]},
-        {"a": a, "b": b, "total": 3, "seconds": [0], "events": np.zeros((1, 3))},
-        {"a": a, "b": b, "total": 3, "seconds": [0], "events": np.full((1, 2 * len(risk.ACTIONS)), np.nan)},
+    for kwargs, error in (
+        ({"a": np.zeros(5), "b": b, "total": 3, "seconds": [0]}, "invalid fighter priors"),
+        ({"a": np.array([np.nan] * 6), "b": b, "total": 3, "seconds": [0]}, "invalid fighter priors"),
+        ({"a": a, "b": b, "total": 4, "seconds": [0]}, "invalid fight clock"),
+        ({"a": a, "b": b, "total": 3, "seconds": [900]}, "invalid fight clock"),
+        ({"a": a, "b": b, "total": 3, "seconds": [-1]}, "invalid fight clock"),
+        ({"a": a, "b": b, "total": 3, "seconds": [0], "events": np.zeros((1, 3))}, "invalid event vectors"),
+        (
+            {
+                "a": a,
+                "b": b,
+                "total": 3,
+                "seconds": [0],
+                "events": np.full((1, 2 * len(risk.ACTIONS)), np.nan),
+            },
+            "nonfinite feature",
+        ),
     ):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=error):
             risk.design(**kwargs)

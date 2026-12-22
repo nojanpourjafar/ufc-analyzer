@@ -32,6 +32,7 @@ def test_pace_splits_sessions_on_long_silence(tmp_path):
 def test_render_and_main_on_empty_inputs(tmp_path, capsys):
     audit = tmp_path / "audit.json"
     audit.write_text(json.dumps({"windows": [], "repeats": []}))
+    (tmp_path / "none.jsonl").touch()
     ls.main(["--labels", str(tmp_path / "none.jsonl"), "--audit", str(audit)])
     text = capsys.readouterr().out
     assert "Pace: not enough saves" in text and "cannot estimate" in text

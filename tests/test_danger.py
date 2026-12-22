@@ -58,12 +58,19 @@ def synthetic(n_fights=16, seed=0):
     return dg.add_dwell(rows), events, athletes
 
 
+def g3_sample():
+    # Two horizons before each attempt and one after, sampled inside the 10s alert gap.
+    rows, events, athletes = synthetic()
+    sample = [r for r in rows if 90 <= r["clock"] <= 180 and r["clock"] % 6 == 0]
+    return dg.add_dwell(sample), events, athletes
+
+
 def perceive(ctrl):
     return Perception(1.0, "ground", 0.9, 0, ({}, {}), position_probs=probs("ground"), control_probs=ctrl)
 
 
 def test_g3_beats_baselines_on_synthetic():
-    rows, events, athletes = synthetic()
+    rows, events, athletes = g3_sample()
     out = dg.g3(rows, events, athletes, "fight", draws=100)
     assert out["verdict"] == "pass"
     assert out["model"]["recall"] > 0.9 and out["model"]["median_warning_s"] > 0
@@ -191,6 +198,20 @@ def test_audit_marks_are_never_training_events(tmp_path):
         "\n".join(json.dumps(mark | {"origin": o, "key": o, "id": o}) for o in ("proposal", "audit"))
     )
     assert len(dg.founder_events(path)) == 1
+
+
+def test_build_labels_skips_timeless_proposals_and_keeps_legacy_marks(tmp_path):
+    path = tmp_path / "labels" / "contact.jsonl"
+    path.parent.mkdir()
+    proposal = {"source": "person", "fight": "1", "position": "ground", "origin": "proposal"}
+    rows = [
+        proposal | {"id": "1", "key": "status", "control": "A"},
+        proposal | {"id": "2", "key": "legacy", "submission": True, "t0": 0, "t1": 3},
+        proposal | {"id": "3", "key": "contact", "control": "B", "t0": 3, "t1": 6},
+    ]
+    path.write_text("\n".join(map(json.dumps, rows)))
+    events, _, _ = ufc_danger.build_labels(tmp_path)
+    assert [(e["kind"], e["t0"], e["t1"]) for e in events] == [("possible", 0, 3), ("clear", 3, 6)]
 
 
 def test_possible_joins_exact_window():

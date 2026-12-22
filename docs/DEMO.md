@@ -1,8 +1,8 @@
 # Founder demo (5 minutes)
 
-First run `python -m scripts.ufc_doctor`: one line per check (OK/WARN/FAIL) with the fix, including which fights still need a pose rebuild.
+First run `python -m scripts.ufc_doctor`: one line per check (OK/WARN/FAIL) with the fix, including which fights still need a pose rebuild. After a tracker upgrade (now version 12) every fight shows WARN until you run the `cache` command it prints; step 2 has no skeletons until then.
 
-Run every command from the project root. Nothing here uses real money, odds never reach the model, and the video stays on this Mac. Each step below was run on 2026-12-19; "Seen" is what the screen showed.
+Run every command from the project root. Nothing here uses real money, odds never reach the model, and the video stays on this Mac. Each step below was run on 2026-12-19, and the pose-dependent counts in step 2 can change once the caches are rebuilt for the current tracker; "Seen" is what the screen showed.
 
 **Before you start (2 minutes, off camera)**
 
@@ -44,7 +44,7 @@ python scripts/ufc_ringside.py --replay 600058947/401867610 --open
 1. Under "No video loaded" click **Choose File** and pick `data/videos/GREATEST FLYWEIGHT FIGHT OF ALL TIME_ _ Joshua Van vs Tatsuro Taira.mp4`.
 2. Seen: the footage appears and the empty-state text is replaced by the file name. Click the video (or press play in its controls).
 3. The first ~20 s are an intro, so the line under the video reads "Graphic · not seen". Drag the video to about 11:50 (R3, 4:1x on the bug) and it reads **"Graphic ok · Video: R3 4:09 · Joshua Van vs Tatsuro Taira · Replay clock R1 5:00"** (the seconds follow the video). That is the broadcast score bug, read for display only; the second clock is labelled, not aligned. Near the very end of the file it reads "Video: no clock".
-4. Skeletons: both fighters are drawn on the video from the stored samples, and the note at the bottom right reads "Pose sample at 20:12 · 1221 samples" (the time follows the video).
+4. Skeletons: both fighters are drawn on the video from the stored samples, and the note at the bottom right reads "Pose sample at 20:12 · 1221 samples" (the time follows the video; the sample count is from the old cache and will differ after a rebuild).
 5. Say what is true: the header still says "Replay clock · Round 1 of 5" while the video is in round 3 (the graphic line shows both). Press **+60 s** until the header reads Round 3 if you want them to agree (this alignment was not rehearsed). Win chances stay unchanged by the video. The position and danger panels read "not trained yet"; video does not change the odds.
 
 ## 3. Paper trade and settlement (about 1 min)
@@ -52,7 +52,7 @@ python scripts/ufc_ringside.py --replay 600058947/401867610 --open
 Go back to the step 1 fight (stop the server, rerun the step 1 command).
 
 1. Press **+60 s** about nine times to reach Round 2.
-2. Press **L** (Buy most likely). Seen: a toast "Paper buy filled at the ask" and a row "R2 2:11 · Buy 10 Israel Adesanya · 76¢ · fee $0.13 · Model 74.0% vs ask 76¢ · net -4.0 pts after fees". The reason text says the model thought this was overpriced. That is the point: the model does not beat the market. (**V**, Buy best value, shows "No pick clears the 5-point edge right now" because no pick clears the margin; the page says "No pick · below minimum net margin".)
+2. Press **L** (Buy most likely; each paper order is 1 to 1,000 contracts, and Sell all can close a larger position in one row; a live sell needs a Kalshi quote under 5 s old). Seen: a toast "Paper buy filled at the ask" and a row "R2 2:11 · Buy 10 Israel Adesanya · 76¢ · fee $0.13 · Model 74.0% vs ask 76¢ · net -4.0 pts after fees". The reason text says the model thought this was overpriced. That is the point: the model does not beat the market. (**V**, Buy best value, shows "No pick clears the 5-point edge right now" because no pick clears the margin; the page says "No pick · below minimum net margin".)
 3. Keep pressing **+60 s** (about 21 more, 30 in all) or play at 30 times until the clock shows **Ended**. Seen: the header names the result ("Result: Roman Kopylov won by decision", from the stored Kalshi settlements), "Final session P&L −$7.73" and a row "Settled 10 Israel Adesanya · 0¢ · Official result: Kalshi paid 0¢ for KXUFCFIGHT-26DEC05ADEKOP-ADE". Kopylov won, so the trade lost its whole stake plus fee. The model had him at 85.3% before the last round.
 4. Each rewind or restart forks a new ledger file under `data/paper/` (names end `-r2`, `-r3`).
 
@@ -62,9 +62,10 @@ Go back to the step 1 fight (stop the server, rerun the step 1 command).
 UFC_CONTACT_LABELS=/tmp/demo-contact.jsonl python -m scripts.ufc_ringside --contact --open
 ```
 
-- Header: "1 of 802 · today 0 · last hour 0", then "audit contacts 0/200 · 0/5 fights · windows with a clear leader 0/100 · 0/4 fights", then Ready.
-- Press **C** (clinch), **3** (control none), **Enter**. Seen: "Saved", counters go to "2 of 802 · today 1" and the next 3-second clip loads.
+- Header: "1 of 687 · today 0 · last hour 0", then "audit contacts 0/200 · 0/5 fights · windows with a clear leader 0/100 · 0/4 fights", then Ready.
+- Press **C** (clinch), **3** (control none), **Enter**. Seen: "Saved", counters go to "2 of 687 · today 1" and the next 3-second clip loads.
 - Press **L**: saves the next window with the same position and control as the last one ("same as last"). Press **U**: undoes the last save ("Undone", counter goes back).
+- If the labeler refuses to start with "Not serving the labeling session", the frozen audit file names footage that has changed or is missing from the index; it is not a demo fault.
 - Say: these labels are what the position model needs; the real file is untouched because of `UFC_CONTACT_LABELS`.
 
 ## 5. Label progress
@@ -87,7 +88,7 @@ Seen, top to bottom:
 
 - **"The market beat our model"**: Brier 0.180 for Kalshi's midpoint vs 0.203 for ours over 532 comparisons; paper result **−$5.23 on $77.23**; "No edge demonstrated".
 - **G1 to G4: "Not yet"**, each with its own reason. G1: pilot minimums not met (audit contacts 23 over 4 fights, need 200 over 5; clear control labels 21 over 4, need 100 over 4). G2: no position report yet. G3: "No danger report with scored windows". G4: no video ablation, the perception model is not trained. Contact region containment is shown as measured, not gated (77 of 93, 0.828; 5 false regions of 107).
-- **G5: "Inconclusive"**: the fight-state numbers reproduced exactly (0 of 236 fields differ); danger and position could not be rerun.
+- **G5: "Inconclusive"**: the fight-state numbers reproduced exactly (0 of 236 fields differ) at commit 8fcff00; danger and position could not be rerun. The in-round layer has changed since, so a rerun today reports a mismatch until `python -m scripts.ufc_fight_state` regenerates `data/fight_state_report.json`.
 - **Unseen fights: 373 test fights** (the table counts forecasts, one per round or fight, and its column says so): round model Brier 0.189, accuracy 0.691, against Elo only 0.247 / 0.552.
 - **"What this does not show"** closes the page. Read it out.
 

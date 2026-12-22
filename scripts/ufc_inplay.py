@@ -160,4 +160,7 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    from scripts.ufc_cli import cli_errors
+
+    with cli_errors(TypeError, IndexError):
+        sys.exit(main())

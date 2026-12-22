@@ -18,7 +18,7 @@ REPO = Path(__file__).resolve().parents[1]
 @pytest.mark.parametrize("o", ["x", {"a": 1}, float("nan"), float("inf"), 1e9, True, [1]])
 def test_bad_replay_offset_is_rejected_and_nothing_written(tmp_path, monkeypatch, o):
     monkeypatch.setattr(screen, "LABELS", tmp_path)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Invalid offset"):
         screen.save_mark("f", {"video": "a.mp4", "t": 1, "label": "moment", "o": o})
     assert (
         not (tmp_path / "ringside_marks.jsonl").exists()
@@ -77,5 +77,5 @@ def test_data_paths_do_not_depend_on_cwd(tmp_path, monkeypatch):
 
 def test_huge_integer_offset_is_rejected_not_crashing(tmp_path, monkeypatch):
     monkeypatch.setattr(screen, "LABELS", tmp_path)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Invalid offset"):
         screen.save_mark("f", {"video": "a.mp4", "t": 1, "label": "moment", "o": 10**309})

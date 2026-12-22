@@ -61,6 +61,8 @@ _EXTRA_LETTERS = str.maketrans(
     {"ł": "l", "ø": "o", "đ": "d", "ð": "d", "þ": "th", "æ": "ae", "œ": "oe", "ı": "i", "ħ": "h", "ŋ": "n"}
 )
 
+_ID_LETTERS = str.maketrans("0123456789", "abcdefghij")  # name_key drops digits
+
 
 def name_key(name: str) -> str:
     return ascii_key(name.casefold().translate(_EXTRA_LETTERS))
@@ -194,7 +196,14 @@ def make_picks(card: pd.DataFrame, lm: LiveModel, now: pd.Timestamp) -> pd.DataF
 
 
 def _bout_key(row) -> tuple:
-    return row.fight_id, frozenset((name_key(row.fighter_1), name_key(row.fighter_2)))
+    """The first forecast fixes the archive key, fighter pair, known athlete IDs and orientation.
+
+    Later listings only attach through the union of compatible archive keys, fight IDs,
+    known athlete IDs with unchanged opponents, or pairs within the delay window.
+    Links never replace known IDs. Grade all connected archive rows together and
+    withhold the result on conflict.
+    """
+    return row.fight_id, frozenset(map(name_key, _names(row)))
 
 
 def _person(name: str) -> str:
@@ -214,9 +223,17 @@ def _names(row):
 
 def _pairs(row):
     yield _names(row)
+    # Athlete IDs a listing carried are kept as non-binding aliases, so a conflict never fixes the identity.
+    ids = _athletes(row)
+    if all(ids):
+        yield tuple(f"id {i}".translate(_ID_LETTERS) for i in ids)
     aliases = getattr(row, "aliases", None)
     if isinstance(aliases, tuple):
         yield from aliases
+
+
+def _aligned(pair, reverse):
+    return pair[::-1] if reverse else pair
 
 
 def _orientation(a, b) -> bool | None:
@@ -232,8 +249,12 @@ def _orientation(a, b) -> bool | None:
     for x in _pairs(a):
         for y in _pairs(b):
             for flipped in (False, True):
-                ids = right[::-1] if flipped else right
-                names = y[::-1] if flipped else y
+                ids = _aligned(right, flipped)
+                if (x != _names(a) or y != _names(b)) and any(
+                    one and two and one != two for one, two in zip(left, ids)
+                ):
+                    continue
+                names = _aligned(y, flipped)
                 if all((left[i] and left[i] == ids[i]) or key(x[i]) == key(names[i]) for i in (0, 1)):
                     return flipped
     return None
@@ -243,37 +264,73 @@ def _same_pair(a, b) -> bool:
     return _orientation(a, b) is not None
 
 
-def _prior(pick, rows, *, batch=False):
-    if pd.isna(pick.start):
+def _link(new, old):
+    if pd.isna(new.start) or pd.isna(old.start):
         return None
-    for row in rows:
-        if pd.isna(row.start):
+    gap = abs(new.start - old.start)
+    if gap >= pd.Timedelta(days=1):
+        # Beyond a short delay, the two forecasts must overlap before either bout starts.
+        if (
+            pd.notna(getattr(old, "result_1", None))
+            or pd.Timestamp(getattr(new, "predicted_at", new.start)) >= old.start
+        ):
+            return None
+    elif (
+        not gap
+        and not hasattr(new, "id_1")
+        and getattr(new, "fight_id", None)
+        not in (getattr(old, "fight_id", None), getattr(old, "current_id", None))
+    ):
+        # Legacy simultaneous listings use competition IDs to distinguish bouts.
+        return None
+    # A reused competition can have a replacement opponent.
+    return _orientation(new, old)
+
+
+def _groups(log, picks=None):
+    """Walk each connected component in first-forecast order, tracking corner reversals."""
+    rows = list(log.itertuples()) if log is not None else []
+    boundary = len(rows)
+    if picks is not None:
+        rows.extend(picks.reset_index(drop=True).itertuples())
+    # Every compatible edge shares at least one name or athlete ID. Avoid scanning the entire archive per row.
+    index = {}
+    links = []
+    for i, row in enumerate(rows):
+        keys = {key(name) for pair in _pairs(row) for name in pair for key in (name_key, _person)}
+        keys.update(athlete for athlete in _athletes(row) if athlete)
+        links.append([index.setdefault(key, set()) for key in keys])
+        for bucket in links[-1]:
+            bucket.add(i)
+    unseen = set(range(len(rows)))
+    for first in range(len(rows)):
+        if first not in unseen:
             continue
-        exact = pick.fight_id in (row.fight_id, getattr(row, "current_id", None))
-        gap = abs(pick.start - row.start)
-        # One snapshot lists a pair once, and a bout never moves a whole day by itself.
-        if not batch and gap >= pd.Timedelta(days=1):
-            # A later observation after the original start is a rematch, even on a reused ID.
-            if pd.notna(getattr(row, "result_1", None)) or pd.Timestamp(pick.predicted_at) >= row.start:
-                continue
-        elif not batch and not gap and not exact and not hasattr(pick, "id_1"):
-            # Legacy callers identify simultaneous bouts only by competition ID.
-            continue
-        if _same_pair(pick, row):
-            return row
-    return None
+        unseen.remove(first)
+        queue = [(first, False)]
+        archived, listed = [], []
+        for i, reverse in queue:
+            (archived if i < boundary else listed).append((rows[i], reverse))
+            for j in sorted(unseen.intersection(set().union(*links[i]))):
+                flip = _link(rows[max(i, j)], rows[min(i, j)])
+                if flip is not None:
+                    queue.append((j, reverse ^ flip))
+                    unseen.remove(j)
+        if picks is None:
+            yield archived, listed
+        elif listed:
+            known = {fid for r, _ in archived for fid in (r.fight_id, getattr(r, "current_id", None))}
+            listed.sort(key=lambda item: str(item[0].fight_id))
+            listed.sort(key=lambda item: (item[0].start, item[0].fight_id in known), reverse=True)
+            yield archived, listed
 
 
 def _is_repeat(picks: pd.DataFrame, log: pd.DataFrame | None = None) -> pd.Series:
-    """Collapse the incoming batch before removing bouts already in the archive."""
-    seen, flags = [], []
-    logged = list(log.itertuples()) if log is not None else []
-    for pick in picks.assign(start=pd.to_datetime(picks["start"], utc=True)).itertuples():
-        duplicate = _prior(pick, seen, batch=True) is not None
-        flags.append(duplicate or _prior(pick, logged) is not None)
-        if not duplicate:
-            seen.append(pick)
-    return pd.Series(flags, index=picks.index, dtype=bool)
+    flags = pd.Series(True, index=picks.index, dtype=bool)
+    for archived, members in _groups(log, picks.assign(start=pd.to_datetime(picks["start"], utc=True))):
+        if not archived:
+            flags.iloc[members[0][0].Index] = False
+    return flags
 
 
 def _replace_bytes(path: Path, data: bytes) -> None:
@@ -328,9 +385,22 @@ def _read_csv(path: Path, header: list[str], *, repair: bool) -> pd.DataFrame:
     stream = BytesIO(raw)
     legacy = stream.readline().rstrip(b"\r\n") == ",".join(LEGACY_COLUMNS).encode()
     # Where the committed legacy rows end, recorded before the first versioned row was appended.
-    boundary = len(raw)
-    if header == LOG_COLUMNS and _boundary_path(path).exists():
-        boundary = int(_boundary_path(path).read_text() or len(raw))
+    boundary = stream.tell() if legacy else 0
+    marker = path.with_suffix(".legacy")
+    offset = None
+    if header == LOG_COLUMNS and marker.exists():
+        try:
+            value = marker.read_bytes().strip()
+            offset = int(value) if value.isdigit() else -1
+        except (OSError, ValueError):
+            offset = -1
+
+    def at_marker():
+        # Appending to a legacy file without a final LF inserts one just after the marker.
+        return boundary > 0 and (
+            offset == boundary or (offset == boundary - 1 and raw[boundary - 1 : boundary] == b"\n")
+        )
+
     schedule = header == SCHEDULE_HEADER
     lines = _record_lines(stream, schedule)
     records = csv.reader((line.decode() for line in lines), strict=True)
@@ -349,11 +419,18 @@ def _read_csv(path: Path, header: list[str], *, repair: bool) -> pd.DataFrame:
                     legacy = False
                 torn = (
                     header == LOG_COLUMNS
-                    and not (legacy and stream.tell() <= boundary)
                     and len(row) == len(LEGACY_COLUMNS)
                     and stream.tell() == len(raw)
                     and not raw.endswith(b"\n")
                 )
+                if torn and legacy and not at_marker():
+                    # A genuine legacy tail can also lack LF. Require independent evidence before sealing it.
+                    digest = marker.with_suffix(".legacy.sha256")
+                    torn = digest.exists() and digest.read_bytes() == sha256(raw[:start]).digest()
+                    if not torn and offset is not None:
+                        print(f"Ambiguous final row at byte {start}. Verify {marker.name} before grading.")
+                if legacy and not torn and len(row) == len(LEGACY_COLUMNS):
+                    boundary = stream.tell()
                 if torn and repair:
                     _replace_bytes(path, raw + TORN_PICK_END)
                 rows.append(dict(zip(fields, row)) | {"_width": 0 if torn else len(row)})
@@ -366,6 +443,8 @@ def _read_csv(path: Path, header: list[str], *, repair: bool) -> pd.DataFrame:
             _replace_bytes(path.with_suffix(f".quarantine-{sha256(tail).hexdigest()}.bin"), tail)
             _replace_bytes(path, raw + TORN_PICK_END if header == LOG_COLUMNS else raw[:start])
             break
+    if offset is not None and not at_marker():
+        print(f"Invalid {marker.name}, inferred legacy boundary at byte {boundary}.")
     frame = pd.DataFrame(rows, columns=[*header, "_width"])
     return frame.mask(frame == "")
 
@@ -453,6 +532,8 @@ def read_log(path: Path, *, repair: bool = True) -> pd.DataFrame:
             if pd.notna(row.name_1) and pd.notna(row.name_2):
                 aliases.setdefault((row.fight_id, *_names(row)), {})[(row.name_1, row.name_2)] = None
         log["aliases"] = [tuple(aliases.get((row.archive_id, *_names(row)), ())) for row in log.itertuples()]
+        # Schedules move, but the first known ID for each corner is permanent.
+        moves[["id_1", "id_2"]] = moves.groupby(BOUT_COLUMNS)[["id_1", "id_2"]].transform("first")
         moves = moves.drop_duplicates(BOUT_COLUMNS, keep="last")
         log = _join(log, moves[OLD_SCHEDULE])
         log["start"] = log.pop("current_start").fillna(log["start"])
@@ -479,18 +560,8 @@ def _join(log, sidecar):
     )
 
 
-def _boundary_path(path: Path) -> Path:
-    return path.with_suffix(".legacy")
-
-
 def _append_csv(path: Path, batch: pd.DataFrame) -> None:
     original = path.read_bytes() if path.exists() else b""
-    if (
-        list(batch.columns) == LOG_COLUMNS
-        and original.partition(b"\n")[0].rstrip(b"\r") == ",".join(LEGACY_COLUMNS).encode()
-        and not _boundary_path(path).exists()
-    ):
-        _replace_bytes(_boundary_path(path), str(len(original)).encode())
     if original:
         header, newline, rows = original.partition(b"\n")
         columns = list(batch.columns)
@@ -503,12 +574,20 @@ def _append_csv(path: Path, batch: pd.DataFrame) -> None:
             original = next((h + b"\n" for h in headers if h.startswith(header)), original)
         if original.partition(b"\n")[0].rstrip(b"\r") not in headers:
             raise ValueError(f"Unexpected CSV header in {path}")
+        boundary = len(original)
         if columns == SCHEDULE_HEADER and rows:
             tail = rows.rpartition(TORN_SCHEDULE_END)[2]
             if tail and (not tail.endswith(b"\n") or tail.count(b'"') % 2):
                 original += TORN_SCHEDULE_END
         elif not original.endswith(b"\n"):
             original += b"\n"
+        if columns == LOG_COLUMNS and header.rstrip(b"\r") == ",".join(LEGACY_COLUMNS).encode():
+            marker = path.with_suffix(".legacy")
+            digest = marker.with_suffix(".legacy.sha256")
+            if not digest.exists():
+                _replace_bytes(digest, sha256(original).digest())
+            if not marker.exists():
+                _replace_bytes(marker, str(boundary).encode())
     _replace_bytes(path, original + batch.to_csv(header=not original, index=False).encode())
 
 
@@ -524,56 +603,40 @@ def append_picks(
     prior = with_settlements(path, log)
     if fights is not None and len(prior):
         prior = grade(prior, fights, pd.Timestamp.now(tz="UTC"))
-    rows = list(prior.itertuples())[::-1]
-    by_id = {}
-    for row in rows:
-        for fid in {row.fight_id, getattr(row, "current_id", row.fight_id)}:
-            by_id.setdefault(fid, []).append(row)
-    # Prefer the logged member of a duplicate group regardless of feed order.
-    known = np.array(
-        [_prior(p, by_id.get(p.fight_id, ())) is not None for p in picks.itertuples()], dtype=bool
-    )
-    ordered = pd.concat([picks[known], picks[~known]], ignore_index=True)
-    # A replacement must outlive the stale listing's start. Preserve feed order across bouts.
-    latest = ordered.sort_values("start", ascending=False, kind="stable")
-    batch = ordered.loc[~_is_repeat(latest)]
+    existing = {(r.fight_id, *_names(r)) for r in prior.itertuples()}
     additions, updates, lines = [], [], []
-    listed = list(ordered.itertuples())
-
-    def archived(p):
-        return _prior(p, by_id.get(p.fight_id, ())) or _prior(p, rows)
-
-    for pick in batch.itertuples():
-        candidates = by_id.get(pick.fight_id, ())
-        first, via = archived(pick), pick
-        if first is None:
-            # The archive may know this bout only through another listing of the same duplicate group.
-            for other in listed:
-                if other.Index != pick.Index and _prior(pick, [other], batch=True) and archived(other):
-                    first, via = archived(other), other
-                    break
-        additions.append(first is None)
-        if first and pd.notna(getattr(first, "result_1", None)):
-            continue
-        original = first or pick
-        archive = getattr(original, "archive_id", pick.fight_id)
-        if not first and any(r.fight_id == pick.fight_id and _names(r) == _names(pick) for r in candidates):
-            archive += "@" + pick.predicted_at
-        key = (archive, *_names(original))
-        ids, incoming = _athletes(first), _athletes(pick)
-        flipped = first is not None and _orientation(first, pick)
-        if first is not None and via is not pick and flipped is None:
-            flipped = _orientation(first, via) != _orientation(pick, via)
-        names = _names(pick)[::-1] if flipped else _names(pick)
-        if flipped:
-            incoming = incoming[::-1]
-        incoming = tuple(new or old for new, old in zip(incoming, ids))
-        old = (getattr(original, "current_id", original.fight_id), original.start, original.event)
-        current = (pick.fight_id, pick.start, pick.event)
-        if old != current or incoming != ids or names not in _pairs(original):
-            updates.append((*key, *current, *names, *incoming))
+    for archived, members in _groups(prior, picks):
+        pick, flipped = members[0]
+        if not archived:
+            additions.append(pick.Index)
+        aliases = {_aligned(pair, reverse) for row, reverse in archived + members for pair in _pairs(row)}
+        seen = ([], [])
+        for row, reverse in archived + members:
+            for corner, athlete in zip(seen, _aligned(_athletes(row), reverse)):
+                if athlete and athlete not in corner:
+                    corner.append(athlete)
+        # Listings that disagree on a corner's athlete leave it unset rather than let either fix it.
+        ids = tuple(corner[0] if len(corner) == 1 else None for corner in seen)
+        for original, reverse in archived or [(pick, flipped)]:
+            archive = getattr(original, "archive_id", pick.fight_id)
+            if not archived and (pick.fight_id, *_names(pick)) in existing:
+                archive += "@" + pick.predicted_at
+            key = (archive, *_names(original))
+            old = (getattr(original, "current_id", original.fight_id), original.start, original.event)
+            settled = pd.notna(getattr(original, "result_1", None))
+            current = old if settled else (pick.fight_id, pick.start, pick.event)
+            known = _athletes(original) if archived else (None, None)
+            incoming = tuple(a or b for a, b in zip(known, _aligned(ids, reverse)))
+            # A new pick stores only names. Disputed IDs won't be recoverable from the fixed columns.
+            saved = _pairs(original) if archived or incoming == _athletes(original) else [_names(original)]
+            missing = {_aligned(pair, reverse) for pair in aliases}.difference(saved)
+            if not missing and (old != current or incoming != known):
+                missing.add(_names(original))
+            updates.extend((*key, *current, *names, *incoming) for names in sorted(missing))
+        first = archived[0][0] if archived else None
         if (
             first
+            and pd.isna(getattr(first, "result_1", None))
             and pd.isna(first.p_market_1)
             and pd.isna(first.later_logged_at)
             and pd.notna(pick.p_market_1)
@@ -582,8 +645,8 @@ def append_picks(
             market = float(pick.p_market_1)
             if 0 <= market <= 1 and pd.Timestamp(first.predicted_at) < pd.Timestamp(observed) < pick.start:
                 odds = (pick.ml_2, pick.ml_1, 1 - market) if flipped else (pick.ml_1, pick.ml_2, market)
-                lines.append((*key, *odds, observed))
-    new = batch.loc[additions]
+                lines.append((first.archive_id, *_names(first), *odds, observed))
+    new = picks.iloc[additions]
     path.parent.mkdir(parents=True, exist_ok=True)
     # Athlete IDs live only in the schedule sidecar, so it lands before the forecast it identifies.
     if updates:
@@ -596,7 +659,9 @@ def append_picks(
 
 
 def grade(log: pd.DataFrame, fights: pd.DataFrame, now: pd.Timestamp) -> pd.DataFrame:
-    """Add result_1 (1 if fighter_1 won, 0 if lost, 0.5 draw) and status: won / lost / draw / pending / no result.
+    """Add result_1 (1 if fighter_1 won, 0 if lost, 0.5 draw) and status.
+
+    Status is won, lost, draw, pending, no result or duplicate for a linked copy.
 
     Results come from the ufcstats data, matched on both names within two days of the scheduled start.
     An unmatched bout needs both three days of grace and source coverage through its New York date
@@ -606,85 +671,83 @@ def grade(log: pd.DataFrame, fights: pd.DataFrame, now: pd.Timestamp) -> pd.Data
     latest = days.max()
     available = {}
     for day, fight in zip(days, fights.itertuples()):
-        a, b, result = name_key(fight.fighter_a), name_key(fight.fighter_b), fight.result
-        if a > b:
-            a, b, result = b, a, 1 - result
-        entry = (a, result)
-        # A bout reported two ways is withheld (None) rather than guessed.
-        key = (day, frozenset((a, b)))
-        available[key] = entry if available.get(key, entry) == entry else None
+        a, b = name_key(fight.fighter_a), name_key(fight.fighter_b)
+        key = day, frozenset((a, b))
+        available.setdefault(key, set()).add(fight.result if a <= b else 1 - fight.result)
 
-    # Reserve every exact match before either neighbour can claim it.
-    picks = list(log.itertuples())
-    keys = []
-    result_days = []
-    for p in picks:
-        names = [(name_key(a), name_key(b)) for a, b in _pairs(p)]
-        settled = getattr(p, "status", None) in ("won", "lost", "draw")
-        day = bout_day(p.start)
-        source = getattr(p, "result_day", pd.NaT)
-        result_days.append(pd.Timestamp(source) if pd.notna(source) else day if settled else pd.NaT)
-        keys.append((day, names))
-    matched = {}
-    # A neighbouring-day settlement stands only until the bout's own day reports anything about the pair.
-    withdrawn = {
-        i
-        for i, (day, names) in enumerate(keys)
-        if pd.notna(result_days[i])
-        and result_days[i] != day
-        and any((day, frozenset(n)) in available for n in names)
-    }
-    for i in withdrawn:
-        result_days[i] = pd.NaT
-    # Reserve a settled source even if its date differed from the listed start.
-    for offset in (None, 0, -1, 1, -2, 2):
-        for i, (day, names) in enumerate(keys):
-            if i in matched or (offset is None) != pd.notna(result_days[i]):
-                continue
-            # A result only settles a bout that has started, from a day the forecast preceded; a
-            # neighbouring day waits out the grace period so the exact day's result can arrive first.
-            late = now - picks[i].start >= pd.Timedelta(days=3)
-            if picks[i].start > now or (offset not in (None, 0) and not late):
-                continue
-            source = result_days[i] if offset is None else day + pd.Timedelta(days=offset)
-            forecast = pd.Timestamp(getattr(picks[i], "predicted_at", pd.NaT))
-            if pd.notna(forecast) and source < bout_day(forecast):
-                continue
-            # Reserve all aliases together. An explicit conflict blocks every fallback.
-            outcomes = set()
-            for first, second in names:
-                key = (source, frozenset((first, second)))
-                if key not in available:
-                    continue
-                hit = available.pop(key)
-                if hit is None:
-                    outcomes.add(None)
-                else:
-                    a, result = hit
-                    outcomes.add(result if first == a else 1 - result)
+    results = [np.nan] * len(log)
+    result_days = [pd.NaT] * len(log)
+    status = [
+        "pending"
+        if pd.isna(latest) or latest < bout_day(start) or now - start < pd.Timedelta(days=3)
+        else "no result"
+        for start in log.start
+    ]
+    # Reserve settled and exact dates across all identities before trying neighbours.
+    waiting = {}
+    for group, _ in _groups(log.reset_index(drop=True)):
+        first = group[0][0]
+        if first.start > now:
+            continue
+        names, prior = set(), set()
+        day = bout_day(first.start)
+        for row, reverse in group:
+            for pair in _pairs(row):
+                names.add(tuple(map(name_key, _aligned(pair, reverse))))
+            if getattr(row, "status", None) in ("won", "lost", "draw"):
+                source = getattr(row, "result_day", pd.NaT)
+                prior.add(
+                    (
+                        pd.Timestamp(source) if pd.notna(source) else bout_day(row.start),
+                        1 - row.result_1 if reverse else row.result_1,
+                    )
+                )
+        if any((day, frozenset(pair)) in available for pair in names):
+            prior.clear()
+        waiting[first.Index] = first, day, names, prior, [(r.Index, rev) for r, rev in group], set()
+
+    # An exact date beats a neighbour. Both sides of one distance are read together: opposite results withhold.
+    for offsets in ((0,), None, (-1, 1), (-2, 2)):
+        for pick, day, names, prior, _, outcomes in waiting.values():
             if outcomes:
-                matched[i] = outcomes.pop() if len(outcomes) == 1 else None
-                result_days[i] = source if matched[i] is not None else pd.NaT
-
-    results, status = [], []
-    for i, p in enumerate(picks):
-        if matched.get(i) is not None:
-            r = matched[i]
-            results.append(r)
-            status.append("draw" if r == 0.5 else ("won" if (r == 1) == (p.p_1 >= 0.5) else "lost"))
-        else:
-            stale = pd.isna(latest) or latest < bout_day(p.start)
-            if (
-                i not in matched
-                and i not in withdrawn
-                and getattr(p, "status", None) in ("won", "lost", "draw")
-            ):
-                results.append(p.result_1)
-                status.append(p.status)
                 continue
-            results.append(np.nan)
-            pending = stale or now - p.start < pd.Timedelta(days=3)
-            status.append("pending" if pending else "no result")
+            if offsets is None:
+                # Reserve exact dates before rechecking both sides of a settled neighbour.
+                if not prior:
+                    continue
+                sources = {source for source, _ in prior}
+                sources |= {day + (day - source) for source in sources if abs((day - source).days) in (1, 2)}
+            elif prior or (offsets[0] and now - pick.start < pd.Timedelta(days=3)):
+                continue
+            else:
+                sources = {day + pd.Timedelta(days=o) for o in offsets}
+            forecast = pd.Timestamp(getattr(pick, "predicted_at", pd.NaT))
+            for source in sources:
+                if pd.notna(forecast) and source < bout_day(forecast):
+                    continue
+                for a, b in names:
+                    for value in available.get((source, frozenset((a, b))), ()):
+                        outcomes.add((source, value if a <= b else 1 - value))
+                for pair in names:
+                    available.pop((source, frozenset(pair)), None)
+    for _, _, _, prior, members, outcomes in waiting.values():
+        # A partial feed cannot move a settlement to the opposite neighbour.
+        if prior:
+            observed = {source for source, _ in outcomes}
+            outcomes.update(result for result in prior if result[0] not in observed)
+        if len(outcomes) != 1:
+            continue
+        # The first linked row is graded once; the others are marked duplicates so nothing stays pending or counts twice.
+        day, r = next(iter(outcomes))
+        first, *rest = sorted(members)
+        for i, _ in rest:
+            status[i] = "duplicate"
+        for i, reverse in [first]:
+            results[i] = 1 - r if reverse else r
+            result_days[i] = day
+            status[i] = (
+                "draw" if r == 0.5 else ("won" if (results[i] == 1) == (log.p_1.iloc[i] >= 0.5) else "lost")
+            )
     return log.assign(result_1=results, status=status, result_day=result_days)
 
 

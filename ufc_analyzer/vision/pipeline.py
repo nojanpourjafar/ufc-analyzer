@@ -16,11 +16,11 @@ import numpy as np
 from .contact_features import SAMPLE_SECONDS
 from .dataset import file_hash
 from .pose import PoseTracker
-from .stages import DangerModel, Perceiver, StateModel, Tracker
+from .stages import DangerModel, Perceiver, StateModel, Tracker, scene
 from .types import Body, ContactRegion, Frame, Tracks
 
 # Bump when pose assignment, broadcast filtering or sampling changes.
-TRACKER_VERSION = 11
+TRACKER_VERSION = 12
 POSE_ROW = np.dtype(
     [
         ("t", "f8"),
@@ -255,16 +255,16 @@ def run(source, boxes, *, fps=None, out=None, pose=None, overlay=None):
             writer.release()
 
 
-def schedule(item):
-    """Start at the opening boxes, then sample each live interval's first window and regular grid."""
+def schedule(item, *, include_preseed=False):
+    """Forward runs start at the opening boxes. Offline caches can also sample earlier live frames."""
     live = item["live"]
-    first = item.get("boxes_at", live[0][0] + 3)
-    times = {first}
+    seed = item.get("boxes_at", live[0][0] + 3)
+    times = {seed}
     for start, end in live:
-        if first < start + 3 < end:
+        if start + 3 < end:
             times.add(start + 3)
-        times.update(t for t in np.arange(start + 6, end - 2, SAMPLE_SECONDS) if t > first)
-    return sorted(times)
+        times.update(np.arange(start + 6, end - 2, SAMPLE_SECONDS))
+    return sorted(t for t in times if include_preseed or t >= seed)
 
 
 def cache_rounds(item, source, model):
@@ -273,13 +273,14 @@ def cache_rounds(item, source, model):
 
     import cv2
 
+    seed = item.get("boxes_at", item["live"][0][0] + 3)
     path, key, cached = _cache(
         item["sha256"],
         model,
         None,
         item["boxes"],
         live=item["live"],
-        boxes_at=item.get("boxes_at", item["live"][0][0] + 3),
+        boxes_at=seed,
     )
     if cached is not None:
         return path
@@ -287,17 +288,31 @@ def cache_rounds(item, source, model):
     tracker = PoseTracker(item["boxes"], model)
     cap = cv2.VideoCapture(str(source))
     rows, excluded = [], []
+
+    def read_frame(t):
+        if shutil.disk_usage(path.parent).free < 12 * 2**30:
+            raise OSError("Less than 12 GiB free")
+        if not cap.set(cv2.CAP_PROP_POS_MSEC, float(t) * 1000):
+            raise ValueError("Cannot seek video")
+        ok, image = cap.read()
+        if not ok:
+            raise ValueError(f"Cannot read frame at {t}")
+        return Frame(float(t), cv2.resize(image, (640, 360)))
+
     try:
         rate = cap.get(cv2.CAP_PROP_FPS)
-        for t in schedule(item):
-            if shutil.disk_usage(path.parent).free < 12 * 2**30:
-                raise OSError("Less than 12 GiB free")
-            if not cap.set(cv2.CAP_PROP_POS_MSEC, float(t) * 1000):
-                raise ValueError("Cannot seek video")
-            ok, image = cap.read()
-            if not ok:
-                raise ValueError(f"Cannot read frame at {t}")
-            frame = Frame(float(t), cv2.resize(image, (640, 360)))
+        times = schedule(item, include_preseed=True)
+        if times[0] < seed:
+            # Match earlier bodies by seed appearance, without carrying contact or motion back.
+            tracker.update(read_frame(seed))
+            tracker.contacts.reset()
+            tracker.reidentify = True
+        for t in times:
+            frame = read_frame(t)
+            if t == times[0] < seed:
+                tracker.previous = scene(frame.image)
+            elif t == seed and times[0] < seed:
+                tracker = PoseTracker(item["boxes"], model)
             tracks = tracker.update_live(frame, item["live"])
             if tracks is None:
                 excluded.append(t)

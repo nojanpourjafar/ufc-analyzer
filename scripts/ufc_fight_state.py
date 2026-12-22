@@ -13,11 +13,14 @@ Pre-fight history, round stats and the clock are the only inputs.
 
 import argparse
 import json
+import sys
 from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ufc_analyzer.inplay import METHODS, metrics, score
 from ufc_analyzer.inplay import beta as win_weights
@@ -252,14 +255,17 @@ def replay(w, rows):
 
 
 if __name__ == "__main__":
+    from scripts.ufc_cli import cli_errors
+
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", default="data/fight_state_report.json")
     out = ap.parse_args().out  # parse before the long run so a bad flag fails at once
     if not Path(out).parent.is_dir():
         raise SystemExit(f"{Path(out).parent} does not exist: create the folder or pick another --out")
-    report, weights = run()
-    save_run(Path(out), report, weights)
-    for k in ("state", "round_model", "elo_only"):
-        m = report[k]
-        print(f"{k:12} n={m['n']} acc={m['accuracy']:.4f} brier={m['brier']:.4f} loss={m['loss']:.4f}")
-    print({k: report[k] for k in report if k not in ("state", "round_model", "elo_only")})
+    with cli_errors():
+        report, weights = run()
+        save_run(Path(out), report, weights)
+        for k in ("state", "round_model", "elo_only"):
+            m = report[k]
+            print(f"{k:12} n={m['n']} acc={m['accuracy']:.4f} brier={m['brier']:.4f} loss={m['loss']:.4f}")
+        print({k: report[k] for k in report if k not in ("state", "round_model", "elo_only")})

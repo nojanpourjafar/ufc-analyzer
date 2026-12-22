@@ -126,6 +126,10 @@ def to_fight_stats(stats: pd.DataFrame) -> pd.DataFrame:
     s = s[["EVENT", "BOUT", "FIGHTER", "KD", "SIG.STR.", "TD", "SUB.ATT", "CTRL"]].apply(
         lambda col: col.astype(str).str.strip()
     )
+    if "ROUND" in stats:
+        # A same-card rematch can share the bout key, so neither set of rounds is attributable.
+        repeated = s.assign(ROUND=stats["ROUND"]).duplicated(["EVENT", "BOUT", "FIGHTER", "ROUND"])
+        s = s[~repeated.groupby([s["EVENT"], s["BOUT"]]).transform("any")]
     sig_l, sig_a = _landed_attempted(s["SIG.STR."])
     td_l, td_a = _landed_attempted(s["TD"])
     ctrl = s["CTRL"].str.extract(r"^(\d+):(\d+)$").astype(float)
@@ -143,7 +147,9 @@ def to_fight_stats(stats: pd.DataFrame) -> pd.DataFrame:
             "ctrl_sec": ctrl[0] * 60 + ctrl[1],
         }
     )
-    return per_round.groupby(["event", "bout", "fighter"], as_index=False).sum(min_count=1)
+    rounds = per_round.groupby(["event", "bout", "fighter"])
+    complete = rounds.count().eq(rounds.size(), axis=0)
+    return rounds.sum().where(complete).reset_index()
 
 
 def _inches(col: pd.Series) -> pd.Series:
