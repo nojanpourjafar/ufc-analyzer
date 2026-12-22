@@ -29,19 +29,23 @@ We ran `run_backtest` before and after on 7,620 decisive bouts at 658 events fro
 | Brier score | 0.23368 [0.23096, 0.23649] | 0.23081 [0.22785, 0.23387] | −0.00288 [−0.00421, −0.00149] |
 | Accuracy (%) | 60.64 [59.50, 61.73] | 61.85 [60.71, 62.97] | +1.21 pp [+0.39, +2.02] |
 
-Current model (commit `7141521`, with shrinkage, same 7,620 fights): log loss 0.65294, Brier 0.23040, accuracy 62.14%. The "After" column above is the earlier benchmark and is kept for the record of that change.
+Earlier model (commit `7141521`, with shrinkage, same 7,620 fights): log loss 0.65294, Brier 0.23040, accuracy 62.14%. The "After" column above is the earlier benchmark and is kept for the record of that change.
 
 ### Shrinkage of short records (c07cd57)
 
 Striking and takedown rates are now blended toward priors for fighters with short records. The same walk-forward on the same 7,620 fights moved log loss from 0.65395 to **0.65294**, Brier to 0.23040 and accuracy from 61.85% to **62.14%**. The paired event-bootstrap change against the commit before it (5,000 resamples, seed 42) is log loss −0.00101 [−0.00217, +0.00012] and accuracy +0.29 pp [−0.20, +0.80]. Both intervals include zero, so this is not a demonstrated improvement. As above, the change was chosen after looking at this history.
 
+### Per-minute rate correction (c315ac0)
+
+Each rate now uses minutes from bouts where its stat was recorded. With the results cutoff held at 2026-12-05, the corrected model scored log loss 0.65299, Brier 0.23043 and accuracy 62.09% on 7,620 bouts. On the 3,905 bouts with odds, it scored log loss 0.6628 against 0.6855 for Elo and 0.6126 for the market.
+
 ### Profile sensitivity
 
 We used current profiles because we lack fight-night snapshots. Later additions or corrections can affect a historical prediction. We also chose features after reviewing the same history, so the annual training cutoff alone cannot rule out bias.
 
-On 2026-12-19 we refit the model without profiles on the same 7,620 decisive fights. Log loss rose from **0.65294** with profiles to **0.66320** without them (lower is better). This measures sensitivity to removing age, height and reach together. It cannot isolate the effect of later edits. The full-model baseline here is the current model with shrinkage, so it differs from the 0.65388 in the table above.
+On 2026-12-19 we refit the model without profiles on the same 7,620 decisive fights. Log loss rose from **0.65294** with profiles to **0.66320** without them (lower is better). This measures sensitivity to removing age, height and reach together. It cannot isolate the effect of later edits. Rerunning the comparison after the rate correction, on the same 7,620 bouts, gave **0.65299** with profiles and **0.66324** without them.
 
-Run from the repository root with the local CSVs and code at `7141521`. The SHA-256 prefixes for `fights.csv`, `fight_stats.csv` and `fighters.csv` were `3a41053723da`, `ebb336cf0294` and `80e2e779946a`. Refreshing the inputs can change the scores.
+For the original comparison, run from the repository root with the local CSVs and code at `7141521`. The SHA-256 prefixes for `fights.csv`, `fight_stats.csv` and `fighters.csv` were `3a41053723da`, `ebb336cf0294` and `80e2e779946a`. Refreshing the inputs can change the scores.
 
 ```python
 from ufc_analyzer.backtest import run_backtest
@@ -58,16 +62,19 @@ for fighters in (profiles, profiles.iloc[:0]):
 
 ### Calibration at high probabilities
 
-Bins use fighter A's predicted win probability, including the lower endpoint. Membership changes with the model. Only 9 of the 13 fighters assigned at least 90% by the current model won. The "Now" rows are the model at `7141521`, with shrinkage; the "After" column of the first table is the model before shrinkage.
+Bins use fighter A's predicted win probability, including the lower endpoint. Membership changes with the model. The shrinkage rows record the model at `7141521`. After the rate correction, 9 of 13 fighters assigned at least 90% won.
 
 | Model | Bin | Bouts | Mean forecast (%) | Win rate (%) |
 |---|---|---:|---:|---:|
 | Before | 70–80% | 418 | 73.8 [73.6, 74.1] | 72.5 [68.2, 76.6] |
-| Now | 70–80% | 566 | 74.2 [74.0, 74.4] | 73.0 [69.2, 76.6] |
+| Shrinkage | 70–80% | 566 | 74.2 [74.0, 74.4] | 73.0 [69.2, 76.6] |
+| Corrected rates | 70–80% | 561 | 74.2 [74.0, 74.4] | 72.9 [68.9, 76.6] |
 | Before | 80–90% | 100 | 83.4 [82.9, 83.9] | 82.0 [74.3, 89.0] |
-| Now | 80–90% | 142 | 83.6 [83.2, 84.1] | 81.7 [75.0, 87.7] |
+| Shrinkage | 80–90% | 142 | 83.6 [83.2, 84.1] | 81.7 [75.0, 87.7] |
+| Corrected rates | 80–90% | 145 | 83.6 [83.1, 84.1] | 81.4 [75.2, 87.5] |
 | Before | 90–100% | 14 | 93.0 [91.9, 94.2] | 64.3 [37.5, 88.9] |
-| Now | 90–100% | 13 | 92.8 [91.5, 94.3] | 69.2 [40.0, 92.3] |
+| Shrinkage | 90–100% | 13 | 92.8 [91.5, 94.3] | 69.2 [40.0, 92.3] |
+| Corrected rates | 90–100% | 13 | 92.8 [91.5, 94.3] | 69.2 [41.7, 92.3] |
 
 Brackets show 95% percentile intervals from 5,000 paired event bootstraps (NumPy `default_rng(42)`). Each draw sampled 658 events with replacement in first-appearance order, kept their bouts together and recomputed bout averages from the original walk-forward predictions. These intervals omit feature selection uncertainty and dependence across events involving the same fighter. Historical snapshots of profile availability were unavailable.
 
