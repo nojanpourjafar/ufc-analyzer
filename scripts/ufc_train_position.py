@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.ufc_feedback import LOCK, locked_file
 from scripts.ufc_windows import audit_labels, load_all
-from ufc_analyzer.vision import agreement, gates
+from ufc_analyzer.vision import agreement, gates, pipeline
 from ufc_analyzer.vision import contact_features as cf
 from ufc_analyzer.vision.danger import write_atomic
 from ufc_analyzer.vision.dataset import INDEX
@@ -159,6 +159,8 @@ def main(argv=None):
     folder = Path(args.out) / version
     report["version"], report["supported_classes"] = version, supported
     athletes = {f: athletes[f] for f in {r["fight"] for r in rows}}
+    report["tracker_version"] = pipeline.TRACKER_VERSION
+    report["footage"] = {f: getattr(tracks, "shas", {}).get(f) for f in sorted(athletes)}
     report["protocols"] = {}
     for protocol in ("fight", "fighter"):
         pred = gates.cross_predict(rows, m, athletes, protocol, C, SEED)
