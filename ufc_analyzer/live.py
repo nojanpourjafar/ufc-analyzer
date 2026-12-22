@@ -61,6 +61,8 @@ _EXTRA_LETTERS = str.maketrans(
     {"ł": "l", "ø": "o", "đ": "d", "ð": "d", "þ": "th", "æ": "ae", "œ": "oe", "ı": "i", "ħ": "h", "ŋ": "n"}
 )
 
+_ID_LETTERS = str.maketrans("0123456789", "abcdefghij")  # name_key drops digits
+
 
 def name_key(name: str) -> str:
     return ascii_key(name.casefold().translate(_EXTRA_LETTERS))
@@ -221,6 +223,10 @@ def _names(row):
 
 def _pairs(row):
     yield _names(row)
+    # Athlete IDs a listing carried are kept as non-binding aliases, so a conflict never fixes the identity.
+    ids = _athletes(row)
+    if all(ids):
+        yield tuple(f"id {i}".translate(_ID_LETTERS) for i in ids)
     aliases = getattr(row, "aliases", None)
     if isinstance(aliases, tuple):
         yield from aliases
@@ -600,9 +606,13 @@ def append_picks(
         if not archived:
             additions.append(pick.Index)
         aliases = {_aligned(pair, reverse) for row, reverse in archived + members for pair in _pairs(row)}
-        ids = (None, None)
+        seen = ([], [])
         for row, reverse in archived + members:
-            ids = tuple(a or b for a, b in zip(ids, _aligned(_athletes(row), reverse)))
+            for corner, athlete in zip(seen, _aligned(_athletes(row), reverse)):
+                if athlete and athlete not in corner:
+                    corner.append(athlete)
+        # Listings that disagree on a corner's athlete leave it unset rather than let either fix it.
+        ids = tuple(corner[0] if len(corner) == 1 else None for corner in seen)
         for original, reverse in archived or [(pick, flipped)]:
             archive = getattr(original, "archive_id", pick.fight_id)
             if not archived and (pick.fight_id, *_names(pick)) in existing:
@@ -686,16 +696,15 @@ def grade(log: pd.DataFrame, fights: pd.DataFrame, now: pd.Timestamp) -> pd.Data
                 )
         if any((day, frozenset(pair)) in available for pair in names):
             prior.clear()
-        waiting[first.Index] = first, day, names, prior
+        waiting[first.Index] = first, day, names, prior, [(r.Index, rev) for r, rev in group], set()
 
-    for offset in (0, -1, 1, -2, 2):
-        for i, (pick, day, names, prior) in list(waiting.items()):
-            if offset and now - pick.start < pd.Timedelta(days=3):
+    # An exact date beats a neighbour. Both sides of one distance are read together: opposite results withhold.
+    for offsets in ((0,), (-1, 1), (-2, 2)):
+        for pick, day, names, prior, _, outcomes in waiting.values():
+            if outcomes or (offsets[0] and now - pick.start < pd.Timedelta(days=3)):
                 continue
             forecast = pd.Timestamp(getattr(pick, "predicted_at", pd.NaT))
-            sources = {source for source, _ in prior} or {day + pd.Timedelta(days=offset)}
-            outcomes = set()
-            for source in sources:
+            for source in {source for source, _ in prior} or {day + pd.Timedelta(days=o) for o in offsets}:
                 if pd.notna(forecast) and source < bout_day(forecast):
                     continue
                 for a, b in names:
@@ -703,13 +712,20 @@ def grade(log: pd.DataFrame, fights: pd.DataFrame, now: pd.Timestamp) -> pd.Data
                         outcomes.add((source, value if a <= b else 1 - value))
                 for pair in names:
                     available.pop((source, frozenset(pair)), None)
-            if not outcomes and not prior:
-                continue
-            del waiting[i]
-            if len(outcomes or prior) == 1:
-                result_days[i], r = (outcomes or prior).pop()
-                results[i] = r
-                status[i] = "draw" if r == 0.5 else ("won" if (r == 1) == (pick.p_1 >= 0.5) else "lost")
+    for pick, _, _, prior, members, outcomes in waiting.values():
+        if len(outcomes or prior) != 1:
+            continue
+        # The first linked row is graded once; the others are marked duplicates so nothing stays pending or counts twice.
+        day, r = next(iter(outcomes or prior))
+        first, *rest = sorted(members)
+        for i, _ in rest:
+            status[i] = "duplicate"
+        for i, reverse in [first]:
+            results[i] = 1 - r if reverse else r
+            result_days[i] = day
+            status[i] = (
+                "draw" if r == 0.5 else ("won" if (results[i] == 1) == (log.p_1.iloc[i] >= 0.5) else "lost")
+            )
     return log.assign(result_1=results, status=status, result_day=result_days)
 
 
