@@ -213,6 +213,8 @@ def main(argv=None):
             else:
                 model = PositionModel.load(folds / fight)
         rows = fight_rows(item, tracks, [r for r in labels if r["fight"] == fight], model)
+        if model is not None:
+            rows = [r | {"position_version": args.model.name} for r in rows]
         target = (args.out / "windows" / f"{fight}.jsonl").resolve()
         if target.parent != (args.out / "windows").resolve():
             raise SystemExit(f"fight id {fight!r} would write outside {args.out}")
