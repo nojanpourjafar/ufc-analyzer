@@ -245,6 +245,12 @@ Windows are ordered by likely contact across all fights, the next clip is preloa
 
 It prints counts against the minimums, the fights that would reach them soonest, blind-repeat consistency once there are 10 pairs, and an hours-left estimate from your saved pace.
 
+**Check identities after contact.** Run `.venv/bin/python -m scripts.ufc_ringside --exits --open` after building the pose caches. Each clip starts three seconds before separation and pauses on the first separate sample. Compare the A and B boxes with the names. Choose **C** correct, **S** swapped or **L** lost if a mark is missing or identity is unclear. **Space** plays or pauses, **R** replays, **Enter** saves and advances, and **U** undoes the latest answer. Reopen to resume. Cuts and gaps between samples do not count as exits.
+
+The tool saves one answer per exit in `data/labels/exits.json`. Label status reports current checks against the 100 needed for G1. If it flags stale checks, rebuild missing caches and save a current review. The tool backs up the old file before removing stale entries. Training counts only checks made on the current footage and tracker version.
+
+**Replay readings.** Ringside maps elapsed active time to the indexed fight’s live video intervals. Position and control require the newest position report to pass G1 and G2 under both holdouts and the identity checks to match current tracks. The 30-second attempt estimate also requires G3 under both holdouts. The dashboard flags fights seen in training. Missing evidence leaves the corresponding reading untrained. The replay clock drives these readings independently of any manually opened video. Video readings never affect rankings or paper orders.
+
 **Ringside prices and paper trading.** KO and submission prices per fighter come from stored Kalshi method markets; collect them for archived fights with `.venv/bin/python scripts/ufc_inplay.py methods [--since YYYY-MM-DD] [--limit N]`. A fight with no stored price shows "no quote yet" or "no method market for this fight". Paper positions settle per contract at what Kalshi paid (a tie or no contest pays 50c on both sides); a cancelled fight stays unsettled. The server accepts settlement only by POST, from a matching Host and Origin on loopback. A live sell needs a Kalshi quote under five seconds old and a two-sided active market; otherwise it is refused. One paper order is 1 to 1,000 contracts; Sell all closes the whole position, and may be larger than 1,000, as one row.
 
 **Retrain.** After labeling, run this from the project root.
