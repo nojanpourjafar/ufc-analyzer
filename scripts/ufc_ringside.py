@@ -470,7 +470,14 @@ def contact_scores(entries):
     return scores
 
 
-def contact_session():
+def exit_sources(paths):
+    """Invalidate an open review on replacement without rehashing every fight on each save."""
+    from ufc_analyzer.vision import pipeline
+
+    return pipeline.TRACKER_VERSION, [p.stat().st_ctime_ns if p.exists() else None for p in paths]
+
+
+def contact_session(*, exits=False):
     from scripts import ufc_feedback as feedback
     from ufc_analyzer.vision.dataset import INDEX, load_index
 
@@ -482,21 +489,40 @@ def contact_session():
     entries = load_index(INDEX)
     for e in entries:
         e["live"] = e.get("live") or []
-    feedback.backup_marks()
-    try:
-        plan = feedback.contact_plan(entries, contact_scores(entries))
-    except ValueError as error:
-        raise SystemExit(f"Not serving the labeling session: {error}")
-    return SimpleNamespace(
+    session = SimpleNamespace(
         contact=True,
-        key="contact",
+        key="exits" if exits else "contact",
         names=[],
-        plan=plan,
         fights={
             e["fight_id"]: {"path": INDEX.parent / e["path"], "names": e.get("names", e["athlete_ids"])}
             for e in entries
         },
     )
+    if exits:
+        from ufc_analyzer.vision import pipeline
+        from ufc_analyzer.vision.exits import candidates
+        from ufc_analyzer.vision.pose import DEFAULT_MODEL
+
+        session.paths = [INDEX, DEFAULT_MODEL, *(f["path"] for f in session.fights.values())]
+        session.plan = {}
+        for e in entries:
+            if not e.get("boxes") or not e["live"]:
+                continue
+            try:
+                path, _, rows = pose_cache(e, INDEX.parent)
+            except (ValueError, FileNotFoundError):
+                continue
+            session.paths.append(path)
+            if rows is not None:
+                session.plan.update(candidates(e["fight_id"], e["sha256"], map(pipeline._unpack, rows)))
+        session.sources = exit_sources(session.paths)
+    else:
+        feedback.backup_marks()
+        try:
+            session.plan = feedback.contact_plan(entries, contact_scores(entries))
+        except ValueError as error:
+            raise SystemExit(f"Not serving the labeling session: {error}")
+    return session
 
 
 FAILURES = (OSError, ValueError, TypeError, IndexError, KeyError, ImportError, RuntimeError, AttributeError)
@@ -598,10 +624,14 @@ class Handler(BaseHTTPRequestHandler):
         if hasattr(fight, "contact"):
             if url.path == "/state":
                 return self.send({"names": {k: v["names"] for k, v in fight.fights.items()}})
-            if url.path == "/video" and url.query in fight.fights:
-                return self.video(fight.fights[url.query]["path"])
+            exits = getattr(fight, "key", None) == "exits"
+            if url.path == "/video":
+                key = unquote(url.query) if exits else url.query
+                if key in fight.fights:
+                    return self.video(fight.fights[key]["path"])
             if url.path == "/":
-                return self.send((UI / "contact.html").read_text(), "text/html")
+                page = "exits.html" if exits else "contact.html"
+                return self.send((UI / page).read_text(), "text/html")
             return self.send_error(404)
         if hasattr(fight, "player"):
             if url.path == "/state":
@@ -714,9 +744,15 @@ class Handler(BaseHTTPRequestHandler):
                 )
             )
         if hasattr(selected, "contact"):
-            from scripts import ufc_feedback as feedback
-
             args = json.loads(raw)
+            if selected.key == "exits":
+                if not isinstance(args, dict):
+                    raise ValueError("Invalid exit request")
+                if self.path not in ("/next", "/save", "/undo"):
+                    return self.send_error(404)
+                if exit_sources(selected.paths) != selected.sources:
+                    raise ValueError("Footage or tracker changed. Restart exit checks.")
+                return self.send(feedback.exit_review(selected.plan, self.path, args))
             if self.path == "/next":
                 self.send(feedback.contact_next(selected.plan))
             elif self.path == "/save":
@@ -801,6 +837,7 @@ def main():
     mode.add_argument("--live", nargs="?", const="auto", metavar="EVENT/FIGHT")
     mode.add_argument("--label", help="Open an indexed fight for local labeling")
     mode.add_argument("--contact", action="store_true", help="Label 3 s windows (position and control)")
+    mode.add_argument("--exits", action="store_true", help="Check fighter identities after contact")
     p.add_argument("--repeat", action="store_true", help="Blind repeat with --label")
     mode.add_argument("--review", help="Local footage only, use manifest fight ID")
     mode.add_argument("--replay", default=DEFAULT)
@@ -812,16 +849,20 @@ def main():
     if args.repeat and not args.label:
         p.error("--repeat requires --label")
     key = args.label or args.review or args.live or args.replay
-    if args.contact:
+    if args.contact or args.exits:
         key = "contact"
     try:
         if args.live == "auto":
             key = active_bout()
-        if not (args.review or args.label or args.contact) and not re.fullmatch(r"[0-9]+/[0-9]+", key):
+        if not (args.review or args.label or args.contact or args.exits) and not re.fullmatch(
+            r"[0-9]+/[0-9]+", key
+        ):
             p.error("Use numeric EVENT/FIGHT")
         if re.fullmatch(r"[0-9]+/[0-9]+", key):
             key = key.replace("/", "/competitions/")
-        if args.contact:
+        if args.exits:
+            fight = contact_session(exits=True)
+        elif args.contact:
             fight = contact_session()
         elif args.label:
             fight = indexed_fight(args.label, args.repeat)
