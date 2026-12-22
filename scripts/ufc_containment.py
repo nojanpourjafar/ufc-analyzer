@@ -223,6 +223,8 @@ def score(folder):
 if __name__ == "__main__":
     import argparse
 
+    from scripts.ufc_cli import cli_errors
+
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("action", choices=("record", "score"))
     parser.add_argument("folder")
@@ -232,4 +234,5 @@ if __name__ == "__main__":
             f"{INDEX} is missing: it indexes your own footage, which the repo does not ship "
             '(add it with python -m scripts.ufc_fightvision add; see INPLAY.md "Fight vision")'
         )
-    {"record": record, "score": score}[args.action](args.folder)
+    with cli_errors():
+        {"record": record, "score": score}[args.action](args.folder)

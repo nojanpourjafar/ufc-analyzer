@@ -20,7 +20,7 @@ except ImportError:
     plt = None
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
+from scripts.ufc_cli import cli_errors, staged_files
 from ufc_analyzer.backtest import live_k, run_backtest
 from ufc_analyzer.data import load_tables
 from ufc_analyzer.elo import EloModel
@@ -353,17 +353,19 @@ def main() -> None:
 
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    for name, t in THEMES.items():
-        style(t)
-        scoreboard(bt.matched, t, out / f"scoreboard-{name}.png")
-        calibration(bt.scored, bt.matched, t, out / f"calibration-{name}.png")
-        bankroll(bt.bets, args.min_edge, t, out / f"bankroll-{name}.png")
-        feature_weights(coefs, t, out / f"features-{name}.png")
-        rating_race(fights, k, t, out / f"rating-race-{name}.gif")
-        print(f"drew {name} charts")
+    with staged_files(out) as staging:
+        for name, t in THEMES.items():
+            style(t)
+            scoreboard(bt.matched, t, staging / f"scoreboard-{name}.png")
+            calibration(bt.scored, bt.matched, t, staging / f"calibration-{name}.png")
+            bankroll(bt.bets, args.min_edge, t, staging / f"bankroll-{name}.png")
+            feature_weights(coefs, t, staging / f"features-{name}.png")
+            rating_race(fights, k, t, staging / f"rating-race-{name}.gif")
+            print(f"drew {name} charts")
     for f in sorted(out.iterdir()):
         print(f"  {f}  {f.stat().st_size / 1e6:.2f} MB")
 
 
 if __name__ == "__main__":
-    main()
+    with cli_errors():
+        main()

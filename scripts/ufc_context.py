@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.ufc_cli import cli_errors, staged_files
 from ufc_analyzer import inplay_risk as risk
 from ufc_analyzer.inplay import beta
 from ufc_analyzer.inplay_history import history
@@ -135,15 +136,15 @@ def main():
             if args.out.suffix.lower() != ".json":
                 raise ValueError("Use a JSON output path")
             args.out.parent.mkdir(parents=True, exist_ok=True)
-            save(args.out, payload)
+            with staged_files(args.out.parent) as staging:
+                save(staging / args.out.name, payload)
             print(args.out)
     except FileNotFoundError as e:
         if Path(e.filename or "").name.startswith("ufc_"):
-            p.error(f"{e.filename} is missing: python scripts/ufc_inplay.py fetch")
-        p.error(str(e))
-    except ValueError as e:
-        p.error(str(e))
+            raise SystemExit(f"{e.filename} is missing: python scripts/ufc_inplay.py fetch") from None
+        raise
 
 
 if __name__ == "__main__":
-    main()
+    with cli_errors():
+        main()

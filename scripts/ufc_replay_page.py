@@ -2,8 +2,11 @@
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.ufc_cli import cli_errors, staged_files
 from ufc_analyzer.layout import page
 from ufc_analyzer.ringside_page import BODY, SCRIPTS
 
@@ -84,17 +87,18 @@ monitor and review the experiment</a></p></section>"""
 
 if __name__ == "__main__":
     argparse.ArgumentParser(description=__doc__).parse_args()
-    try:
+    with cli_errors():
         snaps = [snapshot(key) for key in BOUTS]
-    except ValueError as e:  # the message names the fetch command
-        raise SystemExit(str(e)) from None
-    data = json.dumps(snaps, separators=(",", ":"), allow_nan=False)
-    payload = '<script type="application/json" id="fight-data">' + data.replace("<", "\\u003c") + "</script>"
-    html = page(
-        "Ringside · UFC fight replay",
-        BODY + training_section(),
-        "ringside.html",
-        description="Replay past UFC rounds and explore how the forecast changes as a fight unfolds.",
-        scripts=payload + SCRIPTS,
-    )
-    Path("docs/ringside.html").write_text(html, encoding="utf-8")
+        data = json.dumps(snaps, separators=(",", ":"), allow_nan=False)
+        payload = (
+            '<script type="application/json" id="fight-data">' + data.replace("<", "\\u003c") + "</script>"
+        )
+        html = page(
+            "Ringside · UFC fight replay",
+            BODY + training_section(),
+            "ringside.html",
+            description="Replay past UFC rounds and explore how the forecast changes as a fight unfolds.",
+            scripts=payload + SCRIPTS,
+        )
+        with staged_files(Path("docs")) as staging:
+            (staging / "ringside.html").write_text(html, encoding="utf-8")

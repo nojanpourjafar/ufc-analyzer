@@ -10,11 +10,14 @@ import argparse
 import json
 import os
 import shutil
+import sys
 import tempfile
 from datetime import date
 from pathlib import Path
 
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.ufc_feedback import LOCK, locked_file
 from scripts.ufc_windows import indexed_labels, load_all, missing_fights
@@ -210,4 +213,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    from scripts.ufc_cli import cli_errors
+
+    with cli_errors():
+        raise SystemExit(main())

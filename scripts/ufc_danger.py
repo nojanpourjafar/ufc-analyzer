@@ -21,6 +21,8 @@ from pathlib import Path
 
 import pandas as pd
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 from ufc_analyzer.market import name_key
 from ufc_analyzer.vision import danger as dg
 
@@ -33,8 +35,10 @@ def build_labels(data=DATA):
     covered, lengths = set(), {}
     finish = {}
     if (data / "fights.csv").exists():  # local results file; a fresh clone has none
-        results = pd.read_csv(data / "fights.csv")
-        results = results[results.method == "Submission"]
+        results = pd.read_csv(
+            data / "fights.csv", usecols=["method", "date", "fighter_a", "fighter_b", "round", "minutes"]
+        )
+        results = results[results["method"] == "Submission"]
         finish = {
             (r.date, frozenset((name_key(r.fighter_a), name_key(r.fighter_b)))): r
             for r in results.itertuples()
@@ -125,8 +129,9 @@ def publish(out, events, stage, report):
                     os.replace(link, path)
             link.symlink_to(run.name)
             os.replace(link, current)
-        except Exception:
-            shutil.rmtree(run)
+        except (Exception, KeyboardInterrupt):
+            if not current.is_symlink() or current.readlink().name != run.name:
+                shutil.rmtree(run)
             raise
         for generation in out.glob(".danger-*"):
             if (
@@ -200,4 +205,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    from scripts.ufc_cli import cli_errors
+
+    with cli_errors(TypeError):
+        sys.exit(main())

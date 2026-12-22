@@ -252,6 +252,8 @@ def monitor(
 
 
 if __name__ == "__main__":
+    from scripts.ufc_cli import cli_errors, new_output
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source")
     parser.add_argument("--boxes", nargs=8, type=int)
@@ -262,7 +264,5 @@ if __name__ == "__main__":
         parser.add_argument("--" + arg)
     parser.add_argument("--limit", type=int)
     args = parser.parse_args()
-    try:
+    with cli_errors(), new_output(args.output) as args.output:
         print(monitor(**vars(args)), "frames processed")
-    except ValueError as error:
-        parser.error(str(error))

@@ -43,4 +43,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    from scripts.ufc_cli import cli_errors
+
+    with cli_errors():
+        main()

@@ -2,10 +2,13 @@
 
 import argparse
 import json
+import sys
 from collections import Counter
 from pathlib import Path
 
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.ufc_vision import LABELS
 
@@ -104,8 +107,14 @@ def evaluate(folder, video, annotations):
 
 
 if __name__ == "__main__":
+    from scripts.ufc_cli import cli_errors
+
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("folder", "video", "annotations"):
         parser.add_argument(key, type=Path)
     args = parser.parse_args()
-    print(json.dumps(evaluate(args.folder, args.video, args.annotations), indent=2))
+    with cli_errors():
+        for path in (args.folder, args.video, args.annotations):
+            if not path.exists():
+                raise SystemExit(f"Missing input: {path}")
+        print(json.dumps(evaluate(args.folder, args.video, args.annotations), indent=2))

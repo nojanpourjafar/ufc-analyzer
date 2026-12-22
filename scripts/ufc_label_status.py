@@ -8,7 +8,10 @@ import itertools
 import json
 import math
 import statistics
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ufc_analyzer.vision import agreement, gates
 from ufc_analyzer.vision.labels import survivors
@@ -195,4 +198,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    main()
+    from scripts.ufc_cli import cli_errors
+
+    with cli_errors():
+        main()

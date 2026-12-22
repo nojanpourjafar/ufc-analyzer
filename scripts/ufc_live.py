@@ -28,7 +28,7 @@ from ufc_analyzer.live import (
 )
 
 
-def main() -> None:
+def main(*, build_site=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--data-dir", default="data")
     ap.add_argument("--log", default="predictions/picks.csv")
@@ -70,7 +70,8 @@ def main() -> None:
     graded = grade_log(path, log, tables["fights"], now)
 
     bt = run_backtest(tables)
-    written = site.build(Path(args.site), tables, bt, lm, graded, now, roster=card)
+    build_site = build_site or site.build
+    written = build_site(Path(args.site), tables, bt, lm, graded, now, roster=card)
 
     if card is not None and len(card):
         print(f"Card: {card['event'].iloc[0]}, {len(card)} fights; {added} new picks logged")
@@ -80,4 +81,14 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    from scripts.ufc_cli import cli_errors, staged_files
+
+    def publish(out, tables, bt, *args, **kwargs):
+        if bt.scored["date"].dt.year.nunique() < 2:
+            raise ValueError("The yearly chart needs at least two scored years")
+        out.mkdir(parents=True, exist_ok=True)
+        with staged_files(out) as staging:
+            return site.build(staging, tables, bt, *args, **kwargs)
+
+    with cli_errors():
+        main(build_site=publish)

@@ -2,8 +2,12 @@
 
 import argparse
 import json
+import sys
 import webbrowser
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.ufc_cli import cli_errors, staged_files
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -42,7 +46,8 @@ def build(root=ROOT):
         page = page.replace(f"/*{key}*/", (assets / file).read_text(encoding="utf-8"))
     page = page.replace("/*PAYLOAD*/", json.dumps(payload, allow_nan=False).replace("<", r"\u003c"))
     dest = data / "dashboard.html"
-    dest.write_text(page, encoding="utf-8")
+    with staged_files(data) as staging:
+        (staging / dest.name).write_text(page, encoding="utf-8")
     return dest
 
 
@@ -50,7 +55,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--open", action="store_true", help="Open the result in the default browser")
     args = parser.parse_args()
-    target = build()
-    print(target)
-    if args.open:
-        webbrowser.open(target.as_uri())
+    with cli_errors(TypeError, AttributeError):
+        target = build()
+        print(target)
+        if args.open:
+            webbrowser.open(target.as_uri())

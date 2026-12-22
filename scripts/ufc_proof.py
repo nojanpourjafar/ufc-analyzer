@@ -15,6 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.http_guard import refuse, refused
+from scripts.ufc_cli import cli_errors, staged_files
 from scripts.ufc_reproduce import verdict
 from ufc_analyzer.vision import agreement, gates
 from ufc_analyzer.vision.danger import HORIZON
@@ -409,9 +410,10 @@ def script(data):
 def write_static(out, data=DATA):
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
-    for f in PAGE:
-        shutil.copy(UI / f, out / f)
-    (out / "proof.data.js").write_text(script(data))
+    with staged_files(out) as staging:
+        for f in PAGE:
+            shutil.copy(UI / f, staging / f)
+        (staging / "proof.data.js").write_text(script(data))
     return out
 
 
@@ -477,4 +479,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    with cli_errors():
+        sys.exit(main())

@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
+from scripts.ufc_cli import cli_errors, staged_files
 from ufc_analyzer.backtest import live_k, run_backtest
 from ufc_analyzer.data import load_tables
 from ufc_analyzer.evaluate import (
@@ -75,7 +75,8 @@ def main() -> None:
     bt = run_backtest(tables, args.first_year, args.min_edge)
     s, m, bets = bt.scored, bt.matched, bt.bets
     if not args.no_csv:
-        s.to_csv(Path(args.data_dir) / "predictions.csv", index=False)
+        with staged_files(Path(args.data_dir)) as staging:
+            s.to_csv(staging / "predictions.csv", index=False)
 
     print(f"1) All decisive fights {s['date'].min():%Y-%m-%d} .. {s['date'].max():%Y-%m-%d}  (n={len(s)})\n")
     score_table(s, {"coin flip": None, "elo": "p_elo", "model": "p_model"})
@@ -122,4 +123,5 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    with cli_errors():
+        main()

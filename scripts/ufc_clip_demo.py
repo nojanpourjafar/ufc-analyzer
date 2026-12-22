@@ -16,6 +16,7 @@ from PIL import Image, ImageDraw, ImageFont
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import itertools
 
+from scripts.ufc_cli import cli_errors, staged_files
 from scripts.ufc_ringside import data, name_key, replay_fight
 from ufc_analyzer.vision.dataset import INDEX, load_index
 from ufc_analyzer.vision.pose import DEFAULT_MODEL, PoseTracker
@@ -262,8 +263,13 @@ def render(rows, item, n, offset, skip=0):
 
 
 def save(frames):
+    with staged_files(OUT) as staging:
+        _render_files(frames, staging)
+
+
+def _render_files(frames, staging):
     size = frames[0].size
-    path = OUT / "fight-vision.mp4"
+    path = staging / "fight-vision.mp4"
     writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), FPS, size)
     try:
         if not writer.isOpened():
@@ -275,8 +281,8 @@ def save(frames):
     sheet = Image.new("RGB", (size[0] * 2, size[1] * 3))
     for i, j in enumerate(np.linspace(0, len(frames) - 1, 6, dtype=int)):
         sheet.paste(frames[j], (i % 2 * size[0], i // 2 * size[1]))
-    sheet.save(OUT / "sheet.png")
-    gif = OUT / "fight-vision.gif"
+    sheet.save(staging / "sheet.png")
+    gif = staging / "fight-vision.gif"
     for stride, colors in [(2, 128), (2, 64), (3, 64), (3, 32), (4, 32)]:
         palette = sheet.resize((880, 780)).quantize(colors)
         images = [f.quantize(palette=palette, dither=Image.Dither.NONE) for f in frames[::stride]]
@@ -320,6 +326,8 @@ def main():
     if not 1 <= args.end - args.start <= 10 or prior + args.end - a > 300:
         parser.error("Choose 1–10 seconds within one round")
     OUT.mkdir(exist_ok=True, parents=True)
+    if not args.pose.is_file():
+        raise SystemExit(f"Missing pose model: {args.pose}")
     rows = list(track(item, args.start, args.end, args.pose))
     skip = len(rows) - round((args.end - args.start) * FPS)
     both = sum(1 for _, t, _ in rows[skip:] if t and all(b.status == "tracked" for b in t.bodies))
@@ -328,4 +336,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    with cli_errors():
+        main()

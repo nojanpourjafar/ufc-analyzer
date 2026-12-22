@@ -11,7 +11,10 @@ the command that rebuilds it.
 
 import argparse
 import json
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.ufc_feedback import grid
 from ufc_analyzer.vision import contact_features as cf
@@ -229,4 +232,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    from scripts.ufc_cli import cli_errors
+
+    with cli_errors():
+        raise SystemExit(main())

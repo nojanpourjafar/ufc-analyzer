@@ -7,7 +7,7 @@ from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
+from scripts.ufc_cli import cli_errors, new_output
 from ufc_analyzer.vision.dataset import INDEX, _verify, add, check, load_index, split, training_entry
 from ufc_analyzer.vision.pipeline import cache_rounds, run
 from ufc_analyzer.vision.pose import DEFAULT_MODEL
@@ -40,7 +40,7 @@ def export_windows(fight, out, *, pilot_holdout=None):
     marks = active_marks(fight, Path(item["path"]).name, item["sha256"])
     if not item.get("live"):
         raise ValueError("Review live intervals before exporting")
-    with out.open("x") as stream:
+    with new_output(out) as staged, staged.open("x") as stream:
         for mark in marks:
             if mark["source"] != "person" or mark["repeat"] is not None:
                 continue
@@ -165,27 +165,33 @@ def main(argv=None):
         print("Perception, danger and win forecast are untrained placeholders.")
         boxes = args.boxes[:4], args.boxes[4:]
         totals = Counter()
-        for count, row in enumerate(
-            run(args.video, boxes, fps=args.fps, out=args.out, pose=args.pose, overlay=args.overlay), 1
-        ):
-            tracks = row["tracks"]
-            totals.update(row["stage_ms"])
-            a, b = row["state"]["win"]
-            status = " ".join(body["status"] for body in tracks["bodies"])
-            cut = "cut " if tracks["cut"] else ""
-            print(f"{row['t']:.3f}s {cut}{status} | position unknown | danger unknown | win {a:.0%}/{b:.0%}")
+        if args.out and args.overlay and args.out.resolve() == args.overlay.resolve():
+            parser.error("Choose separate JSONL and AVI paths")
+        with new_output(args.out) as out, new_output(args.overlay) as overlay:
+            for count, row in enumerate(
+                run(args.video, boxes, fps=args.fps, out=out, pose=args.pose, overlay=overlay), 1
+            ):
+                tracks = row["tracks"]
+                totals.update(row["stage_ms"])
+                a, b = row["state"]["win"]
+                status = " ".join(body["status"] for body in tracks["bodies"])
+                cut = "cut " if tracks["cut"] else ""
+                print(
+                    f"{row['t']:.3f}s {cut}{status} | position unknown | danger unknown | win {a:.0%}/{b:.0%}"
+                )
         print(f"{count} processed | {row['processed_fps']:.2f} fps | {row['dropped']} dropped")
         print("Mean ms/frame", *(f"{k}={v / count:.3f}" for k, v in totals.items()))
     except FileNotFoundError as exc:
         if Path(exc.filename or "") == INDEX:
-            parser.error(
+            raise SystemExit(
                 f"{INDEX} is missing: it indexes your own footage, which the repo does not ship "
                 '(add it with python -m scripts.ufc_fightvision add; see INPLAY.md "Fight vision")'
             )
-        parser.error(str(exc))
-    except (OSError, ValueError, TypeError, KeyError) as exc:
-        parser.error(str(exc))
+        raise
+    except (FileExistsError, ValueError, TypeError, KeyError) as exc:
+        parser.exit(2, f"error: {exc}\n")
 
 
 if __name__ == "__main__":
-    main()
+    with cli_errors():
+        main()

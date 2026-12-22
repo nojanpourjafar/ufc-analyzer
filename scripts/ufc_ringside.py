@@ -840,7 +840,7 @@ def main():
                 matchup=[key, *fight.names],
             )
     except (ValueError, KeyError, OSError) as e:
-        p.error(str(e))
+        p.exit(2, f"error: {e}\n")
     with Server(("127.0.0.1", args.port), Handler) as server:
         server.host = "127.0.0.1:" + str(server.server_port)
         server.fight = fight
@@ -859,4 +859,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    from scripts.ufc_cli import cli_errors
+
+    with cli_errors():
+        main()
