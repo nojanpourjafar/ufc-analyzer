@@ -23,8 +23,10 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from scripts.ufc_windows import audit_labels
 from ufc_analyzer.market import name_key
 from ufc_analyzer.vision import danger as dg
+from ufc_analyzer.vision.dataset import load_index
 
 DATA = Path(__file__).resolve().parent.parent / "data"
 
@@ -76,6 +78,21 @@ def load_windows(path, covered, lengths):
         rows.append(r)
     rows.sort(key=lambda r: (r["fight"], r["active"]))
     return rows, dropped
+
+
+def validate_footage(rows):
+    """Recheck footage at scoring time because an incomplete export leaves the previous feed in place."""
+    items = load_index(DATA / "videos" / "index.json")
+    shas = {item["fight_id"]: item["sha256"] for item in items}
+    _, replaced, gone = audit_labels(DATA / "labels" / "contact.jsonl", shas)
+    if replaced:
+        raise ValueError("audit windows lost to replaced footage: " + ", ".join(replaced))
+    if gone:
+        raise ValueError("labeled or frozen audit fights missing from the index: " + ", ".join(gone))
+    stale = {r["fight"] for r in rows if r["fight"] not in shas or r.get("sha256") != shas[r["fight"]]}
+    if stale:
+        raise ValueError("regenerate stale danger windows for: " + ", ".join(sorted(stale)))
+    return {item["fight_id"]: item["athlete_ids"] for item in items}
 
 
 def fit_gated_heads(rows, founder, g3, *, horizon=dg.HORIZON):
@@ -174,13 +191,16 @@ def main(argv=None):
         report["horizon"] = args.horizon
         report["g3_status"] = f"G3 requires a {dg.HORIZON:g} s horizon. This run is not a gate result."
     heads = None
+    athletes = None
     if not rows:
         report["status"] = f"no windows at {args.windows}: perception output not available yet"
     else:
-        index = DATA / "videos" / "index.json"
-        athletes = (
-            {e["fight_id"]: e["athlete_ids"] for e in json.loads(index.read_text())} if index.exists() else {}
-        )
+        try:
+            athletes = validate_footage(rows)
+        except (OSError, ValueError) as error:
+            report["status"] = f"G3 withheld: {error}"
+            report["windows"]["used"] = 0
+    if athletes:
         if args.horizon == dg.HORIZON:
             report["g3"] = {
                 proto: dg.g3(rows, events, athletes, proto, args.horizon, args.draws)

@@ -3,7 +3,9 @@ import json
 import pytest
 
 from scripts import ufc_danger, ufc_proof
+from tests.test_script_writes import make_index
 from ufc_analyzer.vision import danger as dg
+from ufc_analyzer.vision.dataset import load_index
 
 
 def passing_score(horizon):
@@ -31,7 +33,10 @@ def test_danger_cli_only_gates_at_frozen_horizon(tmp_path, monkeypatch, horizon,
         def dump(self):
             return {"trained": True}
 
-    rows = [{"fight": "f0", "t0": 0, "t1": 1, "y": True}]
+    monkeypatch.setattr(ufc_danger, "DATA", tmp_path)
+    (tmp_path / "videos").mkdir()
+    (item,) = load_index(make_index(tmp_path / "videos", "f0"))
+    rows = [{"fight": "f0", "t0": 0, "t1": 1, "y": True, "sha256": item["sha256"]}]
     events = [{"fight": "f0", "t0": 0, "t1": 1, "kind": "possible", "source": "person"}]
     protocols = []
 

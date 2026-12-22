@@ -242,3 +242,53 @@ def test_publication_keeps_current_and_previous_generations(tmp_path):
             assert (previous / "report.json").read_text() == "legacy"
         assert generations == {latest, previous}
         previous = latest
+
+
+@pytest.mark.parametrize(
+    "case", ["replaced", "missing", "stale_feed", "unhashed", "missing_video", "current"]
+)
+def test_g3_checks_frozen_audit_and_feed_before_training(tmp_path, monkeypatch, case):
+    from scripts import ufc_danger
+    from tests.test_script_writes import make_index
+    from ufc_analyzer.vision import dataset
+
+    rows, events, athletes = g3_sample()
+    monkeypatch.setattr(ufc_danger, "DATA", tmp_path)
+    monkeypatch.setattr(
+        ufc_danger, "build_labels", lambda: (events, set(athletes), dict.fromkeys(athletes, 300))
+    )
+    videos = tmp_path / "videos"
+    videos.mkdir()
+    index = make_index(videos, *athletes)
+    items = dataset.load_index(index)
+    for item in items:
+        item["athlete_ids"] = athletes[item["fight_id"]]
+    index.write_text(json.dumps(items))
+    shas = {item["fight_id"]: item["sha256"] for item in items}
+    frozen = {"fight": "0", "sha256": shas["0"], "id": "0:0", "t0": 0, "t1": 3}
+    if case == "missing":
+        frozen["fight"] = "absent"
+    elif case == "replaced":
+        frozen["sha256"] = "old"
+    (tmp_path / "labels").mkdir()
+    (tmp_path / "labels/audit.json").write_text(json.dumps({"windows": [frozen]}))
+    for row in rows:
+        row["sha256"] = shas[row["fight"]]
+    if case == "stale_feed":
+        (videos / "1.mp4").write_bytes(b"replacement")
+    elif case == "unhashed":
+        del rows[0]["sha256"]
+    elif case == "missing_video":
+        (videos / "0.mp4").unlink()
+    (tmp_path / "danger").mkdir()
+    (tmp_path / "danger/windows.jsonl").write_text("\n".join(map(json.dumps, rows)))
+
+    assert ufc_danger.main(["--draws", "50"]) == 0
+    report = json.loads((tmp_path / "danger/report.json").read_text())
+    if case == "current":
+        assert [report["g3"][p]["verdict"] for p in ("fight", "fighter")] == ["pass", "pass"]
+        assert report["trained_heads"] == ["attempt"]
+    else:
+        assert "g3" not in report and report["trained_heads"] == []
+        assert report["windows"]["used"] == 0 and "withheld" in report["status"]
+        assert not dg.DangerStage.load(tmp_path / "danger").trained

@@ -20,7 +20,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.ufc_feedback import LOCK, locked_file
-from scripts.ufc_windows import indexed_labels, load_all, missing_fights
+from scripts.ufc_windows import audit_labels, load_all
 from ufc_analyzer.vision import agreement, gates
 from ufc_analyzer.vision import contact_features as cf
 from ufc_analyzer.vision.danger import write_atomic
@@ -116,10 +116,7 @@ def main(argv=None):
         tracks = load_all(args.videos)
     except ValueError as error:
         raise SystemExit(f"{args.videos} is not a valid footage index: {error}")
-    shas = getattr(tracks, "shas", {})
-    frozen = json.loads(audit.read_text())["windows"] if audit.exists() else []
-    labels, replaced = indexed_labels(args.labels, shas, frozen)
-    gone = missing_fights(labels + frozen, shas) if hasattr(tracks, "shas") else []
+    labels, replaced, gone = audit_labels(args.labels, getattr(tracks, "shas", None))
     rows, m, missing = build(labels, tracks)
     report = {
         "labels": len(labels),

@@ -150,6 +150,15 @@ def missing_fights(labels, shas):
     return sorted({r["fight"] for r in labels} - shas.keys())
 
 
+def audit_labels(path, shas):
+    """Check the full frozen audit, including fights with no answers yet."""
+    audit = Path(path).with_name("audit.json")
+    frozen = json.loads(audit.read_text())["windows"] if audit.exists() else []
+    labels, replaced = indexed_labels(path, shas or {}, frozen)
+    gone = missing_fights(labels + frozen, shas) if shas is not None else []
+    return labels, replaced, gone
+
+
 def jsonl(rows):
     return "".join(json.dumps(r) + "\n" for r in rows)
 
@@ -182,8 +191,9 @@ def main(argv=None):
     if unknown:
         print(f"requested fights missing from the index: {', '.join(sorted(unknown))}")
         return 1
-    labels, _ = indexed_labels(args.labels, shas)
-    gone = missing_fights(labels, shas)
+    labels, replaced, gone = audit_labels(args.labels, shas)
+    if replaced:
+        print(f"audit windows lost to replaced footage: {', '.join(replaced)}")
     if gone:
         print(f"labels kept, but these fights are missing from the index: {', '.join(gone)}")
     (args.out / "windows").mkdir(parents=True, exist_ok=True)
@@ -215,7 +225,8 @@ def main(argv=None):
                         del window["position"], window["control"]
                     danger.append(window)
         print(f"{fight}: {len(rows)} windows, {sum(r['has_data'] for r in rows)} with samples")
-    if folds is not None and (stale or gone):
+    incomplete = stale or gone or replaced
+    if folds is not None and incomplete:
         print("incomplete export: the danger feed was left as it was")
     elif folds is not None:
         (args.out / "danger").mkdir(exist_ok=True)
@@ -228,7 +239,7 @@ def main(argv=None):
         print(f"danger feed: {len(danger)} rows")
     for fight in stale:
         print(f"no current cache for {fight}: python -m scripts.ufc_fightvision cache {fight}")
-    return 1 if stale or gone else 0
+    return 1 if incomplete else 0
 
 
 if __name__ == "__main__":

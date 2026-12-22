@@ -310,3 +310,15 @@ def test_matching_proposal_cannot_replace_lost_audit(tmp_path):
         current = dict(new, origin=origin)
         path.write_text("\n".join(map(json.dumps, [current, audit])))
         assert ufc_windows.indexed_labels(path, {"f": "new"}) == ([current], lost)
+
+
+@pytest.mark.parametrize("fight", ["f", "missing"])
+def test_incomplete_frozen_audit_preserves_danger_feed(tmp_path, monkeypatch, fight):
+    make_index(tmp_path, "f")
+    stub_windows(monkeypatch)
+    (tmp_path / "audit.json").write_text(json.dumps({"windows": [{"fight": fight, "sha256": "old"}]}))
+    feed = tmp_path / "o/danger/windows.jsonl"
+    feed.parent.mkdir(parents=True)
+    feed.write_text('{"fight":"f","t":1}\n')
+    assert run_windows(tmp_path, "--model", str(tmp_path / "model")) == 1
+    assert feed.read_text() == '{"fight":"f","t":1}\n'
