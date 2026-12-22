@@ -109,3 +109,14 @@ def test_main_accepts_missing_default_labels(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(ls, "ROOT", tmp_path / "cold")
     ls.main(["--audit", str(audit), "--json"])
     assert json.loads(capsys.readouterr().out)["audit_labeled"] == 0
+
+
+def test_unversioned_exit_checks_are_reported_but_not_counted(tmp_path, capsys, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    labels, audit = build(tmp_path, [])
+    (tmp_path / "exits.json").write_text(json.dumps([{"fight": "a", "exit_id": 1, "outcome": "ok"}]))
+    ls.main(["--labels", str(labels), "--audit", str(audit), "--json"])
+    out, err = capsys.readouterr()
+    assert "legacy" in err
+    result = json.loads(out)
+    assert result["exits"] == 0 and result["legacy_exits"] == 1 and result["exit_minimum"] == 100
