@@ -401,3 +401,43 @@ def test_render_clock_uses_round_offset_for_every_fight():
     with patch.object(demo.ImageDraw.ImageDraw, "text") as draw:
         next(demo.render([(frame, None, 0.1)], item, 3, offset=1000))
     assert "1:32" in [call.args[1] for call in draw.call_args_list]
+
+
+@pytest.mark.parametrize("one_body", [False, True])
+def test_cache_uses_seed_colours_for_earlier_frames(tmp_path, monkeypatch, session, one_body):
+    import shutil
+
+    from tests.test_mut_track import StubCapture
+    from ufc_analyzer.vision.contact_features import window_features
+
+    class Capture(StubCapture):
+        def set(self, prop, ms):
+            self.early = ms < 26000
+            return True
+
+        def read(self):
+            session.xs = (40,) if self.early and one_body else (40, 240)
+            colours = (RED, BLUE) if self.early else (BLUE, RED)
+            return True, scene([(40, colours[0]), (240, colours[1])])
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cv2, "VideoCapture", lambda path: Capture())
+    monkeypatch.setattr(shutil, "disk_usage", lambda path: SimpleNamespace(free=15 * 2**30))
+    Path("model").write_bytes(b"model")
+    boxes = [[80, 60, 64, 240], [480, 60, 64, 240]]
+    item = {"sha256": "abc", "boxes": boxes, "live": [[20, 30]], "boxes_at": 26}
+    with np.load(pipeline.cache_rounds(item, "clip", "model")) as cache:
+        tracks = [pipeline._unpack(row) for row in cache["rows"]]
+    assert [tr.t for tr in tracks] == [23, 26, 27]
+    assert positions(tracks[1]) == [80, 480]
+    features = window_features(tracks, 23)
+    assert features[-1]
+    if one_body:
+        from ufc_analyzer.vision.position_model import Matrix, PositionModel
+
+        assert tracks[0].contact.since == 23 and tracks[0].contact.identity is None
+        m = Matrix(*(np.array([v]) for v in features))
+        model = PositionModel().fit(m, ["apart"], ["none"])
+        assert model.predict(m)[:2] == (["apart"], [None])
+    else:
+        assert positions(tracks[0]) == [480, 80]

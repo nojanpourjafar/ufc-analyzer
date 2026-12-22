@@ -48,9 +48,12 @@ Every row records its source.
 
 ## Retraining
 
-Use caches built by the current tracker (`TRACKER_VERSION` in `ufc_analyzer/vision/pipeline.py`, 11 now; a cache from another version is never read, so rebuild every fight's cache with `scripts/ufc_fightvision.py cache FIGHT_ID` after an upgrade) and enough labeled windows to meet the pilot minimums. Each live stretch is sampled from 3 s in, then once per second from 6 s.
+Use caches built by the current tracker (`TRACKER_VERSION` in `ufc_analyzer/vision/pipeline.py`, 12 now; a cache from another version is never read, so rebuild every fight's cache with `scripts/ufc_fightvision.py cache FIGHT_ID` after an upgrade) and enough labeled windows to meet the pilot minimums. Each live stretch is sampled at 3 s, then once per second from 6 s until the final two seconds. If the reviewed boxes come later, the offline cache uses their appearance to identify fighters in earlier frames and restarts tracking at the reviewed frame. Unidentified contact still supplies position evidence and counts as a control abstention.
+
+Run preflight before rebuilding caches or training. It reads only the index and frozen audit and lists every window with no scheduled sample in the four seconds ending at its label time. The cache command also checks this automatically when an audit exists. Passing verifies timing only. Decode errors or excluded shots can still leave a window unscored and withhold a verdict.
 
 ```sh
+.venv/bin/python -m scripts.ufc_fightvision preflight || exit 1
 .venv/bin/python -m scripts.ufc_train_position
 .venv/bin/python -m scripts.ufc_danger
 ```

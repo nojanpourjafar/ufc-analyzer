@@ -8,9 +8,31 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.ufc_cli import cli_errors, new_output
+from ufc_analyzer.vision.contact_features import WINDOW_SECONDS
 from ufc_analyzer.vision.dataset import INDEX, _verify, add, check, load_index, split, training_entry
-from ufc_analyzer.vision.pipeline import cache_rounds, run
+from ufc_analyzer.vision.pipeline import cache_rounds, run, schedule
 from ufc_analyzer.vision.pose import DEFAULT_MODEL
+
+
+def preflight(index, audit):
+    """Check the trailing feature intervals without hashing or decoding any video."""
+    entries = json.loads(Path(index).read_text())
+    windows = json.loads(Path(audit).read_text())["windows"]
+    if not windows:
+        raise ValueError("Empty frozen audit")
+    times = {
+        item["fight_id"]: schedule(item, include_preseed=True)
+        for item in entries
+        if item.get("live") and item.get("boxes")
+    }
+    missing = [
+        w["id"]
+        for w in windows
+        if not any(w["t1"] - WINDOW_SECONDS < t <= w["t1"] for t in times.get(w["fight"], ()))
+    ]
+    if missing:
+        raise ValueError(f"{len(missing)} uncovered frozen windows: " + ", ".join(missing))
+    return len(windows)
 
 
 def _check_bouts(index):
@@ -127,6 +149,7 @@ def main(argv=None):
     video.add_argument("--overlay", type=Path, help="new AVI file")
     for command in ("split", "freeze"):
         commands.add_parser(command).add_argument("index")
+    commands.add_parser("preflight")
     commands.add_parser("check")
     commands.add_parser("queue")
     entry = commands.add_parser("add")
@@ -141,7 +164,13 @@ def main(argv=None):
             return queue_plays()
         if args.command == "export":
             return export_windows(args.fight, args.out, pilot_holdout=args.pilot_holdout)
+        audit = INDEX.parent.parent / "labels" / "audit.json"
+        if args.command == "preflight":
+            print(f"{preflight(INDEX, audit)} frozen windows, 0 uncovered by the sampling schedule")
+            return
         if args.command == "cache":
+            if audit.exists():
+                preflight(INDEX, audit)
             for item in load_index(INDEX):
                 if item["fight_id"] == args.fight and item.get("boxes") and item.get("live"):
                     print(cache_rounds(item, INDEX.parent / item["path"], args.pose))
