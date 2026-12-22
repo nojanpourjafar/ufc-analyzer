@@ -9,7 +9,9 @@ import pytest
 
 PAGE = Path(__file__).resolve().parents[1] / "dashboard" / "contact.html"
 
-HARNESS = r"""
+HARNESS = (
+    Path(__file__).with_name("clock.js").read_text()
+    + r"""
 const els = {}, handlers = {}, store = {};
 const stub = () => {
   const el = {hidden: false, textContent: "", children: [], style: {}, dataset: {}, value: "1", attrs: {}, readyState: 4, seeking: false,
@@ -32,7 +34,6 @@ global.fetch = async (path, init) => {
   if (path === "/undo" || path === "/save") { posts.push(JSON.parse(init.body)); if (down) throw down; }
   return {ok: true, json: async () => view};
 };
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 const press = key => handlers.keydown({key, target: {tagName: "BODY"}, preventDefault() {}, repeat: false});
 await (async () => { SCRIPT })();
 await sleep(20);
@@ -48,6 +49,7 @@ await els.undo.onclick();
 assert(posts.length === 5 && posts[2].request_id !== posts[4].request_id, "undo after save needs a new request id");
 console.log("ok");
 """
+)
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="node missing")

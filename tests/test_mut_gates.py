@@ -297,10 +297,10 @@ def test_g2_compares_against_the_strongest_baseline():
 
 
 def test_danger_gate_does_not_pass_when_the_fight_interval_only_touches_zero(monkeypatch):
-    from tests.test_danger import synthetic
+    from tests.test_danger import g3_sample
     from ufc_analyzer.vision import danger
 
-    rows, events, athletes = synthetic()
+    rows, events, athletes = g3_sample()
     monkeypatch.setattr(danger.gates, "bootstrap", lambda stat, fights, draws=1000, seed=0: (0.0, 1.0))
     out = danger.g3(rows, events, athletes, "fight", draws=5)
     assert all(v["delta_f1"] > 0 for v in out["vs"].values())  # the point estimate alone would pass

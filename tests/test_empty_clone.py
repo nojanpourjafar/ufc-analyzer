@@ -43,7 +43,7 @@ NEEDS = {"ufc_vision.py": "cv2", "ufc_clip_demo.py": "cv2", "ufc_charts.py": "ma
 
 def _run_empty(argv, cwd):
     (cwd / "data").mkdir()
-    env = {**os.environ, "PYTHONPATH": str(REPO)}
+    env = {**os.environ, "PYTHONPATH": str(REPO), "MPL_IGNORE_SYSTEM_FONTS": "1"}
     return subprocess.run(
         [sys.executable, str(REPO / "scripts" / argv[0]), *argv[1:]],
         check=False,

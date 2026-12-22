@@ -480,6 +480,7 @@ def test_truncated_sidecar_headers_never_crash(tmp_path, suffix):
     target = path.with_suffix(suffix)
     data = target.read_bytes()
     header = data.split(b"\n")[0]
+    _, unpriced = snapshot(entries, START - DAY)
     commas = [i for i, byte in enumerate(header) if byte == ord(",")]
     for cut in sorted({1, len(header), *(c + d for c in commas for d in (-1, 0, 1))}):
         target.write_bytes(data[:cut])
@@ -487,7 +488,7 @@ def test_truncated_sidecar_headers_never_crash(tmp_path, suffix):
         live.grade_log(path, log, feed, START + 4 * DAY)
         evaluate(path, feed, START + 4 * DAY)
         target.write_bytes(data[:cut])
-        assert len(live.append_picks(path, snapshot(entries, START - DAY)[1])[0]) == 1
+        assert len(live.append_picks(path, unpriced)[0]) == 1
 
 
 @pytest.mark.parametrize("seed", range(8))

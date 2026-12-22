@@ -3,7 +3,7 @@ import json
 import numpy as np
 import pytest
 
-from tests.test_danger import perceive, probs, synthetic
+from tests.test_danger import g3_sample, perceive, probs, synthetic
 from ufc_analyzer.data import fight_minutes
 from ufc_analyzer.vision import danger as dg
 from ufc_analyzer.vision.types import Perception, Tracks
@@ -54,13 +54,14 @@ def test_uninformative_scorer_cannot_win_by_alerting_once_per_round():
 
 
 def test_noise_model_does_not_pass_g3():
-    rows, events, athletes = synthetic()
+    rows, events, athletes = g3_sample()
     rng = np.random.default_rng(1)
     for r in rows:  # every feature the model sees is pure noise
         r["position_probs"] = probs(str(rng.choice(["apart", "clinch", "ground"])))
         r["clock"], r["round"] = float(rng.uniform(0, 300)), 1
         r["control_probs"] = tuple(rng.dirichlet([1, 1, 1]))
     out = dg.g3(dg.add_dwell(rows), events, athletes, "fight", draws=100)
+    assert out["fights"] == 16 and out["model"]["attempts"] == 32
     assert out["verdict"] != "pass"
 
 

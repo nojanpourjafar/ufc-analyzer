@@ -30,7 +30,9 @@ def between(src, start, end):
 
 # ------------------------------------------------------------------ a fake page for the real scripts
 
-DOM = r"""
+DOM = (
+    Path(__file__).with_name("clock.js").read_text()
+    + r"""
 const els = {}, doc = {}, calls = [];
 const ctx = new Proxy({}, {get: () => () => ({width: 0})});
 const mk = (tag = "div") => ({tagName: tag.toUpperCase(), textContent: "", hidden: false, style: {}, dataset: {}, children: [],
@@ -51,7 +53,6 @@ global.location = {hash: ""};
 global.getComputedStyle = () => ({getPropertyValue: () => ""});
 global.setInterval = () => 0;
 URL.createObjectURL = () => "blob:x"; URL.revokeObjectURL = () => {};
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 const press = key => doc.keydown({key, target: {tagName: "BODY"}, preventDefault() {}, repeat: false});
 const fail = m => { console.log("FAIL " + m); process.exit(1); };
 const eq = (a, b, m) => { if (JSON.stringify(a) !== JSON.stringify(b)) fail(m + ": got " + JSON.stringify(a) + " want " + JSON.stringify(b)); };
@@ -62,6 +63,7 @@ global.fetch = async (path, init) => {
   return {ok: out.__status ? out.__status < 400 : true, json: async () => out};
 };
 """
+)
 
 RINGSIDE_ENV = r"""
 const vm = require("node:vm"), fs = require("node:fs");
@@ -92,7 +94,7 @@ const route = async (path, body) => {
   if (path === "/state") return {names: {f: ["Ann", "Bo"]}};
   if (path === "/next") return view();
   if (path === "/save" || path === "/undo") {
-    await sleep(delay);
+    await (delay ? new Promise(resolve => setTimeout(resolve, delay)) : flush());
     if (down) throw down;
     if (path === "/save") at++; else at = Math.max(0, at - 1);
     return view();

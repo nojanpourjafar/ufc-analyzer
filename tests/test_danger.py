@@ -58,12 +58,19 @@ def synthetic(n_fights=16, seed=0):
     return dg.add_dwell(rows), events, athletes
 
 
+def g3_sample():
+    # Two horizons before each attempt and one after, sampled inside the 10s alert gap.
+    rows, events, athletes = synthetic()
+    sample = [r for r in rows if 90 <= r["clock"] <= 180 and r["clock"] % 6 == 0]
+    return dg.add_dwell(sample), events, athletes
+
+
 def perceive(ctrl):
     return Perception(1.0, "ground", 0.9, 0, ({}, {}), position_probs=probs("ground"), control_probs=ctrl)
 
 
 def test_g3_beats_baselines_on_synthetic():
-    rows, events, athletes = synthetic()
+    rows, events, athletes = g3_sample()
     out = dg.g3(rows, events, athletes, "fight", draws=100)
     assert out["verdict"] == "pass"
     assert out["model"]["recall"] > 0.9 and out["model"]["median_warning_s"] > 0
