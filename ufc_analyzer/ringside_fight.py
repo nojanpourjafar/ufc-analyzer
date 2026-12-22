@@ -110,11 +110,16 @@ def buy_ask(p: float) -> int | None:
 def _cached_tracks(index, pose, version, stamps):
     """Rehash only when an input changes, including any fight used to verify identity."""
     from scripts.ufc_windows import load_all
+
+    return load_all(index, pose)
+
+
+@lru_cache(maxsize=1)
+def _identity(path, stamp, *key):
+    """Separate from the tracks, so an unreadable answer file never rehashes the footage."""
     from ufc_analyzer.vision import exits, gates
 
-    tracks = load_all(index, pose)
-    answers = exits.read_exits(Path("data/labels/exits.json"), tracks)
-    return tracks, gates.g1_identity(answers)
+    return gates.g1_identity(exits.read_exits(path, _cached_tracks(*key)))
 
 
 def _replay_input(fight, seconds):
@@ -142,10 +147,17 @@ def _replay_input(fight, seconds):
         pose.DEFAULT_MODEL,
         *(index.parent / e["path"] for e in entries),
         *Path("data/pose").glob("*.npz"),
-        Path("data/labels/exits.json"),
     ]
     stamps = tuple((p, p.stat().st_ctime_ns) for p in paths)
-    tracks, identity = _cached_tracks(index, pose.DEFAULT_MODEL, pipeline.TRACKER_VERSION, stamps)
+    key = index, pose.DEFAULT_MODEL, pipeline.TRACKER_VERSION, stamps
+    tracks = _cached_tracks(*key)
+    footage = report.get("footage")
+    if report.get("tracker_version") != pipeline.TRACKER_VERSION or not footage:
+        raise ValueError("Position model scored on another tracker version")
+    if any(tracks.shas.get(f) != sha for f, sha in footage.items()):
+        raise ValueError("Footage changed since training")
+    answers = Path("data/labels/exits.json").resolve()
+    identity = _identity(answers, answers.stat().st_ctime_ns, *key)
     if identity != report["g1_identity"]:
         raise ValueError("G1 identity checks changed since training")
     item["sha256"] = tracks.shas[fight]
@@ -193,6 +205,8 @@ def _replay_vision(inputs, names):
     danger = stages.DangerModel().update(tracks, seen)
     try:
         stage, detail = stages.danger_model(data, at)
+        if detail.get("position_version") != report["version"]:
+            raise ValueError("fitted on another position model")
         # Reconstruct dwell on the training grid, independent of seeks and UI polling frequency.
         for w in grid([item]):
             end = w["t1"]

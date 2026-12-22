@@ -69,13 +69,17 @@ def publish():
         "protocols": dict.fromkeys(("fight", "fighter"), score),
         "supported_classes": ["ground", "apart"],
         "g1_identity": {"verdict": "pass", "exits": 100, "swaps": 0, "lost": 0},
+        "tracker_version": pipeline.TRACKER_VERSION,
+        "footage": load_all(dataset.INDEX).shas,
     }
     (folder / "report.json").write_text(json.dumps(report))
     d = Path("data/danger")
     head = danger.Logit().fit(np.zeros((2, len(danger.FEATURES))), [0, 1])
     danger.DangerStage({"attempt": head, "possible": head, "finish": None}).save(d)
     g3 = {key: {"horizon": 30, "verdict": "pass"} for key in ("fight", "fighter")}
-    (d / "report.json").write_text(json.dumps({"g3": g3, "trained_heads": ["attempt", "possible"]}))
+    (d / "report.json").write_text(
+        json.dumps({"g3": g3, "trained_heads": ["attempt", "possible"], "position_version": folder.name})
+    )
     return folder, d
 
 
@@ -98,7 +102,10 @@ def test_replay_reads_current_cached_window_without_moving_prices(replay):
     json.dumps(v, allow_nan=False)
 
 
-@pytest.mark.parametrize("issue", ["position", "danger", "g3", "g1", "g2", "tracker", "video", "pilot"])
+@pytest.mark.parametrize(
+    "issue",
+    ["position", "danger", "g3", "g1", "g2", "tracker", "video", "pilot", "retracked", "refilmed", "refit"],
+)
 def test_unverified_heads_abstain(replay, issue, monkeypatch):
     folder, d = publish()
     if issue == "tracker":
@@ -113,19 +120,25 @@ def test_unverified_heads_abstain(replay, issue, monkeypatch):
         blob["features"].reverse()
         p.write_text(json.dumps(blob))
     else:
-        p = (d if issue == "g3" else folder) / "report.json"
+        p = (d if issue in ("g3", "refit") else folder) / "report.json"
         report = json.loads(p.read_text())
         if issue == "g3":
             report["g3"]["fighter"]["verdict"] = "insufficient"
         elif issue == "g1":
             report["g1_identity"]["verdict"] = "unresolved"
+        elif issue == "retracked":
+            report["tracker_version"] -= 1
+        elif issue == "refilmed":
+            report["footage"]["fx"] = "0" * 64
+        elif issue == "refit":
+            report["position_version"] = "lr-older"
         else:
             report["protocols"]["fight"]["g2"]["ground"]["verdict"] = "inconclusive"
         p.write_text(json.dumps(report))
     v = replay.state(1006)["vision"]
     assert v["available"] and not v["trained"] and v["submission_attempt"] is None
     assert len(v["reasons"]) > 1
-    assert v["position_trained"] == (issue in ("danger", "g3"))
+    assert v["position_trained"] == (issue in ("danger", "g3", "refit"))
 
 
 def test_replay_refuses_stale_exit_evidence_even_after_model_was_loaded(replay):
@@ -179,3 +192,15 @@ def test_proposals_in_window_export_mark_training_fights(replay):
     windows.parent.mkdir()
     windows.write_text('{"fight":"fx","origin":"proposal","has_data":true}\n')
     assert "seen in training" in replay.state(1006)["vision"]["reasons"]
+
+
+def test_unreadable_answers_do_not_rehash_the_footage(replay, monkeypatch):
+    publish()
+    replay.state(1006)
+    hashed = []
+    real = dataset.file_hash
+    monkeypatch.setattr(dataset, "file_hash", lambda p: hashed.append(p) or real(p))
+    Path("data/labels/exits.json").write_text("{")
+    for _ in range(3):
+        assert not replay.state(1006)["vision"]["position_trained"]
+    assert hashed == []
