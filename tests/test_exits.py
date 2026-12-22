@@ -174,3 +174,26 @@ def test_fresh_answer_archives_stale_duplicate_and_rejected_rows(footage):
     [backup] = path.parent.glob("exits-*.bak")
     assert json.loads(backup.read_text()) == stale
     assert json.loads(path.read_text()) == read_exits(path, tracks) == [row | {"id": rid(3)}]
+
+
+def test_answers_survive_while_another_fight_lacks_its_cache(footage):
+    video, path = footage
+    server = SimpleNamespace(host="127.0.0.1:0", fight=ufc_ringside.contact_session(exits=True))
+    first = call(server, "/next", {})[1]["item"]
+    call(server, "/save", {"key": first["key"], "outcome": "swap", "request_id": rid(1)})
+    (entry,) = json.loads(dataset.INDEX.read_text())
+    (video.parent / "g.mp4").write_bytes(b"other")
+    other = entry | {"path": "g.mp4", "fight_id": "g", "athlete_ids": ["Cy", "Di"], "date": "2025-02-01"}
+    dataset.INDEX.write_text(json.dumps([entry, other]))
+    cache = ufc_ringside.pose_cache(entry, video.parent)[0]
+    target, key, _ = ufc_ringside.pose_cache(other, video.parent)
+    with np.load(cache) as saved:
+        pipeline._save_cache(target, key, saved["rows"], size=[640, 360])
+    away = cache.rename(cache.with_suffix(".away"))
+    server.fight = ufc_ringside.contact_session(exits=True)
+    item = call(server, "/next", {})[1]["item"]
+    call(server, "/save", {"key": item["key"], "outcome": "ok", "request_id": rid(2)})
+    assert [r["fight"] for r in json.loads(path.read_text())] == [entry["fight_id"], "g"]
+    away.rename(cache)
+    server.fight = ufc_ringside.contact_session(exits=True)
+    assert call(server, "/next", {})[1]["done"] == 2

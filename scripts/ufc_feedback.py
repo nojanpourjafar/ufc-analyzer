@@ -645,6 +645,11 @@ def exit_review(plan, action, args):
         with LOCK, locked_file(path.with_suffix(".json.lock")):
             rows, current = exits.snapshot(path, plan)
             previous = len(current)
+            # Answers for a fight without a current cache may only be waiting for its rebuild.
+            fights = [item["fight"] for item in plan.values()]
+            kept = [
+                r for r in rows if isinstance(r, dict) and r not in current and r.get("fight") not in fights
+            ]
             if action == "/save":
                 rid = args["request_id"]
                 if not isinstance(rid, str) or not re.fullmatch("[a-f0-9]{32}", rid):
@@ -666,9 +671,9 @@ def exit_review(plan, action, args):
                 elif any(r["id"] == target for r in current):
                     raise ValueError("Another exit was saved. Reload to resume.")
             if previous != len(current):
-                if previous != len(rows):
+                if previous + len(kept) != len(rows):
                     save(path.with_name(f"exits-{uuid4().hex}.bak"), rows)
-                save(path, current)
+                save(path, kept + current)
     done = {row["key"] for row in current}
     item = next((item for key, item in plan.items() if key not in done), None)
     return {
