@@ -140,6 +140,7 @@ def test_withheld_stops_before_export_even_with_old_model(run):
 
 
 def test_missing_cache_rebuild_fails_before_training(run):
+    pytest.importorskip("cv2")
     pilot()
     DEFAULT_MODEL.unlink()
     assert "end2end.onnx" in run("--dry-run")
