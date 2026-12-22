@@ -247,19 +247,36 @@ It prints counts against the minimums, the fights that would reach them soonest,
 
 **Ringside prices and paper trading.** KO and submission prices per fighter come from stored Kalshi method markets; collect them for archived fights with `.venv/bin/python scripts/ufc_inplay.py methods [--since YYYY-MM-DD] [--limit N]`. A fight with no stored price shows "no quote yet" or "no method market for this fight". Paper positions settle per contract at what Kalshi paid (a tie or no contest pays 50c on both sides); a cancelled fight stays unsettled. The server accepts settlement only by POST, from a matching Host and Origin on loopback. A live sell needs a Kalshi quote under five seconds old and a two-sided active market; otherwise it is refused. One paper order is 1 to 1,000 contracts; Sell all closes the whole position, and may be larger than 1,000, as one row.
 
-**Retrain.** From the project root, after a labeling session. Each step reads the previous one's output. Tracker version 11 (`TRACKER_VERSION` in `ufc_analyzer/vision/pipeline.py`) does not read caches built by older versions: run the `cache` step for every fight first, and expect `scripts.ufc_doctor` to warn "no cache for tracker v11" until you do. Until then Ringside shows no skeletons for that fight and the labeler gets no pose-based proposals from it.
+**Retrain.** After labeling, run this from the project root.
 
 ```sh
-for f in $(.venv/bin/python -c "from ufc_analyzer.vision.dataset import INDEX, load_index; print(' '.join(i['fight_id'] for i in load_index(INDEX)))"); do
-  .venv/bin/python scripts/ufc_fightvision.py cache "$f"    # pose + contact tracks, once per tracker version
-done
-.venv/bin/python -m scripts.ufc_windows                      # 3-second windows with round, clock and labels
-.venv/bin/python -m scripts.ufc_train_position               # position and control model + G1/G2 report
-.venv/bin/python -m scripts.ufc_windows --model data/models/position/<version>
-.venv/bin/python -m scripts.ufc_danger                       # submission danger + G3 report (G3 has no result yet)
-.venv/bin/python -m scripts.ufc_fight_state                  # win chances + G4 report
-.venv/bin/python -m scripts.ufc_reproduce --ran-by "Your Name" # G5: rerun every configured report
-.venv/bin/python -m scripts.ufc_proof                        # local accuracy page from the saved reports (serves on port 8770)
+.venv/bin/python -m scripts.ufc_retrain
+```
+
+Add `--dry-run` to see label counts, missing inputs and which fights need new caches without writing anything. The pipeline uses this checkout's `data/` directory. The cache, danger and static proof commands still use fixed paths.
+
+The command checks labels, rebuilds missing or stale tracks, scores position and control under both fight and fighter holdouts, exports windows using that run's fold models, scores submission danger and writes [the local proof page](data/proof/proof.html). A tracker version change invalidates old caches. Until a fight's tracks are rebuilt, Ringside has no skeletons for it and the labeler has no pose-based proposals.
+
+Each step prints one line. **FAILED** stops the run with a nonzero exit code, the reason and a command to retry. **WITHHELD** means there was too little evidence for a verdict. Without a new position model the run ends successfully before export, leaving any older feed and proof page untouched. A withheld G3 still appears on the new proof page. A measured gate failure also appears there. Check the trained heads line before using any danger predictions.
+
+**Individual commands for reference.** Replace `FIGHT_ID` with an indexed fight and `VERSION` with the directory name printed by position training.
+
+```sh
+.venv/bin/python -m scripts.ufc_label_status
+.venv/bin/python -m scripts.ufc_fightvision cache FIGHT_ID
+.venv/bin/python -m scripts.ufc_train_position
+.venv/bin/python -m scripts.ufc_windows --model data/models/position/VERSION
+.venv/bin/python -m scripts.ufc_danger
+.venv/bin/python -m scripts.ufc_proof --static
+```
+
+Raw window export, G4 training, independent G5 reproduction and serving the page remain separate. Regenerate the static page after updating those reports.
+
+```sh
+.venv/bin/python -m scripts.ufc_windows
+.venv/bin/python -m scripts.ufc_fight_state
+.venv/bin/python -m scripts.ufc_reproduce --ran-by "Your Name"
+.venv/bin/python -m scripts.ufc_proof  # serves on port 8770
 ```
 
 Gate verdicts require the pilot minimums and complete held-out scoring: a verdict is withheld if any held-out window is unscored, if a labeled fight is missing from the index or has replaced footage, if a fold is skipped or untrainable, or if a supported class is missing from the scored rows; audit labels never train, scores are out-of-fold only, and windows with unreadable or non-finite features abstain. G5 requires a named runner other than the commit author. Add `UFC_FULL=1` to the test command to make a missing video decoder a failure.
