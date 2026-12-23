@@ -324,10 +324,10 @@ def clock(
             n = period
             phase = "Active"
             seconds = (n - 1) * 300
-        elif kind == "round end":
+        elif kind == "round end" and period in (0, n):
             seconds = n * 300
             phase = "Break"
-        elif kind == "round pause":
+        elif kind == "round pause" and period in (0, n):
             phase = "Paused"
         elif kind == "round unpause" and n and period in (0, n):
             phase = "Active"
