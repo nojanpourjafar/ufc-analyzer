@@ -687,6 +687,8 @@ def grade(log: pd.DataFrame, fights: pd.DataFrame, now: pd.Timestamp) -> pd.Data
     waiting = {}
     for group, _ in _groups(log.reset_index(drop=True)):
         first = group[0][0]
+        for copy, _ in group[1:]:
+            status[copy.Index] = "duplicate"
         if first.start > now:
             continue
         names, prior = set(), set()
@@ -704,11 +706,11 @@ def grade(log: pd.DataFrame, fights: pd.DataFrame, now: pd.Timestamp) -> pd.Data
                 )
         if any((day, frozenset(pair)) in available for pair in names):
             prior.clear()
-        waiting[first.Index] = first, day, names, prior, [(r.Index, rev) for r, rev in group], set()
+        waiting[first.Index] = first, day, names, prior, set()
 
     # An exact date beats a neighbour. Both sides of one distance are read together: opposite results withhold.
     for offsets in ((0,), None, (-1, 1), (-2, 2)):
-        for pick, day, names, prior, _, outcomes in waiting.values():
+        for pick, day, names, prior, outcomes in waiting.values():
             if outcomes:
                 continue
             if offsets is None:
@@ -730,24 +732,18 @@ def grade(log: pd.DataFrame, fights: pd.DataFrame, now: pd.Timestamp) -> pd.Data
                         outcomes.add((source, value if a <= b else 1 - value))
                 for pair in names:
                     available.pop((source, frozenset(pair)), None)
-    for _, _, _, prior, members, outcomes in waiting.values():
+    for pick, _, _, prior, outcomes in waiting.values():
         # A partial feed cannot move a settlement to the opposite neighbour.
         if prior:
             observed = {source for source, _ in outcomes}
             outcomes.update(result for result in prior if result[0] not in observed)
         if len(outcomes) != 1:
             continue
-        # The first linked row is graded once; the others are marked duplicates so nothing stays pending or counts twice.
         day, r = next(iter(outcomes))
-        first, *rest = sorted(members)
-        for i, _ in rest:
-            status[i] = "duplicate"
-        for i, reverse in [first]:
-            results[i] = 1 - r if reverse else r
-            result_days[i] = day
-            status[i] = (
-                "draw" if r == 0.5 else ("won" if (results[i] == 1) == (log.p_1.iloc[i] >= 0.5) else "lost")
-            )
+        i = pick.Index
+        results[i] = r
+        result_days[i] = day
+        status[i] = "draw" if r == 0.5 else ("won" if (r == 1) == (pick.p_1 >= 0.5) else "lost")
     return log.assign(result_1=results, status=status, result_day=result_days)
 
 

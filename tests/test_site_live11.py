@@ -28,3 +28,12 @@ def test_cli_counts_linked_pick_once(tmp_path, linked_log, monkeypatch, capsys):
     _, feed = linked_log
     run(tmp_path, monkeypatch, ({"fights": feed}, None), OSError(), now=NOW)
     assert "Log: 1 picks {'won': 1}" in capsys.readouterr().out.splitlines()
+
+
+@pytest.mark.parametrize("now", [START - DAY / 2, NOW])
+def test_unsettled_card_keeps_first_linked_pick(linked_log, now):
+    path, feed = linked_log
+    graded = live.grade_log(path, live.read_log(path), feed.iloc[:0], now)
+    assert graded.status.tolist() == ["pending", "duplicate"]
+    fights = json.loads(site.next_json(graded, now))["fights"]
+    assert [f["fighter_1"] for f in fights] == ["Joao Alpha"]
