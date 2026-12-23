@@ -125,7 +125,8 @@ def position_model(data):
     folder = data / "models/position" / version
     if json.loads((folder / "report.json").read_text()) != report:
         raise ValueError("Position report version mismatch")
-    if report.get("missing_minimums") or report.get("g1_identity", {}).get("verdict") != "pass":
+    identity = report.get("g1_identity")
+    if report.get("missing_minimums") or not isinstance(identity, dict) or identity.get("verdict") != "pass":
         raise ValueError("G1 identity or pilot minimums not met")
     for protocol in ("fight", "fighter"):
         score = report.get("protocols", {}).get(protocol, {})
