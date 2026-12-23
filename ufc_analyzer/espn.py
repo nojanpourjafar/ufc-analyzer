@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import urllib.request
+from http.client import HTTPException
 
 import pandas as pd
 
@@ -102,7 +103,7 @@ def fetch_card() -> pd.DataFrame:
     for f in card.itertuples():
         try:
             lines = parse_moneylines(get_json(ODDS_URL.format(event=f.event_id, fight=f.fight_id)))
-        except (OSError, ValueError, TypeError, AttributeError, OverflowError):
+        except (OSError, HTTPException, ValueError, TypeError, AttributeError, OverflowError):
             lines = {}  # odds are optional: the picks don't depend on them
         ml1.append(lines.get(f.id_1, float("nan")))
         ml2.append(lines.get(f.id_2, float("nan")))

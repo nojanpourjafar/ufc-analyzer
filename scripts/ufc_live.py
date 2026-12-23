@@ -8,6 +8,7 @@ so the repository history proves every pick came before its fight.
 import argparse
 import sys
 import urllib.error
+from http.client import HTTPException
 from pathlib import Path
 
 import pandas as pd
@@ -46,7 +47,7 @@ def main(*, build_site=None) -> None:
 
     try:
         card = fetch_card()
-    except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
+    except (OSError, HTTPException, ValueError, TypeError, KeyError, AttributeError) as e:
         print(f"Could not read the next card from ESPN ({e}); grading and rebuilding only.")
         card = None
     now = pd.Timestamp.now(tz="UTC")
