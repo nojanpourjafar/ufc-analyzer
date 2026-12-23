@@ -626,7 +626,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send({"names": {k: v["names"] for k, v in fight.fights.items()}})
             exits = getattr(fight, "key", None) == "exits"
             if url.path == "/video":
-                key = unquote(url.query) if exits else url.query
+                key = unquote(url.query)
                 if key in fight.fights:
                     return self.video(fight.fights[key]["path"])
             if url.path == "/":

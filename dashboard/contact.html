@@ -196,7 +196,7 @@ function arm(item) {
   }, 500);
 }
 function load(item) {
-  const src = "/video?" + item.fight;
+  const src = "/video?" + encodeURIComponent(item.fight);
   armedKey = null;
   clearTimeout(armTimer);
   const go = () => {
@@ -220,7 +220,7 @@ function preload(item) {
   spare.onseeked = spare.onloadedmetadata = null;
   delete spare.dataset.ready;
   if (!item) return delete spare.dataset.key;
-  const src = "/video?" + item.fight;
+  const src = "/video?" + encodeURIComponent(item.fight);
   const cue = () => {
     spare.onseeked = () => { spare.dataset.ready = "1"; };
     if (Math.abs(spare.currentTime - item.t0) < 0.05) spare.onseeked();
