@@ -85,6 +85,15 @@ def test_recorded_timeline_matches_frozen_outputs(tmp_path, monkeypatch):
     assert rounded(json.loads(json.dumps(got, sort_keys=True))) == rounded(want)
 
 
+def test_replay_result_visible_only_at_fight_end(tmp_path):
+    f = build(tmp_path)
+    for now in (f.start, f.end, f.end - 1):
+        state = f.state(now)
+        assert (state["result"], state["outcome"]) == (
+            ({"a": "yes", "b": "no"}, {"winner": "a", "method": "ko"}) if now == f.end else ({}, None)
+        )
+
+
 def test_live_paper_marks_only_use_current_executable_bids(tmp_path, monkeypatch):
     f = build(tmp_path)
     f.start = None

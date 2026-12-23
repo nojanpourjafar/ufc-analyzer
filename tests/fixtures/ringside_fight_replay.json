@@ -211,10 +211,7 @@
     "Beta Brown"
    ],
    "offset": 0.0,
-   "outcome": {
-    "method": "ko",
-    "winner": "a"
-   },
+   "outcome": null,
    "p": {
     "a": 0.5,
     "b": 0.5
@@ -222,10 +219,7 @@
    "phase": "Active",
    "reason": "Need an active round and complete previous rounds",
    "replay": true,
-   "result": {
-    "a": "yes",
-    "b": "no"
-   },
+   "result": {},
    "risk": {
     "finish60": 0.05232375381740385,
     "submission": 0.13535810474653495,
@@ -318,10 +312,7 @@
     "Beta Brown"
    ],
    "offset": 100.0,
-   "outcome": {
-    "method": "ko",
-    "winner": "a"
-   },
+   "outcome": null,
    "p": {
     "a": 0.5,
     "b": 0.5
@@ -329,10 +320,7 @@
    "phase": "Paused",
    "reason": "Need an active round and complete previous rounds",
    "replay": true,
-   "result": {
-    "a": "yes",
-    "b": "no"
-   },
+   "result": {},
    "risk": {},
    "seconds": 100,
    "stats": null,
@@ -421,10 +409,7 @@
     "Beta Brown"
    ],
    "offset": 120.0,
-   "outcome": {
-    "method": "ko",
-    "winner": "a"
-   },
+   "outcome": null,
    "p": {
     "a": 0.5,
     "b": 0.5
@@ -432,10 +417,7 @@
    "phase": "Paused",
    "reason": "Need an active round and complete previous rounds",
    "replay": true,
-   "result": {
-    "a": "yes",
-    "b": "no"
-   },
+   "result": {},
    "risk": {},
    "seconds": 100,
    "stats": null,
@@ -524,10 +506,7 @@
     "Beta Brown"
    ],
    "offset": 150.0,
-   "outcome": {
-    "method": "ko",
-    "winner": "a"
-   },
+   "outcome": null,
    "p": {
     "a": 0.5,
     "b": 0.5
@@ -535,10 +514,7 @@
    "phase": "Active",
    "reason": "Need an active round and complete previous rounds",
    "replay": true,
-   "result": {
-    "a": "yes",
-    "b": "no"
-   },
+   "result": {},
    "risk": {
     "finish60": 0.056947622202421735,
     "submission": 0.10797736968095585,
@@ -631,10 +607,7 @@
     "Beta Brown"
    ],
    "offset": 299.0,
-   "outcome": {
-    "method": "ko",
-    "winner": "a"
-   },
+   "outcome": null,
    "p": {
     "a": 0.5,
     "b": 0.5
@@ -642,10 +615,7 @@
    "phase": "Active",
    "reason": "Need an active round and complete previous rounds",
    "replay": true,
-   "result": {
-    "a": "yes",
-    "b": "no"
-   },
+   "result": {},
    "risk": {
     "finish60": 0.0632233858007243,
     "submission": 0.08084659493314511,
@@ -738,10 +708,7 @@
     "Beta Brown"
    ],
    "offset": 300.0,
-   "outcome": {
-    "method": "ko",
-    "winner": "a"
-   },
+   "outcome": null,
    "p": {
     "a": 0.5,
     "b": 0.5
@@ -749,10 +716,7 @@
    "phase": "Break",
    "reason": "Need an active round and complete previous rounds",
    "replay": true,
-   "result": {
-    "a": "yes",
-    "b": "no"
-   },
+   "result": {},
    "risk": {},
    "seconds": 300,
    "stats": null,
@@ -841,10 +805,7 @@
     "Beta Brown"
    ],
    "offset": 330.0,
-   "outcome": {
-    "method": "ko",
-    "winner": "a"
-   },
+   "outcome": null,
    "p": {
     "a": 0.5,
     "b": 0.5
@@ -852,10 +813,7 @@
    "phase": "Break",
    "reason": "Need an active round and complete previous rounds",
    "replay": true,
-   "result": {
-    "a": "yes",
-    "b": "no"
-   },
+   "result": {},
    "risk": {},
    "seconds": 300,
    "stats": null,
@@ -965,10 +923,7 @@
     "Beta Brown"
    ],
    "offset": 360.0,
-   "outcome": {
-    "method": "ko",
-    "winner": "a"
-   },
+   "outcome": null,
    "p": {
     "a": 0.9127640323507568,
     "a_decision": 0.5112586678200883,
@@ -982,10 +937,7 @@
    "phase": "Active",
    "reason": "",
    "replay": true,
-   "result": {
-    "a": "yes",
-    "b": "no"
-   },
+   "result": {},
    "risk": {
     "finish60": 0.03932808463327428,
     "submission": 0.07344865661576527,
@@ -1127,10 +1079,7 @@
     "Beta Brown"
    ],
    "offset": 361.0,
-   "outcome": {
-    "method": "ko",
-    "winner": "a"
-   },
+   "outcome": null,
    "p": {
     "a": 0.9127640323507568,
     "a_decision": 0.5112586678200883,
@@ -1144,10 +1093,7 @@
    "phase": "Active",
    "reason": "",
    "replay": true,
-   "result": {
-    "a": "yes",
-    "b": "no"
-   },
+   "result": {},
    "risk": {
     "finish60": 0.03935629580512112,
     "submission": 0.07330293988198443,
@@ -1289,10 +1235,7 @@
     "Beta Brown"
    ],
    "offset": 400.0,
-   "outcome": {
-    "method": "ko",
-    "winner": "a"
-   },
+   "outcome": null,
    "p": {
     "a": 0.9127640323507568,
     "a_decision": 0.5112586678200883,
@@ -1306,10 +1249,7 @@
    "phase": "Active",
    "reason": "",
    "replay": true,
-   "result": {
-    "a": "yes",
-    "b": "no"
-   },
+   "result": {},
    "risk": {
     "finish60": 0.040471789684995374,
     "submission": 0.06782378339558201,
@@ -1430,10 +1370,7 @@
     "Beta Brown"
    ],
    "offset": 50.0,
-   "outcome": {
-    "method": "ko",
-    "winner": "a"
-   },
+   "outcome": null,
    "p": {
     "a": 0.5,
     "b": 0.5
@@ -1441,10 +1378,7 @@
    "phase": "Active",
    "reason": "Need an active round and complete previous rounds",
    "replay": true,
-   "result": {
-    "a": "yes",
-    "b": "no"
-   },
+   "result": {},
    "risk": {
     "finish60": 0.054205621460490794,
     "submission": 0.1232994907049344,
@@ -1658,10 +1592,7 @@
     "Beta Brown"
    ],
    "offset": 700.0,
-   "outcome": {
-    "method": "ko",
-    "winner": "a"
-   },
+   "outcome": null,
    "p": {
     "a": 0.9127640323507568,
     "a_decision": 0.5112586678200883,
@@ -1675,10 +1606,7 @@
    "phase": "Break",
    "reason": "Need an active round and complete previous rounds",
    "replay": true,
-   "result": {
-    "a": "yes",
-    "b": "no"
-   },
+   "result": {},
    "risk": {},
    "seconds": 600,
    "stats": [
@@ -1806,10 +1734,7 @@
     "Beta Brown"
    ],
    "offset": 720.0,
-   "outcome": {
-    "method": "ko",
-    "winner": "a"
-   },
+   "outcome": null,
    "p": {
     "a": 0.9884203864692808,
     "a_decision": 0.696200466242727,
@@ -1823,10 +1748,7 @@
    "phase": "Active",
    "reason": "",
    "replay": true,
-   "result": {
-    "a": "yes",
-    "b": "no"
-   },
+   "result": {},
    "risk": {
     "finish60": 0.029459815695285888,
     "submission": 0.0385912472904692,
@@ -1967,10 +1889,7 @@
     "Beta Brown"
    ],
    "offset": 740.0,
-   "outcome": {
-    "method": "ko",
-    "winner": "a"
-   },
+   "outcome": null,
    "p": {
     "a": 0.9884203864692808,
     "a_decision": 0.696200466242727,
@@ -1984,10 +1903,7 @@
    "phase": "Active",
    "reason": "",
    "replay": true,
-   "result": {
-    "a": "yes",
-    "b": "no"
-   },
+   "result": {},
    "risk": {
     "finish60": 0.029889669540733018,
     "submission": 0.03703202012645846,
@@ -2128,10 +2044,7 @@
     "Beta Brown"
    ],
    "offset": 799.0,
-   "outcome": {
-    "method": "ko",
-    "winner": "a"
-   },
+   "outcome": null,
    "p": {
     "a": 0.9884203864692808,
     "a_decision": 0.696200466242727,
@@ -2145,10 +2058,7 @@
    "phase": "Active",
    "reason": "",
    "replay": true,
-   "result": {
-    "a": "yes",
-    "b": "no"
-   },
+   "result": {},
    "risk": {
     "finish60": 0.031193443542576586,
     "submission": 0.032777596517756254,

@@ -555,8 +555,8 @@ class Fight:
             "history": [round(pa[0]), round(pb[0])],
             "market": market,
             "method": self.method_view(now),
-            "result": self.results,
-            "outcome": self.outcome(),
+            "result": self.results if phase == "Ended" else {},
+            "outcome": self.outcome() if phase == "Ended" else None,
             "vision": vision(now, self.key.rsplit("/", 1)[-1], seconds, self.names)
             if include_vision and replay and phase == "Active"
             else vision(now),
