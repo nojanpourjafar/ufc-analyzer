@@ -264,7 +264,14 @@ let undoId;  // kept across retries so a timed-out undo that did land is not app
 async function undo() {
   if (saving) return;
   saving = true;
-  try { sessionStorage.removeItem("draft"); undoId ||= id(); show(await post("/undo", {request_id: undoId})); undoId = null; status("Undone"); }
+  try {
+    undoId ||= id();
+    const next = await post("/undo", {request_id: undoId});
+    sessionStorage.removeItem("draft");
+    undoId = null;
+    show(next);
+    status("Undone");
+  }
   catch (error) { fail("Undo", error, undo); }
   finally { saving = false; }
 }
