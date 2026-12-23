@@ -310,6 +310,7 @@ document.addEventListener("keydown", event => {
   const acts = {
     Enter: submit, l: $("same").onclick, " ": $("play").onclick, r: $("replay").onclick, u: undo,
     ...Object.fromEntries(Object.entries(POS).map(([key, v]) => [key, () => pick("position", v)])),
+  if (event.target === $("retry") && !event.repeat && (event.key === "Enter" || event.key === " ")) return;
     ...Object.fromEntries(Object.entries(CTL).map(([key, v]) => [key, () => pick("control", v)])),
     ...Object.fromEntries(Object.entries(ATK).map(([key, v]) => [key, () => choice.x && pick("attacker", v)])),
     ...Object.fromEntries(Object.entries(SUB).map(([key, v]) => [key, () => choice.x && pick("sub_type", v)])),
