@@ -438,7 +438,13 @@ class Fight:
         """Per mark, seconds until the winner price moved by MOVE or more, using only quotes up to offset o."""
         rows = [q for q in self.books["a"].quotes.values() if q] if "a" in self.books else []
         now = self.at(o)
-        out = [paper.move_delay(rows, self.start + m, now, MOVE) for m in marks]
+        rows = [q for ts in book.times if ts <= now and (q := book.at(ts, 59))]
+        out = [
+            paper.move_delay(rows, t, now, MOVE)
+            if t <= now and book.at(t, 59)
+            else (None, "no price at the mark")
+            for t in (self.start + m for m in marks)
+        ]
         got = [d for d, _ in out if d is not None]
         return {
             "threshold": MOVE,
