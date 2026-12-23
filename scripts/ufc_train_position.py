@@ -118,6 +118,11 @@ def main(argv=None):
     except ValueError as error:
         raise SystemExit(f"{args.videos} is not a valid footage index: {error}")
     labels, replaced, gone = audit_labels(args.labels, getattr(tracks, "shas", None))
+    if audit.exists():
+        frozen = {(w["id"], w["fight"], w["t0"], w["t1"]) for w in json.loads(audit.read_text())["windows"]}
+        labels = [
+            r for r in labels if r["origin"] != "audit" or (r["key"], r["fight"], r["t0"], r["t1"]) in frozen
+        ]
     rows, m, missing = build(labels, tracks)
     report = {
         "labels": len(labels),
