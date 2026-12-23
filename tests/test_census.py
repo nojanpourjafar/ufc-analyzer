@@ -17,6 +17,7 @@ DISTANT = (LEFT, FAR)
 @pytest.mark.parametrize(
     ("observations", "raw", "corrected"),
     [
+        ([APART] + [(LOST, LOST)] * 3 + [DISTANT], 1, 3),
         ([TOUCHING, DISTANT], 1, 1),
         ([TOUCHING, APART, APART, DISTANT], 3, 1),
         ([TOUCHING] + [APART] * 5, 5, 1),

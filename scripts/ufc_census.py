@@ -1,8 +1,8 @@
 """Estimate contact duration at one sample per live second on registered local fights.
 
-`contact_seconds_corrected` removes only the apart samples held in contact before a confirmed
-exit. A confident far pair can end contact immediately. Weak detections after a pair was seen
-need three samples to enter contact, so short exchanges can still be missed.
+`contact_seconds_corrected` includes weak samples confirmed at entry and removes apart samples
+held until a confirmed exit. Weak detections after a pair was seen need three samples to
+enter contact, so shorter unconfirmed exchanges can still be missed.
 """
 
 import argparse
@@ -48,7 +48,7 @@ def frames(item):
 def census(item, tracker, samples):
     live = item["live"]
     seed = item.get("boxes_at", live[0][0] + 3)
-    contact = apart = exchanges = exits = cuts = exit_lag = 0
+    contact = apart = exchanges = exits = cuts = entry_lag = exit_lag = 0
     active = False
     for frame in samples:
         if frame.t == seed:
@@ -58,6 +58,7 @@ def census(item, tracker, samples):
             tracker.contacts.reset()
             tracker.reidentify = True
             active = False
+        pending_entry = tracker.contacts.collapsed
         pending_apart = tracker.contacts.apart  # The tracker clears this streak on exit.
         tracks = tracker.update_live(frame, live)
         if tracks is None:
@@ -66,6 +67,8 @@ def census(item, tracker, samples):
         if tracks.contact:
             contact += 1
             exchanges += int(not active)
+            if not active and tracks.contact.since < tracks.t:
+                entry_lag += pending_entry
         else:
             apart += 1
             if active:
@@ -80,7 +83,7 @@ def census(item, tracker, samples):
         "sample_seconds": 1,
         "fight_id": item["fight_id"],
         "contact_seconds": contact,
-        "contact_seconds_corrected": contact - exit_lag,
+        "contact_seconds_corrected": contact + entry_lag - exit_lag,
         "apart_seconds": apart,
         "unobserved_seconds": total - contact - apart,
         "exchanges": exchanges,
