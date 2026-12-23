@@ -1,3 +1,5 @@
+from http.client import IncompleteRead
+
 import pandas as pd
 import pytest
 from test_feed_robustness import START, board, both_odds, bouts, run
@@ -417,3 +419,55 @@ def test_exact_day_results_withdraw_a_neighbour_settlement(tmp_path, flip, exact
         [0.0] if exact == "opposite" else [pytest.approx(float("nan"), nan_ok=True)]
     )
     assert exact == "opposite" or decisive_picks(path, feed, now).empty
+
+
+def test_truncated_odds_only_drop_one_market(tmp_path, monkeypatch, model):
+    odds = both_odds() | {"7001": IncompleteRead(b"{")}
+    log = run(tmp_path, monkeypatch, model, board(), odds).set_index("fight_id")
+    assert pd.isna(log.loc["7001", "p_market_1"])
+    assert 0 < log.loc["7002", "p_market_1"] < 1
+
+
+def test_truncated_scoreboard_still_rebuilds(tmp_path, monkeypatch, model, capsys):
+    assert run(tmp_path, monkeypatch, model, IncompleteRead(b"{")).empty
+    assert "Site:" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("name", ["STATUS_CANCELED", "STATUS_POSTPONED"])
+@pytest.mark.parametrize("whole_event", [False, True])
+def test_withdrawn_listing_is_neither_predicted_nor_shown(tmp_path, monkeypatch, model, name, whole_event):
+    sb = board()
+    original = run(tmp_path, monkeypatch, model, sb)
+    target = sb["events"][0] if whole_event else bouts(sb)[0]
+    target["status"] = {"type": {"state": "pre", "name": name}}
+    expected = [] if whole_event else ["7002"]
+    card = site.current_card(original, START, espn.parse_card(sb))
+    assert card.fight_id.tolist() == expected
+    picks = run(tmp_path / "fresh", monkeypatch, model, sb)
+    assert list(picks.get("fight_id", [])) == expected
+
+
+@pytest.mark.parametrize("state", ["in", "post"])
+def test_started_event_with_only_future_bouts_is_closed(tmp_path, monkeypatch, model, state):
+    sb = board()
+    sb["events"][0]["status"] = {"type": {"state": state}}
+    assert run(tmp_path, monkeypatch, model, sb).empty
+
+
+@pytest.mark.parametrize("title", [None, "  ", 42])
+def test_bad_event_title_never_appends_a_rejected_pick(tmp_path, monkeypatch, model, title):
+    sb = board()
+    sb["events"][0]["name"] = title
+    sb["events"].append({"id": "701", "name": "Healthy", "competitions": [bouts(sb).pop()]})
+    run(tmp_path, monkeypatch, model, sb)
+    path = tmp_path / "predictions" / "picks.csv"
+    assert pd.read_csv(path).fight_id.tolist() == [7002]
+    assert not path.with_suffix(".quarantine.csv").exists()
+
+
+@pytest.mark.parametrize("status", [None, {}, {"type": None}])
+def test_event_without_a_status_keeps_its_bouts(status):
+    sides = [{"id": i, "order": int(i), "athlete": {"displayName": n}} for i, n in (("1", "Ann"), ("2", "Bo"))]
+    bout = {"id": "5", "date": "2027-01-01T00:00Z", "status": {"type": {"state": "pre"}}, "competitors": sides}
+    event = {"id": "1", "name": "UFC", "date": "2027-01-01T00:00Z", "status": status, "competitions": [bout]}
+    assert espn.parse_card({"events": [event]})["state"].tolist() == ["pre"]

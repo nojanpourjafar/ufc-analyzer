@@ -53,6 +53,11 @@ def main(*, build_site=None) -> None:
     now = pd.Timestamp.now(tz="UTC")
     picks = pd.DataFrame(columns=LOG_COLUMNS)
     if card is not None and len(card):
+        # Both the archive and the public card require a nonblank event title.
+        named = card["event"].map(lambda title: isinstance(title, str) and bool(title.strip()))
+        if not named.all():
+            print(f"ESPN skipped {int((~named).sum())} bouts without an event title.")
+            card = card.loc[named]
         upcoming = card.loc[open_bouts(card, now)]
         days = upcoming["start"].dt.tz_convert("America/New_York").dt.tz_localize(None).dt.normalize()
         too_old = days <= lm.trained_through.normalize()
