@@ -26,6 +26,7 @@ from ufc_analyzer.vision import contact_features as cf
 from ufc_analyzer.vision.danger import write_atomic
 from ufc_analyzer.vision.dataset import INDEX
 from ufc_analyzer.vision.exits import read_exits
+from ufc_analyzer.vision.labels import filter_frozen_audit
 from ufc_analyzer.vision.position_model import (
     CONTROLS,
     POSITIONS,
@@ -119,10 +120,7 @@ def main(argv=None):
         raise SystemExit(f"{args.videos} is not a valid footage index: {error}")
     labels, replaced, gone = audit_labels(args.labels, getattr(tracks, "shas", None))
     if audit.exists():
-        frozen = {(w["id"], w["fight"], w["t0"], w["t1"]) for w in json.loads(audit.read_text())["windows"]}
-        labels = [
-            r for r in labels if r["origin"] != "audit" or (r["key"], r["fight"], r["t0"], r["t1"]) in frozen
-        ]
+        labels = filter_frozen_audit(labels, json.loads(audit.read_text())["windows"])
     rows, m, missing = build(labels, tracks)
     report = {
         "labels": len(labels),

@@ -14,7 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ufc_analyzer.vision import agreement, gates
-from ufc_analyzer.vision.labels import survivors
+from ufc_analyzer.vision.labels import filter_frozen_audit, survivors
 from ufc_analyzer.vision.position_model import read_labels
 
 ROOT = Path(__file__).resolve().parent.parent / "data" / "labels"
@@ -106,7 +106,9 @@ def status(labels, audit_path):
         raise TypeError("expected every window to be an object with a string id and fight")
     if not all(isinstance(r, str) for r in audit["repeats"]):
         raise TypeError("expected every repeat to be a window id")
-    rows = read_labels(labels)
+    if not all("t0" in w and "t1" in w for w in audit["windows"]):
+        raise TypeError("expected every window to have t0 and t1")
+    rows = filter_frozen_audit(read_labels(labels, require_window=True), audit["windows"])
     p = gates.pilot_progress(rows)
     m = gates.MINIMUMS
     table = fight_table(audit, rows)

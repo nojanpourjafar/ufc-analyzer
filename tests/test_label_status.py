@@ -20,6 +20,8 @@ def build(tmp_path, labeled, repeats=()):
                 "key": ("r:" if blind else "") + key,
                 "window": key,
                 "fight": f,
+                "t0": t,
+                "t1": t + 3,
                 "origin": "audit",
                 "blind": blind,
                 "position": pos,
@@ -69,6 +71,17 @@ def test_status_counts_remaining_and_needed_fights(tmp_path, monkeypatch):
     assert t["c"]["labeled"] == 0
     assert s["need_fights"]["contact"] == {"fights": ["c"], "short": 3}  # only c is left of the 3
     assert s["pace"]["median_seconds"] == 8 and s["hours_left"] > 0
+
+
+@pytest.mark.parametrize("change", [{"id": "old"}, {"fight": "b"}, {"t0": 0}, {"t1": 5}])
+def test_status_excludes_stale_audit_answers(tmp_path, change):
+    path, audit = build(tmp_path, [("a", 0, "apart", "none", 0), ("a", 1, "ground", "A", 8)])
+    frozen = json.loads(audit.read_text())
+    frozen["windows"][1].update(change)
+    audit.write_text(json.dumps(frozen))
+
+    s = ls.status(path, audit)
+    assert (s["contacts"], s["clear"], s["audit_labeled"]) == (0, 0, 0)
 
 
 def test_small_samples_give_no_hours(tmp_path):
