@@ -201,7 +201,6 @@ function load(item) {
   clearTimeout(armTimer);
   const go = () => {
     clip.playbackRate = Number($("speed").value);
-    clip.addEventListener("seeked", () => arm(item), {once: true});
     clip.currentTime = item.t0;
     clip.play().catch(() => {});
   };
@@ -230,10 +229,15 @@ function preload(item) {
   if (spare.getAttribute("src") === src && spare.readyState) cue();
   else { spare.src = src; spare.onloadedmetadata = cue; }
 }
-for (const v of [clip, spare]) v.ontimeupdate = () => {
-  const item = view?.item;
-  if (v === clip && item && v.currentTime >= item.t1 - 0.25) v.currentTime = item.t0;
-};
+for (const v of [clip, spare]) {
+  v.addEventListener("seeked", () => {
+    if (v === clip && view?.item && !armedKey) arm(view.item);
+  });
+  v.ontimeupdate = () => {
+    const item = view?.item;
+    if (v === clip && item && v.currentTime >= item.t1 - 0.25) v.currentTime = item.t0;
+  };
+}
 async function submit() {
   if (saving || !view.item) return;
   if (armedKey !== view.item.key) return status("Window still loading · key ignored, press again");
@@ -306,11 +310,11 @@ $("speed").onchange = e => { clip.playbackRate = Number(e.target.value); };
 document.addEventListener("keydown", event => {
   if (event.ctrlKey || event.metaKey || event.altKey || !view?.item && event.key !== "u") return;
   if (event.target.tagName === "SELECT") return;
+  if (event.target === $("retry") && !event.repeat && (event.key === "Enter" || event.key === " ")) return;
   const k = event.key.toLowerCase();
   const acts = {
     Enter: submit, l: $("same").onclick, " ": $("play").onclick, r: $("replay").onclick, u: undo,
     ...Object.fromEntries(Object.entries(POS).map(([key, v]) => [key, () => pick("position", v)])),
-  if (event.target === $("retry") && !event.repeat && (event.key === "Enter" || event.key === " ")) return;
     ...Object.fromEntries(Object.entries(CTL).map(([key, v]) => [key, () => pick("control", v)])),
     ...Object.fromEntries(Object.entries(ATK).map(([key, v]) => [key, () => choice.x && pick("attacker", v)])),
     ...Object.fromEntries(Object.entries(SUB).map(([key, v]) => [key, () => choice.x && pick("sub_type", v)])),
