@@ -126,8 +126,10 @@ function show(view) {
   request = crypto.randomUUID().replaceAll("-", "");
   seen = false;
   select(null);
+  const src = "/video?" + encodeURIComponent(item.fight);
+  if (clip.getAttribute("src") === src && clip.readyState && !clip.error) return replay();
   clip.onloadedmetadata = replay;
-  clip.src = "/video?" + encodeURIComponent(item.fight);
+  clip.src = src;
 }
 async function send(path, body = {}) {
   if (busy) return;

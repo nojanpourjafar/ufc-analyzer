@@ -103,3 +103,28 @@ def test_failed_save_keeps_item_and_retries_same_request():
     eq(calls, [first], "same item, choice and request id");
     eq(els.empty.textContent, "All exits checked", "advanced after retry");
     """)
+
+
+def test_hundred_exits_seek_within_loaded_fight():
+    run_exit("""
+    video.setAttribute("src", video.src);
+    let done = 0;
+    global.fetch = async (path, init) => {
+      const body = JSON.parse(init.body);
+      eq([path, body.key, body.outcome], ["/save", "exit-" + (8 + done * 5), "ok"], "current answer");
+      done++;
+      const t = 8 + done * 5;
+      const item = done === 100 ? null : {...frame, t, key:"exit-" + t};
+      return {ok:true, json:async () => ({item, total:100, done, undo:body.request_id})};
+    };
+    for (let i = 0; i < 100; i++) {
+      const t = 8 + i * 5;
+      eq([video.currentTime, video.paused], [t - 3, false], "next lead-in without reloading metadata");
+      video.currentTime = t + 0.1;
+      video.ontimeupdate();
+      video.onseeked();
+      eq(els.save.disabled, true, "fresh choice required");
+      press("C"); press("Enter"); await flush();
+    }
+    eq(els.progress.textContent, "100 of 100 checked", "every answer counted once");
+    """)
