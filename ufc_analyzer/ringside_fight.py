@@ -436,7 +436,7 @@ class Fight:
 
     def delays(self, marks: list[float], o: float) -> dict[str, Any]:
         """Per mark, seconds until the winner price moved by MOVE or more, using only quotes up to offset o."""
-        rows = [q for q in self.books["a"].quotes.values() if q] if "a" in self.books else []
+        book = self.books.get("a") or Book([])
         now = self.at(o)
         rows = [q for ts in book.times if ts <= now and (q := book.at(ts, 59))]
         out = [
@@ -497,14 +497,18 @@ class Fight:
                     x = risk.design(pa, pb, self.total, [seconds], events)
                     estimates[k] = float(_sigmoid(x[0] @ w[k]))
         stats = np.sum(rounds, axis=0).tolist() if rounds else None
-        quotes = self.quotes
         reason = ""
         if replay:
             quotes = {side: q for side, b in self.books.items() if (q := b.at(now, 59))}
             if quotes:
                 ages["Kalshi"] = round(now - min(q["ts"] for q in quotes.values()), 1)
         else:
-            if self.stats is not None:
+            quotes = {
+                side: q
+                for side, q in self.quotes.items()
+                if self._fresh("Kalshi", now) and _executable(q, now, False)
+            }
+            if self.stats is not None and "Stats A" in ages and "Stats B" in ages:
                 stats = self.stats.tolist()
             if any(not self._fresh(k, now) for k in ("ESPN", "Stats A", "Stats B", "Kalshi")):
                 reason = "Missing or stale feed"
@@ -578,6 +582,8 @@ class Fight:
         s = self.state(now, include_vision=False)
         q = s["market"].get(side)
         if not q:
+            if self.start is None and side in self.quotes:
+                raise ValueError("No fresh, active two-sided market")
             raise ValueError("No quote to trade against")
         n, sec = s["n"], s["seconds"]
         clock = f"R{n} {int(max(0, n * 300 - sec)) // 60}:{int(max(0, n * 300 - sec)) % 60:02d}"
@@ -599,10 +605,6 @@ class Fight:
                 "text": paper.reason_text(row["p"], price, edge, source),
             }
         else:
-            if self.start is None and (
-                not self._fresh("Kalshi", now) or not _executable(self.quotes[side], now, False)
-            ):
-                raise ValueError("No fresh, active two-sided market")
             price = q["bid"]
             reason = {"list": None, "model_p": s["p"][side], "price": price, "text": "Manual " + source}
         ticker = self.market_tickers().get(side)
