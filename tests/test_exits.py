@@ -197,3 +197,13 @@ def test_answers_survive_while_another_fight_lacks_its_cache(footage):
     away.rename(cache)
     server.fight = ufc_ringside.contact_session(exits=True)
     assert call(server, "/next", {})[1]["done"] == 2
+
+
+def test_contact_video_uses_the_whole_encoded_fight_id(tmp_path):
+    video = tmp_path / "fight.mp4"
+    video.write_bytes(b"correct")
+    fights = {"card #2": {"path": video}}
+    server = SimpleNamespace(
+        host="127.0.0.1:0", fight=SimpleNamespace(contact=True, key="contact", fights=fights)
+    )
+    assert call(server, "/video?card%20%232") == (200, b"correct")
