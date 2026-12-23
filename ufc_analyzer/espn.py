@@ -12,6 +12,7 @@ SCOREBOARD_URL = "https://site.api.espn.com/apis/site/v2/sports/mma/ufc/scoreboa
 ODDS_URL = (
     "https://sports.core.api.espn.com/v2/sports/mma/leagues/ufc/events/{event}/competitions/{fight}/odds"
 )
+WITHDRAWN = ("STATUS_CANCELED", "STATUS_CANCELLED", "STATUS_POSTPONED")
 CARD_COLUMNS = ["event_id", "event", "fight_id", "start", "weight_class", "fighter_1", "fighter_2", "id_1", "id_2",
                 "state", "bout_order"]  # fmt: skip
 
@@ -53,7 +54,17 @@ def parse_card(scoreboard: dict) -> pd.DataFrame:
         ):
             print(f"ESPN skipped incomplete event {event.get('name', '')!r} (ID {event_id!r})")
             continue
+        event_status = (event.get("status") or {}).get("type") or {}
+        if event_status.get("name") in WITHDRAWN:
+            continue
         for order, comp in enumerate(competitions):
+            status = comp.get("status", {}).get("type", {})
+            if status.get("name") in WITHDRAWN:
+                continue
+            state = status.get("state", "")
+            # A partial scoreboard may list only the remaining bouts of a live card.
+            if state == "pre":
+                state = event_status.get("state", state)
             fighters = sorted(comp["competitors"], key=lambda c: c.get("order", 0))
             ids = [str(c.get("id") or "").strip() or None for c in fighters]
             rows.append(
@@ -67,7 +78,7 @@ def parse_card(scoreboard: dict) -> pd.DataFrame:
                     "fighter_2": fighters[1]["athlete"]["displayName"],
                     "id_1": ids[0],
                     "id_2": ids[1],
-                    "state": comp.get("status", {}).get("type", {}).get("state", ""),
+                    "state": state,
                     "bout_order": order,
                 }
             )
