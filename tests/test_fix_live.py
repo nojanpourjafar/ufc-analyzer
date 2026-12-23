@@ -467,7 +467,14 @@ def test_bad_event_title_never_appends_a_rejected_pick(tmp_path, monkeypatch, mo
 
 @pytest.mark.parametrize("status", [None, {}, {"type": None}])
 def test_event_without_a_status_keeps_its_bouts(status):
-    sides = [{"id": i, "order": int(i), "athlete": {"displayName": n}} for i, n in (("1", "Ann"), ("2", "Bo"))]
-    bout = {"id": "5", "date": "2027-01-01T00:00Z", "status": {"type": {"state": "pre"}}, "competitors": sides}
+    sides = [
+        {"id": i, "order": int(i), "athlete": {"displayName": n}} for i, n in (("1", "Ann"), ("2", "Bo"))
+    ]
+    bout = {
+        "id": "5",
+        "date": "2027-01-01T00:00Z",
+        "status": {"type": {"state": "pre"}},
+        "competitors": sides,
+    }
     event = {"id": "1", "name": "UFC", "date": "2027-01-01T00:00Z", "status": status, "competitions": [bout]}
     assert espn.parse_card({"events": [event]})["state"].tolist() == ["pre"]
