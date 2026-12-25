@@ -216,6 +216,36 @@ The grid uses 0, 5, 10, 15, 20, 30, 45, 60 and 90 seconds total additional delay
 
 The [July 2026 general fee schedule](https://kalshi.com/docs/kalshi-fee-schedule.pdf) gives the one-contract taker fee as 0.07 × price × (1 − price), rounded up to a cent. Verify effective series terms for each period before financial interpretation. ROI divides net P&L by debit including fees. Drawdown follows entry order. Net P&L and paired forecast errors use 3,000 event-day block resamples. Negative paired error favors the model. Intervals are descriptive, with no multiple-comparison adjustment. No positive finding is claimed.
 
+## Record a fight night
+
+For Saturday 16 January 2027 (first bout 17:00 Eastern). This saves the public ESPN and Kalshi feeds. It places no orders and needs no keys.
+
+1. The day before, and again that afternoon, plug in the charger, join Wi-Fi and run:
+
+   ```sh
+   cd ~/Desktop/Projects/ufc-analyzer
+   .venv/bin/python scripts/ufc_record.py --check
+   ```
+
+   The last line says `READY` or `NOT READY:` with what to fix. It takes under a minute. Read the `card:` line too: it must name the card you mean.
+2. Any time that afternoon, start the recorder and leave the window open:
+
+   ```sh
+   cd ~/Desktop/Projects/ufc-analyzer
+   caffeinate -is .venv/bin/python scripts/ufc_record.py
+   ```
+
+3. Keep the charger in and the **lid open** until the command returns, about 10 minutes after the last bout. A closed lid sleeps the Mac and loses that stretch.
+4. While it runs: `WARNING: nothing received from ESPN` (or `Kalshi`) means check the Wi-Fi; if only one is named, that site is probably down and the other is still being saved. `PAUSED` means free some disk space. Leave it running in both cases. If the window closes or the Mac restarts, run step 2 again; it continues the same file. If it then says `cannot reach the schedule`, stop it with Ctrl-C and add `--event 600062421 --date 2027-01-16T22:00Z` to the command, which starts without the schedule.
+5. The next morning:
+
+   ```sh
+   cd ~/Desktop/Projects/ufc-analyzer
+   .venv/bin/python scripts/ufc_record_check.py data/recordings/card-600062421.sqlite
+   ```
+
+   It reports whether fighter statistics moved during rounds, how late they were, which plays could be put on a fighter, and any gaps. It scores no forecast.
+
 ## Capture and inspect read-only feeds
 
 ```sh
@@ -362,9 +392,9 @@ Given a fight video it follows both fighters, finds where they are in contact, e
 Code in `ufc_analyzer/vision/`, with fixed data types between stages:
 
 1. **Decode** frames at one sample per second. Inside each live stretch of a round the first sample is 3 s in and the regular one-per-second grid starts at 6 s, so the first seconds of every round are sampled sparsely.
-2. **Pose and tracking:** a generic pretrained person and pose detector (RTMO-s, Apache-2.0) finds bodies and joints; a tracker keeps each fighter's identity across frames and camera cuts. Nothing pretrained knows about fighting; ImageNet features are banned from every fighting model.
+2. **Pose and tracking:** a generic pretrained person and pose detector (RTMO-s, Apache-2.0) finds bodies and joints; a tracker keeps each fighter's identity across frames and camera cuts. In recorded footage, each fighter's shorts colours are also learned over the whole fight, later frames included, to name whoever shows after a cut; this does not work live. Nothing pretrained knows about fighting; ImageNet features are banned from every fighting model.
 3. **Contact region:** when fighters touch, skeletons stop being reliable, so a clinch or ground exchange is tracked as one shared region.
-4. **Position and control model:** regularised logistic regression on symmetric geometry, motion and pose features, labelled apart, clinch, ground, back or scramble, plus who is in control. Control gives no answer (it abstains) when identity is lost in contact, when two fighters tie exactly, or when confidence is under the tuned threshold; unanswered windows count against coverage, never as correct. Swapping fighters A and B swaps the output exactly (tested).
+4. **Position and control model:** regularised logistic regression on symmetric geometry, motion, pose and shorts-visibility features, labelled apart, clinch, ground, back or scramble, plus who is in control. Control gives no answer (it abstains) when identity is lost in contact and neither fighter's shorts can be recognised, when two fighters tie exactly, or when confidence is under the tuned threshold; unanswered windows count against coverage, never as correct. Swapping fighters A and B swaps the output exactly (tested).
 5. **Danger:** separate heads for "this position allows a submission" and "an attempt is happening", over a 30 second horizon.
 6. **Fight state:** win chances and momentum (change in win chance over 60 active seconds). Video is not used here yet; this is still the round model.
 7. **Paper trading:** decisions against market prices, settled at the result in a persisted paper ledger. No real money.

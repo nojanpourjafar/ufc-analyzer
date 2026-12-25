@@ -13,7 +13,7 @@ State on 2026-12-21. Hand labels are in progress and the pilot minimums are unme
 Judged by hand from the video, in 3-second time windows.
 
 - position: apart, clinch, ground, back, scramble.
-- control: the fighter in the dominant spot (top on the ground, the one behind on the back), or none. "Unclear" is its own answer and is left out of training. Lost identity forces control to none. At prediction time control also abstains (no answer) on an exact tie between the two fighters; an abstention counts against coverage, never as correct.
+- control: the fighter in the dominant spot (top on the ground, the one behind on the back), or none. "Unclear" is its own answer and is left out of training. A window whose fighters cannot be told apart is labeled none. At prediction time control abstains (no answer) when identity is lost and neither fighter's shorts can be recognised, or on an exact tie between the two fighters; an abstention counts against coverage, never as correct.
 - Submission marks (attempt, attacker, type) for the danger stage.
 
 Source trust, highest first:
@@ -48,7 +48,7 @@ Every row records its source.
 
 ## Retraining
 
-Use caches built by the current tracker (`TRACKER_VERSION` in `ufc_analyzer/vision/pipeline.py`, 12 now; a cache from another version is never read, so rebuild every fight's cache with `scripts/ufc_fightvision.py cache FIGHT_ID` after an upgrade) and enough labeled windows to meet the pilot minimums. Each live stretch is sampled at 3 s, then once per second from 6 s until the final two seconds. If the reviewed boxes come later, the offline cache uses their appearance to identify fighters in earlier frames and restarts tracking at the reviewed frame. Unidentified contact still supplies position evidence and counts as a control abstention.
+Use caches built by the current tracker (`TRACKER_VERSION` in `ufc_analyzer/vision/pipeline.py`, 13 now; a cache from another version is never read, so rebuild every fight's cache with `scripts/ufc_fightvision.py cache FIGHT_ID` after an upgrade) and enough labeled windows to meet the pilot minimums. Each live stretch is sampled at 3 s, then once per second from 6 s until the final two seconds. If the reviewed boxes come later, the offline cache uses their appearance to identify fighters in earlier frames and restarts tracking at the reviewed frame. Unidentified contact still supplies position evidence and counts as a control abstention.
 
 Run preflight before rebuilding caches or training. It reads only the index and frozen audit and lists every window with no scheduled sample in the four seconds ending at its label time. The cache command also checks this automatically when an audit exists. Passing verifies timing only. Decode errors or excluded shots can still leave a window unscored and withhold a verdict.
 

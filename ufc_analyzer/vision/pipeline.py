@@ -15,12 +15,13 @@ import numpy as np
 
 from .contact_features import SAMPLE_SECONDS
 from .dataset import file_hash
+from .identity import opening, references, shown
 from .pose import PoseTracker
 from .stages import DangerModel, Perceiver, StateModel, Tracker, scene
 from .types import Body, ContactRegion, Frame, Tracks
 
 # Bump when pose assignment, broadcast filtering or sampling changes.
-TRACKER_VERSION = 12
+TRACKER_VERSION = 13
 POSE_ROW = np.dtype(
     [
         ("t", "f8"),
@@ -30,6 +31,7 @@ POSE_ROW = np.dtype(
         ("since", "f8"),
         ("members", "u1"),
         ("identity", "i1", (2,)),
+        ("shown", "f4", (2,)),
         ("boxes", "f8", (2, 4)),
         ("confidence", "f8", (2,)),
         ("joints", "f4", (2, 17, 3)),
@@ -82,6 +84,7 @@ def _pack(tracks, dropped, contact=None):
         row["contact"] = region.box
         row["since"], row["members"] = region.since, region.members
         row["identity"] = region.identity or (-1, -1)
+        row["shown"] = region.shown
     elif contact is not None:
         row["contact"] = contact
         row["since"], row["members"], row["identity"] = tracks.t, 2, -1
@@ -105,6 +108,7 @@ def _unpack(row):
             float(row["since"]),
             int(row["members"]),
             None if identity[0] < 0 else identity,
+            tuple(row["shown"].tolist()),
         )
     return Tracks(float(row["t"]), bodies, bool(row["cut"]), contact)
 
@@ -287,7 +291,7 @@ def cache_rounds(item, source, model):
     path.parent.mkdir(parents=True, exist_ok=True)
     tracker = PoseTracker(item["boxes"], model)
     cap = cv2.VideoCapture(str(source))
-    rows, excluded = [], []
+    rows, excluded, samples, seeds = [], [], [], [None, None]
 
     def read_frame(t):
         if shutil.disk_usage(path.parent).free < 12 * 2**30:
@@ -314,14 +318,21 @@ def cache_rounds(item, source, model):
             elif t == seed and times[0] < seed:
                 tracker = PoseTracker(item["boxes"], model)
             tracks = tracker.update_live(frame, item["live"])
+            if t == seed:
+                seeds = opening(frame.image, getattr(tracker, "people", ()), item["boxes"])
             if tracks is None:
                 excluded.append(t)
             else:
                 rows.append(_pack(tracks, round(t * rate) - len(rows)))
+                samples.append(getattr(tracker, "seen", []))
     finally:
         cap.release()
     if not rows:
         raise ValueError("No live samples")
+    if refs := references(seeds, samples):
+        for row, sample in zip(rows, samples):
+            if row["contact"][2] > 0 and any(found := shown(sample, refs)):
+                row["shown"] = found
     _save_cache(
         path,
         key,
