@@ -173,7 +173,7 @@ function renderBasis(){
   const m=d.model,history=" · Elo "+d.history.join(" / ");
   if(!m)return show("basis",(d.through?"Win forecast after R"+d.through:"Pre-fight Elo")+history);
   const flag=document.createElement("span");flag.className="attention";
-  flag.textContent=m.winner==="shipped"?" · Earlier model: "+m.why:"";
+  flag.textContent=m.why&&m.why!=="no completed round"?" · "+(m.winner==="shipped"?"Earlier model: ":"")+m.why:"";
   const day=m.history_through?" · History through "+new Date(m.history_through).toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric",timeZone:"UTC"}):"";
   $("basis").replaceChildren("Win forecast · "+(m.winner==="elo"?"Pre-fight Elo":"After round "+d.through),flag,history+day);
 }

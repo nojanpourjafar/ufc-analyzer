@@ -53,10 +53,15 @@ def model(winner, why="", through="2026-12-12"):
             "Win forecast · Pre-fight Elo · Elo 1 / 2",
             "",
         ),
+        (
+            {"through": 1, **model("combined", "round 2 totals were missed", None)},
+            "Win forecast · After round 1 · round 2 totals were missed · Elo 1 / 2",
+            " · round 2 totals were missed",
+        ),
         ({}, "Win forecast after R1 · Elo 1 / 2", ""),
         ({"through": 0}, "Pre-fight Elo · Elo 1 / 2", ""),
     ],
-    ids=["combined", "shipped", "elo", "old-recording", "old-recording-pre-fight"],
+    ids=["combined", "shipped", "elo", "missed-round", "old-recording", "old-recording-pre-fight"],
 )
 def test_forecast_line(extra, text, flag):
     assert basis({"history": [1, 2], **extra}) == [text, flag]

@@ -39,15 +39,24 @@ def load_weights(path=None):
     w = json.loads(path.read_text())
     try:
         both = w["combined"]
-        heads = [(w, "win", WIN_NAMES), (both, "win", COMBINED_NAMES), (both, "judge", JUDGE_NAMES)]
+        context = 16  # len(c) from features()
+        method = len(WIN_NAMES) + context
+        heads = [
+            (w["win"], len(WIN_NAMES)),
+            (w["sub"], method),
+            (w["ko"], method),
+            (w["timing"], context + 4),  # inplay_training.hazard_features
+            (both["win"], len(COMBINED_NAMES)),
+            (both["judge"], len(JUDGE_NAMES)),
+        ]
         ok = (
             w["version"] == VERSION
             and w["features"] == list(WIN_NAMES)
             and both["features"] == list(COMBINED_NAMES)
             and both["judge_features"] == list(JUDGE_NAMES)
-            and all(len(o[k]) == len(names) and np.isfinite(o[k]).all() for o, k, names in heads)
+            and all(np.shape(v) == (size,) and np.isfinite(v).all() for v, size in heads)
         )
-    except (KeyError, TypeError):
+    except (KeyError, TypeError, ValueError):
         ok = False
     if not ok:
         raise ValueError(f"{path} does not match this code: run python scripts/ufc_inplay.py train")
