@@ -6,7 +6,7 @@ import pytest
 
 from ufc_analyzer.backtest import walk_forward
 from ufc_analyzer.features import FEATURES
-from ufc_analyzer.model import fit, predict, walk_forward_model
+from ufc_analyzer.model import PREFIGHT_L2, fit, predict, walk_forward_model
 
 
 @pytest.fixture
@@ -43,7 +43,7 @@ def test_model_fold_matches_fit_on_only_prior_decisive_rows(fights, year):
     dates = fights["date"]
     held_out = dates.dt.year == year
     history = (dates < pd.Timestamp(year, 1, 1)) & (fights["result"] != 0.5)
-    prior_fit = fit(features.loc[history].to_numpy(), fights.loc[history, "result"].to_numpy())
+    prior_fit = fit(features.loc[history].to_numpy(), fights.loc[history, "result"].to_numpy(), PREFIGHT_L2)
     expected = predict(prior_fit, features.loc[held_out].to_numpy())
     actual = walk_forward_model(fights, features, first_year=2020)
     np.testing.assert_allclose(actual[held_out], expected)

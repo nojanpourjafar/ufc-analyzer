@@ -9,15 +9,14 @@ import difflib
 import sys
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ufc_analyzer.backtest import live_k
 from ufc_analyzer.data import load_tables
-from ufc_analyzer.features import FEATURES, build_features
-from ufc_analyzer.model import fit, predict
+from ufc_analyzer.features import build_features
+from ufc_analyzer.model import fit_prefight, matchup
 
 
 def resolve(name: str, hist) -> str:
@@ -67,10 +66,10 @@ def main() -> None:
     if f1 == f2:
         sys.exit("Pick two different fighters.")
     decisive = (fights["result"] != 0.5).to_numpy()
-    model = fit(X[FEATURES].to_numpy(float)[decisive], fights["result"].to_numpy()[decisive])
+    model = fit_prefight(X, fights["result"])
 
-    row = hist.features(f1, f2, today)
-    p1 = float(predict(model, np.array([[row[f] for f in FEATURES]], dtype=float))[0])
+    p1, _, swapped = matchup(model, hist, f1, f2, today)
+    p1 = 1 - p1 if swapped else p1
     p_elo = hist.elo.win_prob(f1, f2)
 
     s1, s2 = hist.side(f1, today), hist.side(f2, today)
@@ -96,7 +95,7 @@ def main() -> None:
         print(f"  {label:<26} {a:>8} {b:>8}")
     print(
         f"\n  Trained on {int(decisive.sum())} fights through {fights['date'].max():%Y-%m-%d}. "
-        "Backtested accuracy is about 61%; bookmakers do better."
+        "Backtested accuracy is about 62%; bookmakers do better."
     )
 
 

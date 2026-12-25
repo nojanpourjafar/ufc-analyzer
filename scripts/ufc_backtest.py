@@ -25,8 +25,8 @@ from ufc_analyzer.evaluate import (
     log_loss,
     paired_bootstrap,
 )
-from ufc_analyzer.features import FEATURES, build_features
-from ufc_analyzer.model import coefficients, fit
+from ufc_analyzer.features import build_features
+from ufc_analyzer.model import coefficients, fit_prefight
 from ufc_analyzer.vision.danger import write_atomic
 
 
@@ -106,8 +106,7 @@ def main() -> None:
     fights = tables["fights"]
     k = live_k(fights)
     X, hist = build_features(fights, tables["fight_stats"], tables["fighters"], k)
-    decisive = (fights["result"] != 0.5).to_numpy()
-    model = fit(X[FEATURES].to_numpy(float)[decisive], fights["result"].to_numpy()[decisive])
+    model = fit_prefight(X, fights["result"])
     print(
         "\n5) Model trained on every fight so far; what it weighs most (log-odds per standard deviation, fighter_a minus fighter_b):"
     )

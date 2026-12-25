@@ -5,6 +5,9 @@ import pandas as pd
 import pytest
 
 from ufc_analyzer import prefight_study as study
+from ufc_analyzer.backtest import live_k
+from ufc_analyzer.features import build_features
+from ufc_analyzer.model import walk_forward_model
 
 NAMES = [f"F{i:02d}" for i in range(12)]
 
@@ -79,7 +82,16 @@ def swap_corners(tables):
     return tables | {"fights": fights.assign(result=1 - fights["result"])}
 
 
-def test_base_spec_is_the_shipped_model():
+def test_frozen_spec_is_the_product_model():
+    tables = make_tables()
+    fights = tables["fights"]
+    x, _ = build_features(fights, tables["fight_stats"], tables["fighters"], live_k(fights))
+    np.testing.assert_allclose(
+        study.prefight_probs(tables, 2008), walk_forward_model(fights, x, 2008), rtol=1e-12, equal_nan=True
+    )
+
+
+def test_base_spec_is_the_replaced_model():
     tables = make_tables()
     np.testing.assert_allclose(
         study.probs(tables, study.Spec(), 2008), study.current_probs(tables, 2008), equal_nan=True

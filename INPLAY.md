@@ -109,13 +109,15 @@ Since 2026-12-24 the winner forecast after a completed round uses the combined m
 
 When the combined model lacks an input it does not fill in zeros. It uses the earlier 22-input model and names the reason in the state under `model`: no pre-fight forecast (unknown or ambiguous name, or missing `ufc_fetch.py` tables), or round strike detail missing (a feed field absent, or head, body and leg not adding up to the landed total). Live stats that show no strike thrown by either fighter in a round are treated as not yet updated. `state.model.history_through` is the last card the pre-fight fit read, so run `ufc_fetch.py` before a live card. The static replay export marks frames from the earlier model.
 
+**Pre-fight input changed on 2026-12-25.** The combined winner weights were refitted on the new pre-fight model's logit (same rows, years before 2026). On 2010–2021, new against old logit inside the combined model, 7,095 rows: Brier 0.1698 → 0.1691, difference −0.0007 [−0.0014, +0.0001]; log loss −0.0016 [−0.0035, +0.0002]. No clear gain overall. One check on 2022–2025 (`scripts/ufc_prior_study.py --final`): Brier 0.1695 → 0.1688, log loss −0.0015 [−0.0042, +0.0014]; 2026: 0.1780 → 0.1779. It is not worse, but this is not a shown gain. I kept it so the site and the live model share one pre-fight model. The table below uses the new logit.
+
 | Winner model against the earlier one, rows after completed rounds | Brier | Log loss difference, 95% event-day interval |
 |---|---:|---:|
-| 2022–2025 (second look) | 0.1766 → 0.1695 | −0.0180 [−0.0259, −0.0098] |
-| 2026, all 706 rows (retrospective) | 0.1894 → 0.1780 | −0.0281 [−0.0478, −0.0105] |
-| 266 Kalshi fights, 532 rows, 15 s delay (retrospective) | 0.2026 → 0.1963 (midpoint 0.1802) | against the midpoint: +0.0426 [+0.0026, +0.0828] |
+| 2022–2025 (third look) | 0.1766 → 0.1688 | −0.0195 [−0.0279, −0.0109] |
+| 2026, all 706 rows (retrospective) | 0.1894 → 0.1779 | −0.0287 [−0.0496, −0.0098] |
+| 266 Kalshi fights, 532 rows, 15 s delay (retrospective) | 0.2026 → 0.1954 (midpoint 0.1802) | against the midpoint: +0.0401 [+0.0021, +0.0784] |
 
-**Kalshi is still better.** On the same 532 rows the Brier gap to the midpoint is +0.0161 [−0.0015, +0.0338]. The paper result was +$2.28 [−7.47, +12.16] on 186 entries, which cannot be told apart from zero. These years had all been looked at before. **There is no evidence of an edge.**
+**Kalshi is still better.** On the same 532 rows the Brier gap to the midpoint is +0.0151 [−0.0018, +0.0319]. The paper result was +$0.64 [−8.41, +10.38] on 183 entries, which cannot be told apart from zero. These years had all been looked at before. **There is no evidence of an edge.**
 
 - Most of the gain comes from the round features. The pre-fight logit adds −0.0068 log loss on 2022–2025, but its extra gain on 2026 is not shown (−0.0041 [−0.0152, +0.0070]).
 - 2022–2025 had already been looked at once for each part, so only unseen fights are a clean test.
@@ -333,7 +335,7 @@ Operational detail that used to sit in the README, kept whole.
 Ringside updates each fighter's chance to win, how the fight might end and the submission risk while it is going on. This is a replay of Gaethje vs Pimblett; the model only sees what had happened up to the cursor. **[Replay it yourself](https://nojanpourjafar.github.io/ufc-analyzer/ringside.html)** or [train and run it locally](INPLAY.md).
 
 - **Trained on** 11,164 completed rounds from 5,903 fights. After round one it picked the winner in 65.4% of 373 fights from 2026.
-- **The model lost to Kalshi in [historical replay](INPLAY.md#frozen-winner-experiment--2026-retrospective).** Across 266 fights, the market midpoint scored 0.1802 Brier against the model’s 0.2026. Paper trades lost $5.23 on $77.23. That was the earlier model. The [combined model](INPLAY.md#winner-model) scores 0.1963 on the same rows: Kalshi is still better, its paper result (+$2.28 [−7.47, +12.16]) cannot be told apart from zero, these years had been looked at before, and there is no evidence of an edge.
+- **The model lost to Kalshi in [historical replay](INPLAY.md#frozen-winner-experiment--2026-retrospective).** Across 266 fights, the market midpoint scored 0.1802 Brier against the model’s 0.2026. Paper trades lost $5.23 on $77.23. That was the earlier model. The [combined model](INPLAY.md#winner-model) scores 0.1954 on the same rows: Kalshi is still better, its paper result (+$0.64 [−8.41, +10.38]) cannot be told apart from zero, these years had been looked at before, and there is no evidence of an edge.
 - **Video is still in progress.** The video pipeline below runs end to end but its models are untrained, so video does not affect these odds.
 
 

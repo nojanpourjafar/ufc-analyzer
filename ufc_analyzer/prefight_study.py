@@ -1,4 +1,7 @@
-"""Candidate pre-fight models, scored against the shipped one. Nothing here changes a shipped forecast.
+"""Candidate pre-fight models, scored against the 22-input one they were picked to replace.
+
+FROZEN, the winner, is what features.py and model.py now compute; this module rebuilds it and the
+rejected variants for the published comparison. Nothing here changes a forecast.
 
 Every feature comes from earlier dates (a card's fights are all described before any of them is applied),
 every fit uses earlier years only, and every column is odd under swapping the fighters, so the model
@@ -8,7 +11,7 @@ snapshot, not fight-night records.
 
 from __future__ import annotations
 
-from collections import defaultdict, deque
+from collections import defaultdict
 from dataclasses import dataclass, field
 from itertools import groupby
 
@@ -17,18 +20,29 @@ import pandas as pd
 from scipy.optimize import minimize
 
 from .backtest import live_k
-from .features import FEATURES, SIDE_FEATURES, FighterHistory, build_features, keyed_fights
-from .model import _sigmoid, fit, predict, walk_forward_model
+from .elo import Glicko, method_weight
+from .features import (
+    ADJUSTED_FEATURES,
+    GLICKO_FAST,
+    LAYOFF_FEATURES,
+    METHOD_ELO,
+    SIDE_FEATURES,
+    FighterHistory,
+    build_features,
+    keyed_fights,
+)
+from .model import PREFIGHT_L2, _sigmoid, fit, predict, walk_forward_model
 
 FIRST_YEAR = 1999
 BASE_HALFLIFE = 730.0  # the decay FighterHistory applies to stat totals
 HEAVY = {"Flyweight": -3, "Bantamweight": -2, "Featherweight": -1, "Lightweight": 0, "Welterweight": 1}
 HEAVY |= {"Middleweight": 2, "Light Heavyweight": 3, "Heavyweight": 4, "Strawweight": -4}
-ADJUSTED = ("sig_off", "sig_def", "td_off", "td_def", "ctrl")
+# The inputs and ridge of the model FROZEN replaced.
+BASE_FEATURES = ["elo_logit"] + [f"{name}_diff" for name in SIDE_FEATURES]
 
 
 class _History(FighterHistory):
-    """FighterHistory with another stat half-life, plus opponent-adjusted and career-shape totals."""
+    """FighterHistory with another stat half-life, plus career-shape totals."""
 
     def __init__(self, fighters, k, halflife=BASE_HALFLIFE):
         super().__init__(fighters, k)
@@ -39,25 +53,18 @@ class _History(FighterHistory):
             if "fighter_id" in fighters:
                 keys = fighters["fighter_id"].astype("string").fillna(keys)
             self.stance = dict(zip(keys, fighters["stance"]))
-        self.adj = defaultdict(lambda: dict.fromkeys([*ADJUSTED, "minutes"], 0.0))
         self.shape = defaultdict(lambda: {"opp": 0.0, "over": 0.0, "ko_losses": 0, "last_ko": 0, "sig": 0.0})
-        self.dates = defaultdict(lambda: deque(maxlen=6))
         self.weight = {}
 
     def extra(self, f, date, weight):
         """Per-fighter values beyond SIDE_FEATURES, read before the card is applied."""
         side = self.side(f, date)
-        adj, shape = self.adj[f], self.shape[f]
+        shape = self.shape[f]
         n = self.record[f]["fights"]
-        age, gap = side["age"], side["days_since_last"]
-        out = {f"adj_{key}": adj[key] / (adj["minutes"] + 15) for key in ADJUSTED}
-        out |= {
+        age = side["age"]
+        out = {
             "age_over31": max(age - 31, 0) if pd.notna(age) else np.nan,
             "age_over35": max(age - 35, 0) if pd.notna(age) else np.nan,
-            "log_gap": np.log1p(gap),
-            "gap_year": float(gap > 365),
-            "gap_two": float(gap > 730),
-            "busy": sum((date - d).days <= 365 for d in self.dates[f]),
             "opp_elo": shape["opp"] / (n + 3),
             "over": shape["over"] / (n + 3),
             "ko_losses": shape["ko_losses"],
@@ -72,7 +79,6 @@ class _History(FighterHistory):
     def apply(self, fight, stats_a, stats_b, weight):
         a, b, result, date = fight.fighter_a, fight.fighter_b, fight.result, fight.date
         minutes = fight.minutes
-        before = {f: self.side(f, date) for f in (a, b)}
         p = self.elo.win_prob(a, b)
         ratings = {f: self.elo.rating(f) for f in (a, b)}
         ko = isinstance(fight.method, str) and fight.method.startswith(("KO", "TKO"))
@@ -87,10 +93,7 @@ class _History(FighterHistory):
             shape["ko_losses"] += shape["last_ko"]
             if theirs is not None and pd.notna(theirs["sig_landed"]):
                 shape["sig"] += theirs["sig_landed"]
-            self.dates[me].append(date)
             self.weight[me] = weight
-        if stats_a is not None and stats_b is not None and minutes > 0:
-            self._adjust(a, b, before, stats_a, stats_b, minutes)
         if self.halflife != BASE_HALFLIFE:
             # update() decays by BASE_HALFLIFE; pre-scaling turns that into self.halflife.
             for f in (a, b):
@@ -100,25 +103,6 @@ class _History(FighterHistory):
                     for key in self.totals[f]:
                         self.totals[f][key] *= scale
         self.update(a, b, result, date, fight.method, minutes, stats_a, stats_b)
-
-    def _adjust(self, a, b, before, stats_a, stats_b, minutes):
-        """What each did minus what the opponent's earlier record said they usually allow (or do)."""
-        for me, other, mine, theirs in ((a, b, stats_a, stats_b), (b, a, stats_b, stats_a)):
-            opp = before[other]
-            expected = {
-                "sig_off": (mine["sig_landed"], opp["sig_absorbed_pm"] * minutes),
-                "sig_def": (opp["sig_landed_pm"] * minutes, theirs["sig_landed"]),
-                "td_off": (mine["td_landed"], (1 - opp["td_defence"]) * mine["td_attempted"]),
-                "td_def": (opp["td_per15"] * minutes / 15, theirs["td_landed"]),
-                "ctrl": ((mine["ctrl_sec"] - theirs["ctrl_sec"]) / 60, 0.0),
-            }
-            for key, (hi, lo) in expected.items():
-                if pd.notna(hi - lo):
-                    self.adj[me][key] += hi - lo
-            # Control counts more against an opponent who usually holds it.
-            if pd.notna(mine["ctrl_sec"]):
-                self.adj[me]["ctrl"] += opp["ctrl_share"] * minutes * 0.5
-            self.adj[me]["minutes"] += minutes
 
 
 @dataclass
@@ -202,14 +186,7 @@ def ratings(
         probs = [1 / (1 + 10 ** ((rating[b] - rating[a]) / 400)) for _, a, b, _, _ in day]
         out += [np.log(p / (1 - p)) for p in probs]
         for _, a, b, result, method in day:
-            method = str(method)
-            weight = (
-                finish
-                if method.startswith(("KO", "TKO", "Submission"))
-                else split
-                if "Split" in method
-                else 1
-            )
+            weight = method_weight(method, finish, split)
             shift = k * weight * (result - 1 / (1 + 10 ** ((rating[b] - rating[a]) / 400)))
             for f, sign in ((a, 1), (b, -1)):
                 rating[f] += sign * shift * (1 + newcomer / (1 + count[f]))
@@ -219,34 +196,16 @@ def ratings(
 
 
 def glicko(fights, start_rd=300.0, rd_per_day=4.0) -> np.ndarray:
-    """Pre-fight logit from Glicko-1: uncertain ratings move more and predict closer to even.
-
-    rd_per_day is the variance growth: rd^2 rises by rd_per_day^2 for every day without a fight.
-    """
-    q = np.log(10) / 400
+    """Pre-fight logit from Glicko-1 (see elo.Glicko)."""
+    model = Glicko(start_rd, rd_per_day)
     keyed = keyed_fights(fights)
-    rating, rd, last, out = defaultdict(lambda: 1500.0), {}, {}, []
-
-    def g(value):
-        return 1 / np.sqrt(1 + 3 * q**2 * value**2 / np.pi**2)
-
     rows = zip(keyed["date"].dt.normalize(), keyed["fighter_a"], keyed["fighter_b"], keyed["result"])
+    out = []
     for date, group in groupby(rows, lambda r: r[0]):
         day = list(group)
-        for f in {f for r in day for f in r[1:3]}:
-            days = (date - last[f]).days if f in last else 0
-            rd[f] = min(np.sqrt(rd.get(f, start_rd) ** 2 + rd_per_day**2 * days), start_rd)
-            last[f] = date
-        out += [q * g(np.hypot(rd[a], rd[b])) * (rating[a] - rating[b]) for _, a, b, _ in day]
+        out += [model.logit(a, b, date) for _, a, b, _ in day]
         for _, a, b, result in day:
-            new = {}
-            for me, other, score in ((a, b, result), (b, a, 1 - result)):
-                gv = g(rd[other])
-                e = 1 / (1 + 10 ** (-gv * (rating[me] - rating[other]) / 400))
-                precision = 1 / rd[me] ** 2 + q**2 * gv**2 * e * (1 - e)
-                new[me] = (rating[me] + q / precision * gv * (score - e), np.sqrt(1 / precision))
-            for f, (r, d) in new.items():
-                rating[f], rd[f] = r, d
+            model.update(a, b, result, date)
     return np.array(out)
 
 
@@ -254,12 +213,12 @@ def glicko(fights, start_rd=300.0, rd_per_day=4.0) -> np.ndarray:
 ELO_VARIANTS = {
     "k48": lambda f: ratings(f, k=48),
     "k160": lambda f: ratings(f, k=160),
-    "method": lambda f: ratings(f, finish=1.3, split=0.6),
+    "method": lambda f: ratings(f, **METHOD_ELO),
     "newcomer": lambda f: ratings(f, k=64, newcomer=2.0),
     "idle4y": lambda f: ratings(f, idle_halflife=1461),
     "idle2y": lambda f: ratings(f, idle_halflife=730),
     "glicko": lambda f: glicko(f),
-    "glicko_fast": lambda f: glicko(f, start_rd=350, rd_per_day=7),
+    "glicko_fast": lambda f: glicko(f, **GLICKO_FAST),
 }
 
 
@@ -315,8 +274,8 @@ def _diffs(*names):
 
 BLOCKS = {
     "age": _diffs("age_over31", "age_over35"),
-    "layoff": _diffs("log_gap", "gap_year", "gap_two", "busy"),
-    "oppadj": _diffs(*(f"adj_{key}" for key in ADJUSTED)),
+    "layoff": _diffs(*LAYOFF_FEATURES),
+    "oppadj": _diffs(*ADJUSTED_FEATURES),
     "schedule": _diffs("opp_elo", "over"),
     "damage": _diffs("ko_losses", "last_ko", "wear"),
     "stance": _diffs("southpaw"),
@@ -438,14 +397,14 @@ def probs(tables, spec, first_year=FIRST_YEAR) -> np.ndarray:
 
 
 def current_probs(tables, first_year=FIRST_YEAR) -> np.ndarray:
-    """The shipped pre-fight model, as inplay_prefight.prefight_logits fits it."""
+    """The 22-input, ridge-5 model that FROZEN replaced."""
     fights = tables["fights"]
     x, _ = build_features(fights, tables["fight_stats"], tables["fighters"], live_k(fights))
-    return walk_forward_model(fights, x[FEATURES], first_year)
+    return walk_forward_model(fights, x, first_year, BASE_FEATURES, l2=5.0)
 
 
 # Picked on 2010-2021: layoff and opponent-adjusted rates, two more ratings, a stronger ridge.
-FROZEN = Spec(blocks=("layoff", "oppadj"), elo=("glicko_fast", "method"), l2=50)
+FROZEN = Spec(blocks=("layoff", "oppadj"), elo=("glicko_fast", "method"), l2=PREFIGHT_L2)
 
 
 def prefight_probs(tables, first_year=FIRST_YEAR) -> np.ndarray:

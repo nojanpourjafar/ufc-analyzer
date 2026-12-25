@@ -182,8 +182,8 @@ def test_case_study_discloses_profile_sensitivity():
     html = site.about_page(run_backtest(_tables(), first_year=2008))
     assert "nothing from the future leaks in" not in html
     assert "current profiles" in html and "chose features after" in html
-    assert "without profiles" in html and "0.65395" in html and "0.66384" in html
-    assert "7,620" in html and "MODEL_CARD.md" in html
+    assert "without profiles" in html and "0.64754" in html and "0.65816" in html
+    assert "7,632" in html and "MODEL_CARD.md" in html
 
 
 def test_record_keeps_version_and_time_per_pick():

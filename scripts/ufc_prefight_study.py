@@ -1,4 +1,4 @@
-"""Score pre-fight model variants on 2010-2021 against the shipped model. Prints tables and writes nothing."""
+"""Score pre-fight model variants on 2010-2021 against the 22-input model. Prints tables and writes nothing."""
 
 import argparse
 import sys

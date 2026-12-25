@@ -11,11 +11,12 @@ import pandas as pd
 
 from .backtest import live_k
 from .data import load_tables
-from .features import FEATURES, build_features
+from .features import build_features
 from .inplay import beta
 from .inplay_history import dataset
 from .market import name_key
-from .model import _sigmoid, fit, predict, walk_forward_model
+from .model import _sigmoid, fit_prefight, walk_forward_model
+from .model import matchup as model_matchup
 
 # The first round-level rows are from 1999; results from 1993-98 train that first fit.
 FIRST_YEAR = 1999
@@ -85,12 +86,10 @@ def matchup(cutoff, day, a, b, *, exact=False, data_dir="data"):
         if len(found) != 1:
             raise ValueError(f"{'ambiguous' if found else 'unknown'} fighter {name}")
         pair.append(next(iter(found.items())))
-    swapped = pair[0][1] > pair[1][1]  # training rows are in name order
-    (first, _), (second, _) = pair[::-1] if swapped else pair
-    train = ((past.date.dt.year < day.year) & (past.result != 0.5)).to_numpy()
-    model = fit(X[FEATURES].to_numpy(float)[train], past.result.to_numpy(float)[train])
-    row = hist.features(first, second, day)
-    z = float(_logit(predict(model, [[row[f] for f in FEATURES]]))[0])
+    year = past.date.dt.year.to_numpy()
+    model = fit_prefight(X, past.result.to_numpy(float), year < day.year)
+    p, _, swapped = model_matchup(model, hist, pair[0][0], pair[1][0], day)
+    z = float(_logit(p))
     return (-z if swapped else z), str(past.date.max().date())
 
 

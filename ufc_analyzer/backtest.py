@@ -9,7 +9,7 @@ import pandas as pd
 
 from ufc_analyzer.elo import run_elo
 from ufc_analyzer.evaluate import log_loss
-from ufc_analyzer.features import FEATURES, build_features, keyed_fights
+from ufc_analyzer.features import build_features, keyed_fights
 from ufc_analyzer.market import attach_odds, paper_bets
 from ufc_analyzer.model import walk_forward_model
 
@@ -73,7 +73,7 @@ def run_backtest(
     fights = tables["fights"]
     k = live_k(fights, first_year)
     X, _ = build_features(fights, tables["fight_stats"], tables["fighters"], k)
-    p_model = walk_forward_model(fights, X[FEATURES], first_year)
+    p_model = walk_forward_model(fights, X, first_year)
     elo = walk_forward(fights, first_year=first_year)
 
     keep = (fights["date"].dt.year >= first_year) & (fights["result"] != 0.5)
