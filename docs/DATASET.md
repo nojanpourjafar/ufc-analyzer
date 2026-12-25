@@ -13,7 +13,7 @@ State on 2026-12-21. Hand labels are in progress and the pilot minimums are unme
 Judged by hand from the video, in 3-second time windows.
 
 - position: apart, clinch, ground, back, scramble.
-- control: the fighter in the dominant spot (top on the ground, the one behind on the back), or none. "Unclear" is its own answer and is left out of training. Lost identity forces control to none. At prediction time control also abstains (no answer) on an exact tie between the two fighters; an abstention counts against coverage, never as correct.
+- control: the fighter in the dominant spot (top on the ground, the one behind on the back), or none. "Unclear" is its own answer and is left out of training. A window whose fighters cannot be told apart is labeled none. At prediction time control abstains (no answer) when identity is lost and neither fighter's shorts can be recognised, or on an exact tie between the two fighters; an abstention counts against coverage, never as correct.
 - Submission marks (attempt, attacker, type) for the danger stage.
 
 Source trust, highest first:
