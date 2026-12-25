@@ -2,10 +2,12 @@
 
 import argparse
 import fcntl
+import os
+import shutil
+import subprocess
 import sys
 import time
 from datetime import datetime
-from http.client import HTTPException
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -16,7 +18,7 @@ def first_card(retry):
     while True:
         try:
             return record.next_card()
-        except (OSError, HTTPException) as e:
+        except (*record.ERRORS, *record.SHAPE) as e:
             if not retry:
                 raise SystemExit(f"cannot reach the schedule: {e}") from None
             print(f"cannot reach the schedule ({type(e).__name__}), retrying in 30 s", flush=True)
@@ -26,6 +28,7 @@ def first_card(retry):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="say READY or what to fix (under a minute)")
     mode.add_argument("--next", action="store_true", help="print the next card and exit")
     mode.add_argument("--summary", type=Path, metavar="FILE", help="report coverage and gaps of a recording")
     mode.add_argument("--export", type=Path, metavar="FILE", help="write replay inputs from a recording")
@@ -45,6 +48,13 @@ def main():
     if args.export:
         print(*record.export(args.export), sep="\n")
         return
+    if args.check:
+        seen, problems = record.check(args.folder)
+        print(*seen, sep="\n")
+        if problems:
+            raise SystemExit("NOT READY: " + "; ".join(problems))
+        print("READY. Start the recorder, keep the charger in and the lid open.")
+        return
     if bool(args.event) != bool(args.date):
         p.error("--event and --date go together")
     if args.event:
@@ -63,6 +73,8 @@ def main():
         except OSError:
             raise SystemExit(f"another recorder is already writing {path}") from None
         print(f"Recording to {path}. Leave this running; Ctrl-C stops it and a rerun resumes.", flush=True)
+        if shutil.which("caffeinate"):  # keeps the Mac awake until this process ends
+            subprocess.Popen(["caffeinate", "-is", "-w", str(os.getpid())])
         recorder = record.Recorder(card, path, log=lambda text: print(text, flush=True))
         try:
             recorder.run(args.linger)

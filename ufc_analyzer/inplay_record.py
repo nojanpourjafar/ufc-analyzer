@@ -13,6 +13,7 @@ import hashlib
 import json
 import shutil
 import sqlite3
+import subprocess
 import time
 import zlib
 from collections import Counter
@@ -33,7 +34,7 @@ from .inplay_data import API, ESPN, SCHEDULE, stamp, timeline
 from .inplay_markets import FIELDS, contract_day, name_words, winner_pair
 
 FOLDER = ROOT / "recordings"
-FLOOR = 13 * 1024**3  # the floor inplay_data.py keeps
+FLOOR = 1024**3  # a whole card is about 10 MB, so only a nearly full disk is a reason to pause
 GAP = 2  # least seconds between batches
 RATE = 2  # most requests a second, averaged
 IDLE = 15  # seconds between batches with no bout in progress or just finished
@@ -46,6 +47,8 @@ LIMIT = 12 * 3600  # give up this long after the start (or a late restart)
 DISCOVER = f"{API}/markets?series_ticker=KXUFCFIGHT&status=open&limit=1000"
 ERRORS = (OSError, ValueError, HTTPException)
 SHAPE = (ValueError, TypeError, KeyError, IndexError, AttributeError)  # a feed changed its layout
+# What one batch can raise and the night must outlive: network, odd replies, the database.
+FAULTS = (*ERRORS, *SHAPE, sqlite3.Error, zlib.error, ArithmeticError, RuntimeError)
 
 
 def fetch(url):
@@ -98,22 +101,111 @@ def next_card(get=fetch, now=None):
     return {"id": str(event["id"]), "name": event["name"], "start": stamp(event["date"])}
 
 
+def power_source():
+    try:
+        return subprocess.run(
+            ["pmset", "-g", "batt"], capture_output=True, text=True, timeout=5, check=False
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def check(
+    folder,
+    get=fetch,
+    clock=time.time,
+    sleep=time.sleep,
+    free=shutil.disk_usage,
+    power=power_source,
+):
+    """Is this Mac ready to record the next card? Returns (what was seen, what to fix).
+
+    At most five GETs. The only file written is a probe in folder, removed again.
+    """
+    seen, problems = [], []
+    folder = Path(folder)
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        probe = folder / f".check-{int(clock())}.sqlite"
+        with closing(connect(probe)) as c, c:
+            c.execute("insert into responses(url) values('probe')")
+        probe.unlink()
+    except (OSError, sqlite3.Error) as e:
+        problems.append(f"cannot write in {folder} ({type(e).__name__}): check the folder's permissions")
+    where = folder if folder.is_dir() else Path.cwd()
+    space, need = free(where).free / 1024**3, FLOOR / 1024**3 + 1
+    seen.append(f"disk: {space:.1f} GiB free")
+    if space < need:
+        problems.append(f"free up disk space: {space:.1f} GiB free, {need:.0f} GiB needed")
+    if "AC Power" not in power():
+        problems.append("connect the charger")
+
+    def ask(what, url, read):
+        try:
+            return read(get(url))
+        except (*ERRORS, *SHAPE, StopIteration) as e:
+            problems.append(f"cannot read {what} ({type(e).__name__}: {e}): check the internet connection")
+        finally:
+            sleep(GAP)
+
+    try:
+        card = next_card(get, clock())
+    except (*ERRORS, *SHAPE) as e:
+        problems.append(f"cannot find the card on ESPN ({type(e).__name__}: {e}): check the internet")
+        return seen, problems
+    sleep(GAP)
+    when = datetime.fromtimestamp(card["start"]).astimezone()
+    away = (card["start"] - clock()) / 3600
+    seen.append(
+        f"card: {card['name']} (event {card['id']}), first bout {when:%a %d %b %Y %H:%M %Z}, "
+        + (f"in {away:.0f} h" if away > 0 else "started")
+    )
+
+    def bouts_of(body):
+        known = {}
+        read_bouts(next(e for e in json.loads(body)["events"] if str(e["id"]) == card["id"]), known)
+        return known
+
+    bouts = ask("the ESPN scoreboard", scoreboard_url(card["start"]), bouts_of)
+    if bouts is not None:
+        seen.append(f"ESPN scoreboard: {len(bouts)} bouts listed")
+        if not bouts:
+            problems.append("ESPN lists no bouts for this card yet: run the check again later")
+    if ask("ESPN fight data", ESPN + card["id"], json.loads) is not None:
+        seen.append("ESPN fight data: reached")
+    tickers = ask("Kalshi markets", DISCOVER, lambda body: card_markets(body, card["start"]))
+    if tickers is not None:
+        seen.append(f"Kalshi: {len(tickers)} winner markets open for this card's date")
+        if tickers:
+            book = f"{API}/markets/{min(tickers)}/orderbook"
+            if ask("a Kalshi order book", book, json.loads) is not None:
+                seen.append("Kalshi order book: reached")
+        elif away < 24:
+            problems.append("Kalshi lists no open markets for this card: open kalshi.com and confirm")
+    return seen, problems
+
+
 def read_bouts(event, known):
     """Merge one scoreboard event into the known bouts. A bout that vanishes is kept."""
     for bout in known.values():
         bout["listed"] = False
     for order, comp in enumerate(event["competitions"]):
-        people = comp.get("competitors") or []
-        names = [(p.get("athlete") or {}).get("displayName") for p in people]
-        status = comp["status"]["type"]
-        known[str(comp["id"])] = {
-            "ids": [str(p["id"]) for p in people],
-            "names": [n for n in names if n],
-            "state": "off" if status.get("name") in WITHDRAWN else status["state"],
-            "date": stamp(comp.get("date") or event["date"]),
-            "order": order,
-            "listed": True,
-        }
+        try:
+            people = comp.get("competitors") or []
+            names = [(p.get("athlete") or {}).get("displayName") for p in people]
+            status = comp["status"]["type"]
+            known[str(comp["id"])] = {
+                "ids": [str(p["id"]) for p in people],
+                "names": [n for n in names if n],
+                "state": "off" if status.get("name") in WITHDRAWN else status["state"],
+                "date": stamp(comp.get("date") or event["date"]),
+                "order": order,
+                "listed": True,
+            }
+        except SHAPE:
+            # One odd entry must not blind the whole scoreboard; what was known about it stays.
+            if isinstance(comp, dict) and str(comp.get("id")) in known:
+                known[str(comp["id"])]["listed"] = True
 
 
 def feed_urls(event_id, cid, bout):
@@ -151,6 +243,17 @@ def retry_after(error, now):
         return 0
 
 
+def card_markets(body, start):
+    """Ticker to YES label for the Kalshi markets dated on or beside the card's day."""
+    days = {datetime.fromtimestamp(start - h * 3600, timezone.utc).date() for h in (0, 12, 24)}
+    out = {}
+    for m in json.loads(body)["markets"]:
+        day = contract_day(m["event_ticker"])
+        if day and min(abs((day - d).days) for d in days) <= 1:
+            out[m["ticker"]] = m.get("yes_sub_title") or ""
+    return out
+
+
 class Recorder:
     def __init__(self, card, path, get=fetch, clock=time.time, sleep=time.sleep, log=print):
         self.card, self.path, self.get = card, Path(path), get
@@ -165,10 +268,15 @@ class Recorder:
         self.db = connect(self.path)
         for url, digest in self.db.execute("select url,hash from responses where error is null order by id"):
             self.hashes[url] = digest
-        # A restart must still ask for the books of markets that have closed since.
+        # A restart must still ask for the books of markets that have closed since, and must know
+        # the bouts even if the scoreboard is failing at that moment.
         for _, url, body in observations(self.path):
             if url.startswith(API + "/markets?"):
                 self.add_markets(body)
+            elif url.startswith(SCHEDULE):
+                self.add_scoreboard(body)
+        self.ended.clear()
+        self.heard = self.warned = self.clock()
 
     def one(self, url):
         try:
@@ -183,27 +291,25 @@ class Recorder:
         return url, received, None, body
 
     def save(self, results):
+        new = {}  # remembered only once the rows are committed
         with self.db:
             for url, received, error, body in sorted(results, key=lambda r: r[1]):
                 digest = packed = None
                 if body is not None:
                     digest = hashlib.sha256(body).hexdigest()
-                    if self.hashes.get(url) != digest:
+                    if new.get(url, self.hashes.get(url)) != digest:
                         packed = zlib.compress(body)
-                        self.hashes[url] = digest
+                        new[url] = digest
                 self.db.execute(
                     "insert into responses(received,url,error,hash,body) values(?,?,?,?,?)",
                     (received, url, error, digest, packed),
                 )
+        self.hashes.update(new)
         return {url: body for url, _, error, body in results if error is None}
 
     def add_markets(self, body):
-        days = {datetime.fromtimestamp(self.start - h * 3600, timezone.utc).date() for h in (0, 12, 24)}
         try:
-            for m in json.loads(body)["markets"]:
-                day = contract_day(m["event_ticker"])
-                if day and min(abs((day - d).days) for d in days) <= 1:
-                    self.tickers[m["ticker"]] = m.get("yes_sub_title") or ""
+            self.tickers.update(card_markets(body, self.start))
         except SHAPE as e:
             self.log(f"unreadable market list: {type(e).__name__}")
 
@@ -306,6 +412,8 @@ class Recorder:
                 batch = [u for u in batch if u not in books]
         results += pool.map(self.one, batch)
         found = self.save(results)
+        if found:
+            self.heard = self.clock()
         self.back_off(results)
         return found, len(results)
 
@@ -339,24 +447,67 @@ class Recorder:
         batch = self.plan(everything=True)
         for i in range(0, len(batch), 3):
             began = self.clock()
-            _, count = self.send(pool, batch[i : i + 3])
+            try:
+                _, count = self.send(pool, batch[i : i + 3])
+            except FAULTS as e:  # the night is already recorded; finish what can be finished
+                count = 0
+                self.problem(e)
             self.pace(began, max(GAP, count / RATE))
+
+    def problem(self, error):
+        self.log(f"PROBLEM, carrying on: {type(error).__name__}: {error}")
+
+    def wait_for_card(self, pool):
+        """Ask for the schedule every 15 minutes until polling starts.
+
+        Sleeps are short because a sleeping Mac stretches the one in progress.
+        """
+        asked = -float("inf")
+        while self.clock() < self.start - EARLY:
+            if self.clock() - asked >= 900:
+                asked = self.clock()
+                try:
+                    board = scoreboard_url(self.start)
+                    found, _ = self.send(pool, [board])
+                    if board in found:
+                        self.add_scoreboard(found[board])
+                except FAULTS as e:
+                    self.problem(e)
+            self.sleep(max(GAP, min(60, self.start - EARLY - self.clock())))
+
+    def announce(self, before):
+        """Say so when nothing is arriving, and when it starts again."""
+        if self.heard - before > HOLE:
+            self.log(f"receiving again after {self.heard - before:.0f} s with nothing")
+        elif self.clock() - self.heard > HOLE and self.clock() - self.warned >= 60:
+            self.warned = self.clock()
+            self.log(
+                f"WARNING: nothing received for {self.clock() - self.heard:.0f} s. Check the Wi-Fi; "
+                "leave this running."
+            )
 
     def run(self, linger=LINGER):
         finished = said = None
         with ThreadPoolExecutor(max_workers=4) as pool:
-            while self.clock() < self.start - EARLY:
-                board = scoreboard_url(self.start)
-                found, _ = self.send(pool, [board])
-                if board in found:
-                    self.add_scoreboard(found[board])
-                self.sleep(max(GAP, min(900, self.start - EARLY - self.clock())))
+            self.wait_for_card(pool)
             deadline = max(self.start, self.clock()) + LIMIT
+            self.heard = self.clock()
             while self.clock() < deadline:
-                if shutil.disk_usage(self.path.parent).free < FLOOR:
-                    raise OSError("Recording stopped to preserve 12 GiB plus SQLite write space")
-                began = self.clock()
-                interval = self.cycle(pool)
+                began, before = self.clock(), self.heard
+                try:
+                    if shutil.disk_usage(self.path.parent).free < FLOOR:
+                        self.log(
+                            f"PAUSED: less than {FLOOR / 1024**3:.0f} GiB of disk is free. "
+                            "Delete something large; recording resumes by itself."
+                        )
+                        self.sleep(30)
+                        continue
+                    interval = self.cycle(pool)
+                except FAULTS as e:  # one bad batch must not end the night
+                    self.problem(e)
+                    self.sleep(10)
+                    continue
+                self.announce(before)
                 status = (
                     ", ".join(" vs ".join(b["names"]) for b in self.bouts.values() if b["state"] == "in"),
                     sum(b["state"] == "post" for b in self.bouts.values()),
@@ -384,6 +535,24 @@ class Recorder:
         self.db.close()
 
 
+def listed_markets(body):
+    """Ticker to market for one market list, empty if the reply has another shape."""
+    try:
+        return {m["ticker"]: m for m in json.loads(body)["markets"] if "status" in m}
+    except SHAPE:
+        return {}
+
+
+def last_timeline(rows):
+    """The play timeline of the latest reply that can be read."""
+    for _, body in reversed(rows):
+        try:
+            return list(timeline(json.loads(body)["items"]))
+        except SHAPE:
+            continue
+    return []
+
+
 def load(path):
     """Group a recording by feed: bodies with receipt times, scoreboard bouts and markets."""
     feeds, bouts, markets, event = {}, {}, {}, None
@@ -395,12 +564,15 @@ def load(path):
     for url, rows in feeds.items():
         if url.startswith(SCHEDULE):
             for _, body in rows:
-                for e in json.loads(body)["events"]:
-                    if str(e["id"]) == event:
-                        read_bouts(e, bouts)
+                try:
+                    for e in json.loads(body)["events"]:
+                        if str(e["id"]) == event:
+                            read_bouts(e, bouts)
+                except SHAPE:
+                    continue
         elif url.startswith(API + "/markets?"):
             for _, body in rows:
-                markets.update((m["ticker"], m) for m in json.loads(body)["markets"])
+                markets.update(listed_markets(body))
     return feeds, event, bouts, markets
 
 
@@ -418,8 +590,16 @@ def round_clock(plays):
 
 
 def counts(body):
-    groups = json.loads(body)["splits"]["categories"]
-    return {s["name"]: s.get("value") for g in groups for s in g["stats"]}
+    """Stat name to value, empty if the reply has another shape."""
+    try:
+        groups = json.loads(body)["splits"]["categories"]
+        return {s["name"]: s.get("value") for g in groups for s in g["stats"]}
+    except SHAPE:
+        return {}
+
+
+def stat_rows(rows):
+    return [(t, found) for t, body in rows if (found := counts(body))]
 
 
 def available(starts, ends, feeds):
@@ -457,9 +637,9 @@ def analyse(path):
     for cid, bout in sorted(bouts.items(), key=lambda kv: kv[1]["order"]):
         base = f"{ESPN}{event}/competitions/{cid}"
         plays = feeds.get(base + "/plays?limit=1000", [])
-        starts, ends, over = round_clock(timeline(json.loads(plays[-1][1])["items"]) if plays else [])
+        starts, ends, over = round_clock(last_timeline(plays))
         stat_urls = [f"{base}/competitors/{a}/statistics" for a in bout["ids"]]
-        stats = [[(t, counts(body)) for t, body in feeds.get(u, [])] for u in stat_urls]
+        stats = [stat_rows(feeds.get(u, [])) for u in stat_urls]
         pairs, near_labels = [], {}
         if len(bout["names"]) == 2:
             a, b = sorted(bout["names"])
@@ -541,7 +721,7 @@ def export(path):
                         f"{API}/markets/{m['ticker']}",
                         json.dumps({"market": {"ticker": m["ticker"], "status": m["status"]}}),
                     )
-                    for m in json.loads(body)["markets"]
+                    for m in listed_markets(body).values()
                 ]
             elif url.endswith("/orderbook"):
                 rows = [(received, url, body)]

@@ -216,6 +216,34 @@ The grid uses 0, 5, 10, 15, 20, 30, 45, 60 and 90 seconds total additional delay
 
 The [July 2026 general fee schedule](https://kalshi.com/docs/kalshi-fee-schedule.pdf) gives the one-contract taker fee as 0.07 × price × (1 − price), rounded up to a cent. Verify effective series terms for each period before financial interpretation. ROI divides net P&L by debit including fees. Drawdown follows entry order. Net P&L and paired forecast errors use 3,000 event-day block resamples. Negative paired error favors the model. Intervals are descriptive, with no multiple-comparison adjustment. No positive finding is claimed.
 
+## Record a fight night
+
+For Saturday 16 January 2027 (first bout 17:00 Eastern). This saves the public ESPN and Kalshi feeds. It places no orders and needs no keys.
+
+1. The day before, and again that afternoon, plug in the charger, join Wi-Fi and run:
+
+   ```sh
+   cd ~/Desktop/Projects/ufc-analyzer
+   .venv/bin/python scripts/ufc_record.py --check
+   ```
+
+   The last line says `READY` or `NOT READY:` with what to fix. It takes under a minute. Read the `card:` line too: it must name the card you mean.
+2. Any time that afternoon, start the recorder and leave the window open:
+
+   ```sh
+   caffeinate -is .venv/bin/python scripts/ufc_record.py
+   ```
+
+3. Keep the charger in and the **lid open** until the command returns, about 10 minutes after the last bout. A closed lid sleeps the Mac and loses that stretch.
+4. While it runs: `WARNING: nothing received` means check the Wi-Fi. `PAUSED` means free some disk space. Leave it running in both cases. If the window closes or the Mac restarts, run the step 2 command again; it continues the same file.
+5. The next morning:
+
+   ```sh
+   .venv/bin/python scripts/ufc_record_check.py data/recordings/card-600062421.sqlite
+   ```
+
+   It reports whether fighter statistics moved during rounds, how late they were, which plays could be put on a fighter, and any gaps. It scores no forecast.
+
 ## Capture and inspect read-only feeds
 
 ```sh
