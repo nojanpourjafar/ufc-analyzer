@@ -231,14 +231,16 @@ For Saturday 16 January 2027 (first bout 17:00 Eastern). This saves the public E
 2. Any time that afternoon, start the recorder and leave the window open:
 
    ```sh
+   cd ~/Desktop/Projects/ufc-analyzer
    caffeinate -is .venv/bin/python scripts/ufc_record.py
    ```
 
 3. Keep the charger in and the **lid open** until the command returns, about 10 minutes after the last bout. A closed lid sleeps the Mac and loses that stretch.
-4. While it runs: `WARNING: nothing received` means check the Wi-Fi. `PAUSED` means free some disk space. Leave it running in both cases. If the window closes or the Mac restarts, run the step 2 command again; it continues the same file.
+4. While it runs: `WARNING: nothing received from ESPN` (or `Kalshi`) means check the Wi-Fi; if only one is named, that site is probably down and the other is still being saved. `PAUSED` means free some disk space. Leave it running in both cases. If the window closes or the Mac restarts, run step 2 again; it continues the same file. If it then says `cannot reach the schedule`, stop it with Ctrl-C and add `--event 600062421 --date 2027-01-16T22:00Z` to the command, which starts without the schedule.
 5. The next morning:
 
    ```sh
+   cd ~/Desktop/Projects/ufc-analyzer
    .venv/bin/python scripts/ufc_record_check.py data/recordings/card-600062421.sqlite
    ```
 

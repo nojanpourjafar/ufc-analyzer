@@ -5,7 +5,7 @@ identical response keeps its own receipt row but not a second copy of the body.
 
 Requests leave in batches at least GAP seconds apart and average at most RATE a second. The bout
 in progress is asked every batch; the rest take turns. A 429 pauses its host and a server error
-its URL, for longer each time and never less than Retry-After.
+its URL, for longer each time and never less than Retry-After, up to PATIENCE.
 """
 
 import csv
@@ -41,6 +41,8 @@ IDLE = 15  # seconds between batches with no bout in progress or just finished
 BOARD = 15  # seconds between scoreboard requests
 SETTLE = 120  # a finished bout stays hot this long, for late corrections
 HOLE = 30  # a longer silence during a fight counts as a gap
+PATIENCE = 15 * 60  # longest pause a Retry-After can ask for; more would cost the night
+REPLY = 20  # most seconds one reply may take; the socket timeout only limits each read
 EARLY = 15 * 60  # start polling this long before the first bout
 LINGER = 10 * 60  # keep polling after the last bout ends, for late corrections
 LIMIT = 12 * 3600  # give up this long after the start (or a late restart)
@@ -53,8 +55,18 @@ FAULTS = (*ERRORS, *SHAPE, sqlite3.Error, zlib.error, ArithmeticError, RuntimeEr
 
 def fetch(url):
     request = Request(url, headers={"User-Agent": "ufc-analyzer/1.0 (research)"})
+    until = time.monotonic() + REPLY
+    parts = []
     with urlopen(request, timeout=8) as response:
-        return response.read()
+        while part := response.read1(65536):
+            parts.append(part)
+            if time.monotonic() > until:
+                raise TimeoutError(f"reply still arriving after {REPLY} s")
+    return b"".join(parts)
+
+
+def source(url):
+    return "Kalshi" if url.startswith(API) else "ESPN"
 
 
 def connect(path):
@@ -276,7 +288,8 @@ class Recorder:
             elif url.startswith(SCHEDULE):
                 self.add_scoreboard(body)
         self.ended.clear()
-        self.heard = self.warned = self.clock()
+        self.heard = self.clock()
+        self.down, self.warned = {}, {}  # source: when its failures began, when that was last said
 
     def one(self, url):
         try:
@@ -355,6 +368,7 @@ class Recorder:
             (k for k, b in self.bouts.items() if b["state"] == "pre" and b["listed"]),
             key=lambda k: (self.bouts[k]["date"], self.bouts[k]["order"]),
         )
+        lost = self.clock() - self.down.get("ESPN", self.clock()) > HOLE
         # The next bout is only worth asking while nothing is being fought.
         if not any(b["state"] == "in" for b in self.bouts.values()):
             hot = hot + waiting[:1]
@@ -369,6 +383,8 @@ class Recorder:
         slow = [u for u in dict.fromkeys(slow) if u not in fast]
         if everything:
             return fast + slow
+        if lost or not self.bouts:  # which bout is on is unknown, so keep every book
+            return fast + [u for u in slow if u.endswith("/orderbook")]
         if slow and spare:
             fast.append(slow[self.turn % len(slow)])
             self.turn += 1
@@ -393,7 +409,7 @@ class Recorder:
             self.strikes.pop(key, None)
         for key, (base, asked, cap) in hit.items():
             self.strikes[key] = n = self.strikes.get(key, 0) + 1
-            wait = max(min(base * 2 ** min(n - 1, 10), cap), asked)
+            wait = max(min(base * 2 ** min(n - 1, 10), cap), min(asked, PATIENCE))
             self.quiet[key] = self.clock() + wait
             if "/" not in key:
                 self.log(f"rate limited by {key}, pausing {wait:.0f} s")
@@ -414,6 +430,12 @@ class Recorder:
         found = self.save(results)
         if found:
             self.heard = self.clock()
+        answered = {source(u) for u in found}
+        for name in {source(url) for url, *_ in results} - answered:
+            self.down.setdefault(name, self.clock())
+        for name in answered & self.down.keys():
+            if self.clock() - self.down.pop(name) > HOLE:
+                self.log(f"{name} is answering again")
         self.back_off(results)
         return found, len(results)
 
@@ -421,13 +443,14 @@ class Recorder:
         """One batch. Returns the seconds that must pass before the next one starts."""
         now = self.clock()
         sent = 0
-        if now - self.discovered >= 300 and self.allowed(DISCOVER):
+        # Outside the range includes a clock set backwards.
+        if not 0 <= now - self.discovered < 300 and self.allowed(DISCOVER):
             found, sent = self.send(pool, [DISCOVER])
             # A failed listing is tried again in 30 s.
             self.discovered = now if DISCOVER in found else now - 270
             if DISCOVER in found:
                 self.add_markets(found[DISCOVER])
-        due = now - self.boarded >= BOARD
+        due = not 0 <= now - self.boarded < BOARD
         # A batch carrying the scoreboard or the market list takes no extra turn, so books stay under 5 s.
         batch = self.plan(spare=not (due or sent))
         board = scoreboard_url(self.start)
@@ -440,7 +463,7 @@ class Recorder:
         return max(GAP if self.hot() else IDLE, (sent + count) / RATE)
 
     def pace(self, began, interval):
-        self.sleep(max(0, interval - (self.clock() - began)))
+        self.sleep(min(interval, max(0, interval - (self.clock() - began))))
 
     def sweep(self, pool):
         """Ask for everything once, four requests at a time."""
@@ -463,7 +486,9 @@ class Recorder:
         Sleeps are short because a sleeping Mac stretches the one in progress.
         """
         asked = -float("inf")
-        while self.clock() < self.start - EARLY:
+        while self.clock() < self.start - EARLY and not any(
+            b["state"] in ("in", "post") for b in self.bouts.values()
+        ):  # the listed start can be late
             if self.clock() - asked >= 900:
                 asked = self.clock()
                 try:
@@ -476,15 +501,17 @@ class Recorder:
             self.sleep(max(GAP, min(60, self.start - EARLY - self.clock())))
 
     def announce(self, before):
-        """Say so when nothing is arriving, and when it starts again."""
+        """Say so when a source stops answering, and when anything arrives after a silence."""
         if self.heard - before > HOLE:
             self.log(f"receiving again after {self.heard - before:.0f} s with nothing")
-        elif self.clock() - self.heard > HOLE and self.clock() - self.warned >= 60:
-            self.warned = self.clock()
-            self.log(
-                f"WARNING: nothing received for {self.clock() - self.heard:.0f} s. Check the Wi-Fi; "
-                "leave this running."
-            )
+        now = self.clock()
+        for name, since in self.down.items():
+            if now - since > HOLE and now - self.warned.get(name, 0) >= 60:
+                self.warned[name] = now
+                self.log(
+                    f"WARNING: nothing received from {name} for {now - since:.0f} s. Check the Wi-Fi; "
+                    "leave this running."
+                )
 
     def run(self, linger=LINGER):
         finished = said = None
@@ -750,6 +777,8 @@ def summary(path):
     if span[0]:
         rate = total / max(span[1] - span[0], 1)
         lines.append(f"recorded from {utc(span[0])} to {utc(span[1])}, {rate:.2f} requests/s on average")
+    if not bouts:
+        return "\n".join([*lines, "NO BOUT DATA RECORDED: ESPN's schedule never arrived"])
     gapped = []
     for b in bouts:
         name = " vs ".join(b["bout"]["names"]) or b["id"]

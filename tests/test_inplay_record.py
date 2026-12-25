@@ -435,7 +435,7 @@ def test_a_silence_is_announced_when_it_ends(tmp_path, roomy):
     recorder.get = get
     recorder.run(60)
     recorder.close()
-    assert any("WARNING: nothing received" in line for line in said), said
+    assert all(any(f"nothing received from {s}" in line for line in said) for s in ("ESPN", "Kalshi")), said
     assert any("receiving again" in line for line in said), said
 
 
@@ -558,3 +558,119 @@ def test_check_says_ready_or_what_to_fix(tmp_path):
     (tmp_path / "plain").write_text("")
     _, problems = ready(tmp_path / "plain")
     assert any("write" in p for p in problems)
+
+
+@pytest.mark.parametrize("dead, alive", [("espn", "Kalshi"), ("kalshi", "ESPN")])
+def test_one_dead_source_is_named_and_the_other_is_kept(tmp_path, roomy, dead, alive):
+    world, said = World(list(BOUTS)), []
+    real = world.get
+
+    def get(url):
+        body = real(url)
+        if dead in url and world.now - START >= 200:
+            raise URLError("down")
+        return body
+
+    path = tmp_path / "card.sqlite"
+    recorder = record.Recorder(INFO, path, get, world.clock, world.sleep, log=said.append)
+    world.stop_at = 1600
+    with pytest.raises(KeyboardInterrupt):
+        recorder.run(60)
+    recorder.close()
+    warnings = [line for line in said if "WARNING" in line]
+    assert warnings and not any(alive in line for line in warnings), said
+    if dead == "espn":  # the second bout starts unseen, and its books must still be there
+        books = {}
+        for t, url, _ in record.observations(path):
+            if url.endswith("/orderbook") and t - START > 300:
+                books.setdefault(url, []).append(t)
+        assert len(books) == 4
+        assert all(max(b - a for a, b in pairwise(times)) <= 30 for times in books.values())
+
+
+def test_a_card_whose_schedule_never_arrives_keeps_books_and_says_so(tmp_path, roomy):
+    world = World(list(BOUTS))
+    real = world.get
+
+    def get(url):
+        body = real(url)
+        if "espn" in url:
+            raise URLError("down")
+        return body
+
+    path = tmp_path / "card.sqlite"
+    recorder = record.Recorder(INFO, path, get, world.clock, world.sleep, log=lambda _: None)
+    world.now, world.stop_at = START, 600
+    with pytest.raises(KeyboardInterrupt):
+        recorder.run(60)
+    recorder.close()
+    books = Counter(url for _, url, _ in record.observations(path) if url.endswith("/orderbook"))
+    assert len(books) == 4 and min(books.values()) > 20
+    text = record.summary(path)
+    assert "NO BOUT DATA RECORDED" in text and "GAPS: none" not in text
+
+
+def test_a_long_retry_after_does_not_cost_the_night(tmp_path, roomy):
+    world = World()
+    recorder = recording(world, tmp_path / "card.sqlite")
+    recorder.asked["https://x.test/a"] = 86400
+    recorder.back_off([("https://x.test/a", world.now, "429", None)])
+    assert recorder.quiet["x.test"] - world.now == record.PATIENCE
+    recorder.close()
+
+
+def test_a_clock_set_back_does_not_stop_polling(tmp_path, roomy):
+    world = World(list(BOUTS))
+    recorder = recording(world, tmp_path / "card.sqlite")
+    world.now = START + 100
+    with ThreadPoolExecutor(2) as pool:
+        recorder.cycle(pool)
+        began = world.now
+        world.now -= 3600
+        recorder.pace(began, 2)
+        assert world.now == began - 3600 + 2
+        asked = len(world.sent)
+        recorder.cycle(pool)
+    recorder.close()
+    assert any("scoreboard" in url for _, url in world.sent[asked:])
+
+
+def test_bouts_that_start_before_the_listed_time_are_followed(tmp_path, roomy):
+    world = World(list(BOUTS))
+    late = {**INFO, "start": START + 3600}
+    real = world.get
+    listed = f'"date": "{iso(0)}"'.encode()
+    path = tmp_path / "card.sqlite"
+    recorder = record.Recorder(
+        late,
+        path,
+        lambda url: real(url).replace(listed, f'"date": "{iso(3600)}"'.encode()),
+        world.clock,
+        world.sleep,
+        log=lambda _: None,
+    )
+    world.stop_at = 1400
+    with pytest.raises(KeyboardInterrupt):
+        recorder.run(60)
+    recorder.close()
+    assert any("/plays" in url for _, url, _ in record.observations(path))
+
+
+def test_a_trickling_reply_is_given_up(monkeypatch):
+    class Drip:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+        def read1(self, _):
+            clock[0] += 5
+            return b"x"
+
+    clock = [0.0]
+    monkeypatch.setattr(record, "urlopen", lambda *_, **__: Drip())
+    monkeypatch.setattr(record.time, "monotonic", lambda: clock[0])
+    with pytest.raises(TimeoutError):
+        record.fetch("https://x.test")
+    assert clock[0] <= record.REPLY + 5
