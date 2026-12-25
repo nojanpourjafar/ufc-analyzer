@@ -14,6 +14,7 @@ import numpy as np
 
 from ufc_analyzer import inplay, paper
 from ufc_analyzer import inplay_risk as risk
+from ufc_analyzer import inplay_rounds as detail
 from ufc_analyzer.inplay_replay import Book, fee
 from ufc_analyzer.inplay_training import timing
 from ufc_analyzer.market import name_key
@@ -344,12 +345,22 @@ def clock(
 
 class Fight:
     def __init__(
-        self, key: str, day: str, names: list[str], total: int, priors: tuple[np.ndarray, np.ndarray]
+        self,
+        key: str,
+        day: str,
+        names: list[str],
+        total: int,
+        priors: tuple[np.ndarray, np.ndarray],
+        pre: float | None = None,  # pre-fight logit for names[0], computed once per bout
+        through: str | None = None,  # last card the pre-fight fit read
     ):
         if not day.startswith("2026-") or total not in (3, 5) or len(set(map(name_key, names))) != 2:
             raise ValueError("Need two distinct fighters in a standard 2026 bout")
         self.key, self.day, self.names, self.total, self.priors = key, day, names, total, priors
-        self.weights = json.loads(inplay.WEIGHTS.read_text())
+        self.weights = inplay.load_weights()
+        self.pre, self.through = pre, through
+        self.pre_why = ""  # why there is no pre-fight logit
+        self.details: dict[int, np.ndarray] = {}  # round -> (2, extra stats) for the combined model
         path = inplay.ROOT / "pbp_weights.json"
         self.clock_weights = json.loads(risk.WEIGHTS.read_text())
         self.pbp = json.loads(path.read_text()) if path.exists() else {}
@@ -465,29 +476,31 @@ class Fight:
         ages = {k: round(now - v, 1) for k, v in self.receipts.items() if v <= now}
         if last is not None:
             ages["Last play"] = round(now - last, 1)
-        rounds = []
+        rounds, extra = [], []
         for i in range(1, min(self.total, n + 1)):
             if i not in self.rounds or self.rounds[i][0] > now:
                 break
             ts, stats = self.rounds[i]
             rounds.append(stats)
+            if i in self.details:
+                extra.append(np.c_[stats, self.details[i]])
             ages["Round stats"] = round(now - ts, 1)
         pa, pb = self.priors
-        # Score both slot orders in the same orientation to avoid sigmoid complement rounding.
         mass = {}
         if rounds:
             x, c = inplay.features(pa, pb, [a - b for a, b in rounds], self.total)
-            flipped = next((value for value in x if value), 0) < 0
-            p = inplay.score(self.weights, -x if flipped else x, c)
+            r = detail.layout(np.stack(extra)) if len(extra) == len(rounds) else None
+            p, used = detail.winner(self.weights, x, c, r, self.total, self.pre)
+            if self.pre is None and self.pre_why:
+                used["why"] = self.pre_why
             row = SimpleNamespace(x=x, c=c, n=len(rounds), total=self.total)
             mass = timing(self.weights["timing"], row, p)
         else:
             gap = pa[0] - pb[0]
             flipped = gap < 0
             win = float(_sigmoid(abs(gap) * math.log(10) / 400))
-            p = {"a": win, "b": 1 - win}
-        if flipped:
-            p = {("b" if key[0] == "a" else "a") + key[1:]: value for key, value in p.items()}
+            p = {"a": 1 - win, "b": win} if flipped else {"a": win, "b": 1 - win}
+            used = {"winner": "elo", "why": "no completed round"}
         estimates = {}
         if phase == "Active" and n <= self.total:
             for k in ("submission60", "finish60", "submission"):
@@ -542,6 +555,7 @@ class Fight:
             "through": len(rounds),
             "stats": stats,
             "p": p,
+            "model": {**used, "history_through": self.through},
             "mass": mass,
             "risk": estimates,
             "ages": ages,

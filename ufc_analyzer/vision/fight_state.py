@@ -9,13 +9,14 @@ rescale the round model's logit, so the win chance can move inside a round. The 
 fighter acted, so this is not video and not a who-is-ahead signal. Without plays, win moves only at breaks.
 """
 
-import json
 from collections import deque
 from types import SimpleNamespace
 
 import numpy as np
 
+from ufc_analyzer import inplay_rounds as detail
 from ufc_analyzer.inplay import WEIGHTS, features, score
+from ufc_analyzer.inplay import load_weights as read_weights
 from ufc_analyzer.inplay_risk import ACTIONS, ROUND
 from ufc_analyzer.inplay_training import timing
 
@@ -23,7 +24,7 @@ from .types import Danger, FightState, Frame, Perception
 
 
 def load_weights(path=WEIGHTS):
-    return json.loads(path.read_text()) if path.exists() else None
+    return read_weights(path) if path.exists() else None
 
 
 KINDS = ACTIONS  # measurable events visible on video; the play feed does not say which fighter did them
@@ -77,13 +78,21 @@ def inputs(a, b, rounds, total):
     return x, np.concatenate(([1], a + b, [0, total], np.zeros(7)))
 
 
-def forecast(w, a, b, rounds, total):
-    """Win chance of fighter 0, method chances and round-finish chances after len(rounds) rounds."""
+def forecast(w, a, b, rounds, total, pre=None, stats=()):
+    """Win chance of fighter 0, method chances, round-finish chances and the winner model used.
+
+    stats holds one (2, len(inplay_rounds.STATS)) row pair per completed round and pre the pre-fight
+    logit for fighter 0; the combined model needs both, else the shipped one scores.
+    """
     x, c = inputs(a, b, rounds, total)
-    p = score(w, x, c)
+    if rounds:
+        r = detail.layout(np.stack(stats)) if len(stats) == len(rounds) else None
+        p, used = detail.winner(w, x, c, r, total, pre)
+    else:
+        p, used = score(w, x, c), {"winner": "shipped", "why": "no completed round"}
     row = SimpleNamespace(x=x, c=c, n=len(rounds), total=total)
     finish = timing(w["timing"], row, p) if w.get("timing") else None
-    return p, finish
+    return p, finish, used
 
 
 class StateModel:
@@ -101,15 +110,21 @@ class StateModel:
         self.method = self.round_finish = None
         self._wins = []
 
-    def start(self, a, b, total):
+    def start(self, a, b, total, pre=None):
         self.priors, self.total, self.rounds, self.evidence = (a, b), total, [], []
+        self.pre, self.stats = pre, []
         self._wins = []
         self._refit()
         self.evidence.append(("prior", 0, 0.5, self._wins[-1]))
 
-    def complete_round(self, row):
-        """row: seven A-minus-B round stats (the order in inplay.ROUND_FIELDS)."""
+    def complete_round(self, row, stats=None):
+        """row: seven A-minus-B round stats (the order in inplay.ROUND_FIELDS).
+
+        stats: the same round per fighter, (2, len(inplay_rounds.STATS)), for the combined model.
+        """
         self.rounds.append(row)
+        if stats is not None:
+            self.stats.append(stats)
         self._refit()
         self.evidence.append(("round", len(self.rounds), self._wins[-2], self._wins[-1]))
 
@@ -118,7 +133,9 @@ class StateModel:
         self.events = play_events(items)
 
     def _refit(self):
-        p, self.round_finish = forecast(self.weights, *self.priors, self.rounds, self.total)
+        p, self.round_finish, self.model = forecast(
+            self.weights, *self.priors, self.rounds, self.total, self.pre, self.stats
+        )
         self.method = {k: v for k, v in p.items() if k not in ("a", "b")}
         self._wins.append(p["a"])
 
@@ -127,6 +144,9 @@ class StateModel:
             return FightState(frame.t, (0.5, 0.5), None, False, ("No pre-fight history loaded",))
         win0, reasons = self._wins[-1], []
         reasons.append(f"pre-fight history: fighter 0 at {self.evidence[0][3]:.0%}")
+        if self.rounds:
+            why = f" ({self.model['why']})" if self.model["why"] else ""
+            reasons.append(f"winner model: {self.model['winner']}{why}")
         for kind, n, before, after in self.evidence[1:][-3:]:
             reasons.append(
                 f"round {n} {'won' if after > before else 'lost'} on the round model: {100 * (after - before):+.0f} pp"

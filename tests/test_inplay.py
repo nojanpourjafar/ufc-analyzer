@@ -16,6 +16,7 @@ from ufc_analyzer import inplay_markets as markets
 from ufc_analyzer import inplay_replay as replay
 from ufc_analyzer import inplay_risk as risk
 from ufc_analyzer import inplay_training as training
+from ufc_analyzer.data import to_fight_stats, to_fights
 from ufc_analyzer.inplay_calibration import pav
 
 
@@ -25,13 +26,14 @@ def raw_cards(path):
         event = f"Card {year}"
         events.append([event, f"March 01, {year}"])
         for i, method in enumerate(["Submission", "KO/TKO", "Decision - Unanimous"]):
-            a, b = "Alpha", f"Bravo {i}"
+            a, b = "Alpha", f"Bravo {i}{'x' * i}"  # distinct once digits are dropped
             bout = f"{b} vs. {a}"
             results.append(
                 [event, bout, "W/L" if i == 0 else "L/W", "Open", method, 3, "5:00", "3 Rnd (5-5-5)"]
             )
             for n in [1, 2, 3]:
                 for fighter in [a, b]:
+                    sig = "5 of 10" if fighter == a else "3 of 8"
                     stats.append(
                         [
                             event,
@@ -39,18 +41,37 @@ def raw_cards(path):
                             f"Round {n}",
                             fighter,
                             0,
-                            "5 of 10" if fighter == a else "3 of 8",
+                            sig,
                             "1 of 2",
                             i,
                             "1:12",
+                            *[sig, sig, "0 of 0", "0 of 0", sig, "0 of 0", "0 of 0", 0],
                         ]
                     )
     for key, rows, cols in [
         ("event_details", events, "EVENT,DATE"),
         ("fight_results", results, "EVENT,BOUT,OUTCOME,WEIGHTCLASS,METHOD,ROUND,TIME,TIME FORMAT"),
-        ("fight_stats", stats, "EVENT,BOUT,ROUND,FIGHTER,KD,SIG.STR.,TD,SUB.ATT,CTRL"),
+        (
+            "fight_stats",
+            stats,
+            "EVENT,BOUT,ROUND,FIGHTER,KD,SIG.STR.,TD,SUB.ATT,CTRL,TOTAL STR.,HEAD,BODY,LEG,DISTANCE,CLINCH,GROUND,REV.",
+        ),
     ]:
         pd.DataFrame(rows, columns=cols.split(",")).to_csv(path / f"ufc_{key}.csv", index=False)
+    prefight_tables(path)
+
+
+def prefight_tables(path):
+    """The pre-fight model's own tables, plus two 1998 results so its first yearly fit has a past."""
+    raw, events, stats = (pd.read_csv(path / name) for name in history.FILES)
+    fights = to_fights(raw, events)[0]
+    early = fights.head(2).assign(
+        date=pd.to_datetime(["1998-01-01", "1998-02-01"]), event="Early", result=[0.0, 1.0]
+    )
+    pd.concat([early, fights]).to_csv(path / "fights.csv", index=False)
+    to_fight_stats(stats).to_csv(path / "fight_stats.csv", index=False)
+    (path / "fighters.csv").write_text("name,height_in,reach_in,stance,dob\n")
+    (path / "odds.csv").write_text("date,red,blue,red_odds,blue_odds,winner\n")
 
 
 @pytest.fixture

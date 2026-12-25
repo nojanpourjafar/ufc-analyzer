@@ -9,6 +9,7 @@ import pytest
 from scripts import ufc_ringside
 from ufc_analyzer import inplay
 from ufc_analyzer import inplay_risk as risk
+from ufc_analyzer import inplay_rounds as detail
 from ufc_analyzer.features import FEATURES
 
 # The round model stores positional weights. Its six priors are ordered as in inplay_history._walk.
@@ -52,6 +53,21 @@ ALLOWED = {
     "decayed knockdown",
     "decayed reversal",
 }
+# Inputs the combined winner model adds to the shipped ones; the scorecard reads JUDGE per round.
+ADDED = {
+    "prefight_logit",
+    "share_sig",
+    "share_head",
+    "share_ctrl",
+    "share_ground",
+    "trend_sig",
+    "trend_head",
+    "trend_td",
+    "trend_ctrl",
+    "scorecard_lead",
+    "scorecard_win",
+}
+JUDGE = {"kd", "head_l", "body_l", "leg_l", "ground_l", "td_l", "sub", "rev", "ctrl"}
 FORBIDDEN = re.compile(
     r"odds|price|market|kalshi|bid|ask|name|nationality|crowd|commentary|audio", re.IGNORECASE
 )
@@ -83,6 +99,17 @@ def test_prefight_feature_allow_list():
     }
     assert not {name for name in FEATURES if FORBIDDEN.search(name)}
     assert set(FEATURES) <= allowed
+
+
+def test_combined_model_feature_allow_list():
+    w = inplay.load_weights()["combined"]
+    names = {*w["features"], *w["judge_features"], *detail.STATS}
+    assert not {name for name in names if FORBIDDEN.search(name)}
+    assert set(w["features"]) - set(inplay.WIN_NAMES) == ADDED
+    assert set(w["judge_features"]) == JUDGE
+    assert len(w["win"]) == 33 and len(w["judge"]) == 9
+    live = {key for keys in ufc_ringside.DETAIL for key in keys}
+    assert not {name for name in live if FORBIDDEN.search(name)}
 
 
 def test_fight_state_feature_allow_list():

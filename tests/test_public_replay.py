@@ -22,7 +22,10 @@ def test_public_replay():
         assert frames[0]["offset"] == 0 and frames[-1]["phase"] == "Ended"
         assert all(a["offset"] < b["offset"] for a, b in itertools.pairwise(frames))
         for frame in frames:
-            assert set(frame) == {"p", "n", "seconds", "phase", "through", "stats", "mass", "risk", "offset"}
+            # "model" names the winner model; an export made before it existed lacks the key.
+            assert set(frame) - {"model"} == {
+                "p", "n", "seconds", "phase", "through", "stats", "mass", "risk", "offset",
+            }  # fmt: skip
             assert frame["through"] < frame["n"]
             assert bool(frame["through"]) == bool(frame["stats"])
             assert frame["p"]["a"] + frame["p"]["b"] == pytest.approx(1)

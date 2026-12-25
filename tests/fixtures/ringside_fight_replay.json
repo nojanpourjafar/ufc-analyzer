@@ -205,6 +205,11 @@
     },
     "note": ""
    },
+   "model": {
+    "history_through": null,
+    "why": "no completed round",
+    "winner": "elo"
+   },
    "n": 1,
    "names": [
     "Alpha Able",
@@ -306,6 +311,11 @@
     },
     "note": ""
    },
+   "model": {
+    "history_through": null,
+    "why": "no completed round",
+    "winner": "elo"
+   },
    "n": 1,
    "names": [
     "Alpha Able",
@@ -403,6 +413,11 @@
     },
     "note": ""
    },
+   "model": {
+    "history_through": null,
+    "why": "no completed round",
+    "winner": "elo"
+   },
    "n": 1,
    "names": [
     "Alpha Able",
@@ -499,6 +514,11 @@
      }
     },
     "note": ""
+   },
+   "model": {
+    "history_through": null,
+    "why": "no completed round",
+    "winner": "elo"
    },
    "n": 1,
    "names": [
@@ -601,6 +621,11 @@
     },
     "note": ""
    },
+   "model": {
+    "history_through": null,
+    "why": "no completed round",
+    "winner": "elo"
+   },
    "n": 1,
    "names": [
     "Alpha Able",
@@ -702,6 +727,11 @@
     },
     "note": ""
    },
+   "model": {
+    "history_through": null,
+    "why": "no completed round",
+    "winner": "elo"
+   },
    "n": 1,
    "names": [
     "Alpha Able",
@@ -798,6 +828,11 @@
      }
     },
     "note": ""
+   },
+   "model": {
+    "history_through": null,
+    "why": "no completed round",
+    "winner": "elo"
    },
    "n": 1,
    "names": [
@@ -916,6 +951,11 @@
      }
     },
     "note": ""
+   },
+   "model": {
+    "history_through": null,
+    "why": "no pre-fight forecast",
+    "winner": "shipped"
    },
    "n": 2,
    "names": [
@@ -1073,6 +1113,11 @@
     },
     "note": ""
    },
+   "model": {
+    "history_through": null,
+    "why": "no pre-fight forecast",
+    "winner": "shipped"
+   },
    "n": 2,
    "names": [
     "Alpha Able",
@@ -1229,6 +1274,11 @@
     },
     "note": ""
    },
+   "model": {
+    "history_through": null,
+    "why": "no pre-fight forecast",
+    "winner": "shipped"
+   },
    "n": 2,
    "names": [
     "Alpha Able",
@@ -1364,6 +1414,11 @@
     },
     "note": ""
    },
+   "model": {
+    "history_through": null,
+    "why": "no completed round",
+    "winner": "elo"
+   },
    "n": 1,
    "names": [
     "Alpha Able",
@@ -1453,6 +1508,11 @@
      }
     },
     "note": ""
+   },
+   "model": {
+    "history_through": null,
+    "why": "no pre-fight forecast",
+    "winner": "shipped"
    },
    "n": 3,
    "names": [
@@ -1585,6 +1645,11 @@
      }
     },
     "note": ""
+   },
+   "model": {
+    "history_through": null,
+    "why": "no pre-fight forecast",
+    "winner": "shipped"
    },
    "n": 2,
    "names": [
@@ -1727,6 +1792,11 @@
      }
     },
     "note": ""
+   },
+   "model": {
+    "history_through": null,
+    "why": "no pre-fight forecast",
+    "winner": "shipped"
    },
    "n": 3,
    "names": [
@@ -1883,6 +1953,11 @@
     },
     "note": ""
    },
+   "model": {
+    "history_through": null,
+    "why": "no pre-fight forecast",
+    "winner": "shipped"
+   },
    "n": 3,
    "names": [
     "Alpha Able",
@@ -2038,6 +2113,11 @@
     },
     "note": ""
    },
+   "model": {
+    "history_through": null,
+    "why": "no pre-fight forecast",
+    "winner": "shipped"
+   },
    "n": 3,
    "names": [
     "Alpha Able",
@@ -2175,6 +2255,11 @@
      }
     },
     "note": ""
+   },
+   "model": {
+    "history_through": null,
+    "why": "no pre-fight forecast",
+    "winner": "shipped"
    },
    "n": 3,
    "names": [

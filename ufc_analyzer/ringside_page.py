@@ -121,7 +121,7 @@ SCRIPTS = """<script>
   }
   function render(i) {
     index = i;
-    const {offset,n,seconds,phase,through,stats,p,mass,risk} = frames[i];
+    const {offset,n,seconds,phase,through,stats,p,mass,risk,model} = frames[i];
     const duration = frames.at(-1).offset;
     seek.value = i;
     seek.setAttribute('aria-valuetext', clock(offset)+' elapsed, round '+n);
@@ -131,7 +131,7 @@ SCRIPTS = """<script>
     status.className = 'note';
     status.textContent = phase;
     el('clock').append(status);
-    set('basis',phase==='Ended' ? 'Final forecast before the bell' : through ? 'Win forecast after R'+through : 'Pre-fight Elo');
+    set('basis',phase==='Ended' ? 'Final forecast before the bell' : through ? 'Win forecast after R'+through+(model==='shipped' ? ' · earlier model' : '') : 'Pre-fight Elo');
     set('pa',pct(p.a));
     set('pb',pct(p.b));
     el('split').firstElementChild.style.width = 100*p.a+'%';

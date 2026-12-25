@@ -6,6 +6,13 @@ Status 2026-12-18: **experimental, untrained, no gate passed.** Stages without t
 
 The frozen winner experiment lost to the market: the Kalshi midpoint beat our model (Brier 0.180 against 0.203), and the paper strategy lost $5.23 on $77.23 staked. There is no evidence of an edge. Video cannot change rankings until it improves unseen fights (G4).
 
+That experiment used the earlier winner model. Since 2026-12-24 the in-fight winner forecast uses a combined model (pre-fight logit, strike and control shares, trends and a learned scorecard added; [INPLAY.md](../INPLAY.md#winner-model)). On the same 532 Kalshi rows it scores Brier 0.196: **Kalshi is still better** (0.180), its paper result (+$2.28 [−7.47, +12.16]) cannot be told apart from zero, these years had been looked at before, and there is no evidence of an edge. On 2022–2025 it moves Brier from 0.1766 to 0.1695.
+
+- Most of the gain comes from the round features. The pre-fight logit adds −0.0068 log loss on 2022–2025, but its extra gain on 2026 is not shown (−0.0041 [−0.0152, +0.0070]).
+- 2022–2025 had already been looked at once for each part, so only unseen fights are a clean test.
+- It is slightly under-confident on 2022–2025 (calibration error 0.015 → 0.023). It has not been recalibrated.
+- The gain after rounds 3 and 4 alone is not shown on 2022–2025.
+
 ## What it is
 
 A standalone model. Inputs are video, the round and clock, and fight history from before that fight. Paper research only.

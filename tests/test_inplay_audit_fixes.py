@@ -22,10 +22,11 @@ def cards(tmp_path, monkeypatch):
     raw_cards(data)
     with closing(state.db()) as db, db:
         for year in range(2023, 2027):
-            db.execute(
-                "insert into fights values(?,?,?,?,?)",
-                (str(year), f"{year}-03-01", "Alpha", "Bravo", json.dumps(PLAYS)),
-            )
+            for i, b in enumerate(("Bravo", "Bravox", "Bravoxx")):
+                db.execute(
+                    "insert into fights values(?,?,?,?,?)",
+                    (f"{year}-{i}", f"{year}-03-01", "Alpha", b, json.dumps(PLAYS)),
+                )
     return data
 
 
