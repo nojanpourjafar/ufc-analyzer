@@ -168,6 +168,16 @@ function renderMarks(){
   show("mark",m.text+(m.market?(m.delay!=null?" → price moved "+thr+"¢+ after "+Math.round(m.delay)+"s":" · "+(m.why||"waiting for a price move")):"")+med);
 }
 
+// Which model made the win forecast. Older recordings carry no `model`, so they keep the plain line.
+function renderBasis(){
+  const m=d.model,history=" · Elo "+d.history.join(" / ");
+  if(!m)return show("basis",(d.through?"Win forecast after R"+d.through:"Pre-fight Elo")+history);
+  const flag=document.createElement("span");flag.className="attention";
+  flag.textContent=m.winner==="shipped"?" · Earlier model: "+m.why:"";
+  const day=m.history_through?" · History through "+new Date(m.history_through).toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric",timeZone:"UTC"}):"";
+  $("basis").replaceChildren("Win forecast · "+(m.winner==="elo"?"Pre-fight Elo":"After round "+d.through),flag,history+day);
+}
+
 function render(next){
   d=next;
   if(d.review){
@@ -195,7 +205,7 @@ function render(next){
   const untrained=vision.available?[!vision.position_trained&&"position",!vision.submission_attempt&&"submission read"].filter(Boolean):["all video stages"];
   const warnings=(vision.reasons||[]).filter(r=>r!=="Untrained placeholder");
   show("notice","Win chances: round model, trained · "+(trained&&!untrained.length?"video models trained":"video models not trained: "+(untrained.join(", ")||"fight state")+" (no effect on win chances)")+(warnings.length?" · "+warnings.join(" · "):""));
-  show("basis",(d.through?"Win forecast after R"+d.through:"Pre-fight Elo")+" · history "+d.history.join(" / "));
+  renderBasis();
   show("pa",pct(p.a));show("pb",pct(p.b));$("split").style.width=p.a*100+"%";
   $("splitbar").setAttribute("aria-label","Win split "+pct(p.a)+" to "+pct(p.b));
   // momentum: change in the win split over 60 active seconds, from the same series as the plot
