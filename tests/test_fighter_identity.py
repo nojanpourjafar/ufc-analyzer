@@ -3,8 +3,8 @@
 import shutil
 from types import SimpleNamespace
 
-import cv2
 import numpy as np
+import pytest
 
 from ufc_analyzer.vision import identity, pipeline
 from ufc_analyzer.vision.contact_features import FIGHTER, SHARED, window_features
@@ -28,6 +28,7 @@ def _torso(image, box, joints):
 
 
 def test_only_solid_bright_large_detections_are_named():
+    pytest.importorskip("cv2")
     image = np.full((360, 640, 3), 200, np.uint8)
     good = (np.array([60.0, 40, 130, 280]), _joints(), 0.9)
     small = (np.array([60.0, 40, 40, 100]), _joints(), 0.9)
@@ -87,6 +88,7 @@ def test_shorts_allow_control_only_in_a_contact_position():
 
 
 def test_round_cache_stores_each_name_on_its_own_sample_and_fighter(tmp_path, monkeypatch):
+    cv2 = pytest.importorskip("cv2")
     box = np.array([0.0, 0, 10, 10])
     seen = {3: [], 7: [(RED, box)], 8: [(GOLD, box)]}
 
