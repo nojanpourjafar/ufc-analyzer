@@ -13,7 +13,7 @@ import pandas as pd
 
 from ufc_analyzer.backtest import Backtest
 from ufc_analyzer.evaluate import accuracy, log_loss
-from ufc_analyzer.features import FEATURES, SIDE_FEATURES, keyed_fights
+from ufc_analyzer.features import DIFF_FEATURES, FEATURES, GLICKO_FAST, keyed_fights
 from ufc_analyzer.layout import page
 from ufc_analyzer.live import LiveModel, _same_pair
 
@@ -268,7 +268,7 @@ def index_page(
 <div><dt>Live record</dt>{record_tile}</div>
 {disagree}
 </dl>
-<p class="note" style="margin-top:12px">Model: logistic regression on Elo, age, reach and striking and grappling rates from
+<p class="note" style="margin-top:12px">Model: logistic regression on ratings, age, reach, layoffs and striking and grappling records from
 earlier UFC fights, refit on all {lm.n_fights:,} fights through {lm.trained_through:%b} {lm.trained_through.day}, {lm.trained_through.year}. Market: DraftKings moneyline via ESPN
 when the pick was made, bookmaker margin removed. <a href="about.html">How it works</a>.</p></section>"""
 
@@ -518,8 +518,18 @@ MATCHUP_JS = """<script>
     const f = M.fighters[name];
     const s = {}; M.side.forEach((k, i) => s[k] = f.v[i]);
     s.age = f.dob === null ? null : (today - f.dob) / (DAY * 365.25);
-    s.days_since_last = f.last === null ? null : (today - f.last) / DAY;
-    s.elo = f.elo; return s;
+    s.days_since_last = f.last === null ? null : Math.floor((today - f.last) / DAY);
+    const gap = s.days_since_last;
+    s.log_gap = gap === null ? null : Math.log1p(gap);
+    s.gap_year = Number(gap > 365); s.gap_two = Number(gap > 730);
+    s.busy = (f.dates || []).filter(d => Math.floor((today - d) / DAY) <= 365).length;
+    s.elo = f.elo; s.method = f.method; s.glicko = f.glicko; s.gap = gap; return s;
+  };
+  const glickoLogit = (a, b) => {
+    const G = M.glicko, q = Math.LN10 / 400;
+    const rd = s => Math.min(Math.sqrt(s.glicko[1] ** 2 + G.rd_per_day ** 2 * (s.gap || 0)), G.start_rd);
+    const both = Math.hypot(rd(a), rd(b));
+    return q / Math.sqrt(1 + 3 * q ** 2 * both ** 2 / Math.PI ** 2) * (a.glicko[0] - b.glicko[0]);
   };
   const fmt = (v, d) => v === null || Number.isNaN(v) ? "–" : v.toFixed(d);
   const rows = [["UFC fights", "ufc_fights", 0], ["Age", "age", 1], ["Reach (in)", "reach_in", 0],
@@ -533,6 +543,8 @@ MATCHUP_JS = """<script>
     M.features.forEach((f, i) => {
       let d;
       if (f === "elo_logit") d = (sa.elo - sb.elo) * Math.LN10 / 400;
+      else if (f === "elo_method") d = (sa.method - sb.method) * Math.LN10 / 400;
+      else if (f === "elo_glicko_fast") d = glickoLogit(sa, sb);
       else { const k = f.replace(/_diff$/, ""); d = sa[k] === null || sb[k] === null ? 0 : sa[k] - sb[k]; }
       z += M.coef[i] * d / M.scale[i];
     });
@@ -565,7 +577,10 @@ def matchup_page(fights: pd.DataFrame, lm: LiveModel, default: tuple[str, str]) 
     last = fights["date"].max()
     recent = keyed_fights(fights[fights["date"] >= last - pd.Timedelta(days=1095)])
     names = sorted(set(recent["fighter_a"]) | set(recent["fighter_b"]))
-    keep = [f for f in SIDE_FEATURES if f not in ("age", "days_since_last")]
+    # The browser works these out for today's date.
+    dated = ("age", "days_since_last", "log_gap", "gap_year", "gap_two", "busy")
+    keep = [f for f in DIFF_FEATURES if f not in dated]
+    ms = lambda d: int(d.timestamp() * 1000)
 
     def num(v):
         return None if v is None or pd.isna(v) else round(float(v), 4)
@@ -578,7 +593,10 @@ def matchup_page(fights: pd.DataFrame, lm: LiveModel, default: tuple[str, str]) 
         fighters[label] = {
             "elo": round(lm.hist.elo.rating(n), 1),
             "dob": int(dob.timestamp() * 1000) if isinstance(dob, pd.Timestamp) and pd.notna(dob) else None,
-            "last": int(lm.hist.last_date[n].timestamp() * 1000) if n in lm.hist.last_date else None,
+            "last": ms(lm.hist.last_date[n]) if n in lm.hist.last_date else None,
+            "dates": [ms(d) for d in lm.hist.dates[n]],
+            "method": round(lm.hist.method_elo.rating(n), 4),
+            "glicko": [round(float(lm.hist.glicko.rating[n]), 4), round(float(lm.hist.glicko.rd[n]), 4)],
             "v": [num(sd[f]) for f in keep],
         }
     data = {
@@ -586,6 +604,7 @@ def matchup_page(fights: pd.DataFrame, lm: LiveModel, default: tuple[str, str]) 
         "coef": [round(float(c), 6) for c in lm.model.coef],
         "scale": [round(float(s), 6) for s in lm.model.scale],
         "side": keep,
+        "glicko": GLICKO_FAST,
         "fighters": fighters,
     }
     blob = json.dumps(data, separators=(",", ":")).replace("</", "<\\/")
@@ -727,10 +746,10 @@ and current profiles can include information missing on fight night. Future card
 {scoreboard}
 <h2>What goes in</h2>
 <p>Results, per-round fight stats and fighter profiles for every UFC fight since 1993 come from ufcstats.com. Earlier fights
-supply Elo ratings, striking and grappling rates, experience, recent form and time since the last fight. Current fighter
+supply Elo and Glicko ratings, striking and grappling rates (also measured against what each opponent usually allows), experience, recent form and layoffs. Current fighter
 profiles supply height, reach and birth date for calculating age at the fight. A regularised logistic regression learns
 how much each difference between fighters matters.</p>
-<p>In a 2026-12-19 check on 7,620 decisive fights, refitting without profiles raised log loss from 0.65395 to 0.66384
+<p>In a 2026-12-25 check on 7,632 decisive fights, refitting without profiles raised log loss from 0.64754 to 0.65816
 (lower is better). That measures the value of all three profile inputs together. It cannot tell us how much came
 from later edits. <a href="https://github.com/nojanpourjafar/ufc-analyzer/blob/main/docs/MODEL_CARD.md#profile-sensitivity">Reproduce the comparison</a>.</p>
 <h2>Backtest safeguards</h2>
@@ -740,12 +759,13 @@ from later edits. <a href="https://github.com/nojanpourjafar/ufc-analyzer/blob/m
 <li><b>Elo tuning.</b> Only earlier years inform the choice of K.</li></ul>
 <h2>What matters</h2>
 {picture("features", "Model weights per feature")}
-<p>Elo carries the most weight, then age: with everything else equal, the younger fighter has a real edge. Absorbing
-strikes hurts, while takedowns and striking output help. Recent form and experience come out slightly negative once Elo
-is known, because they mostly repeat what Elo already says.</p>
+<p>Age matters most among single inputs: with everything else equal, the younger fighter has a real edge. Three ratings
+of past results (Elo, Glicko and an Elo that counts finishes for more) are read together, so no one of their weights
+means much on its own. Outstriking what opponents usually allow and takedowns help, while absorbing strikes hurts.
+Recent form and experience come out slightly negative, because they mostly repeat what the ratings already say.</p>
 <h2>Is it calibrated?</h2>
 {picture("calibration", "Calibration curves")}
-<p>Fighters it gives 60 to 70% won about 64% of the time; the market is equally well calibrated but more confident, and more
+<p>Fighters it gives 60 to 70% won about 66% of the time; the market is equally well calibrated but more confident, and more
 often right.</p>
 {betting}
 <h2>Going live</h2>

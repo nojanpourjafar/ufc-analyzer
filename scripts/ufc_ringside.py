@@ -57,6 +57,7 @@ DETAIL = (
     tuple(f"sigGround{part}StrikesLanded" for part in ("Head", "Body", "Leg")),
 )
 DEFAULT = "600057024/401836543"
+STALE = 120  # seconds before the bell both fighters' totals may sit unchanged and still count as whole
 REPO = Path(__file__).resolve().parents[1]
 LABELS = REPO / "data" / "labels"  # not cwd-relative: a run from elsewhere must hit the same file
 
@@ -416,6 +417,7 @@ def poll(fight):
         return ts, value, round((time.monotonic() - start) * 1000)
 
     totals, extras = {}, {}
+    moved = {}  # fighter feed -> (totals, when they were first read)
     with ThreadPoolExecutor(max_workers=4) as pool:
         while True:
             pending = {k: pool.submit(fetch, k) for k in urls}
@@ -442,6 +444,8 @@ def poll(fight):
                         fight.quotes = value
                     else:
                         totals[k], extras[k] = value
+                        if k not in moved or not np.array_equal(moved[k][0], totals[k]):
+                            moved[k] = totals[k], ts
                     fight.receipts[k] = ts
                     fight.latency[k] = ms
                     fight.errors.pop(k, None)
@@ -457,7 +461,12 @@ def poll(fight):
                         if min(received) >= last and all(i in fight.rounds for i in range(1, n)):
                             delta = fight.stats - sum(fight.rounds[i][1] for i in range(1, n))
                             # No strike thrown, or nothing new for one fighter: the feed has not caught up.
-                            if (delta >= 0).all() and delta[:, 2].any() and delta.any(axis=1).all():
+                            # Totals that stopped well before the bell may hold only part of the round.
+                            # shortcut: one quiet fighter is normal under control, so a freeze of one feed
+                            # passes; tighten it if a live card shows ESPN stamping each update.
+                            if all(moved[k][1] < last - STALE for k in totals):
+                                fight.stalled = n
+                            elif (delta >= 0).all() and delta[:, 2].any() and delta.any(axis=1).all():
                                 fight.rounds[n] = (max(received), delta)
                                 fight.details.pop(n, None)
                                 if all(i in fight.details for i in range(1, n)):
@@ -465,6 +474,8 @@ def poll(fight):
                                     more = more - sum(fight.details[i] for i in range(1, n))
                                     if np.isfinite(more).all() and (more >= 0).all():
                                         fight.details[n] = more
+                    if fight.rounds and (fight.stats < sum(r[1] for r in fight.rounds.values())).any():
+                        fight.revised = True
             time.sleep(2)
 
 

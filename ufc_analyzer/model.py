@@ -12,7 +12,9 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from ufc_analyzer.features import FEATURES
+from ufc_analyzer.features import FEATURES, FighterHistory
+
+PREFIGHT_L2 = 50.0  # the ridge of the pre-fight model
 
 
 @dataclass
@@ -49,23 +51,48 @@ def fit(X: np.ndarray, y: np.ndarray, l2: float = 5.0, max_iter: int = 50) -> Lo
 def predict(model: LogisticModel, X: np.ndarray) -> np.ndarray:
     """P(fighter_a wins) for each row."""
     X = np.nan_to_num(np.asarray(X, dtype=float), nan=0.0)
-    return _sigmoid((X / model.scale) @ model.coef)
+    # Summed row by row, so one fight alone gets the same bits as it does inside a batch.
+    return _sigmoid(np.ascontiguousarray((X / model.scale) * model.coef).sum(axis=1))
 
 
-def walk_forward_model(fights: pd.DataFrame, X: pd.DataFrame, first_year: int = 2010) -> np.ndarray:
+def fit_prefight(X: pd.DataFrame, result: np.ndarray, rows: np.ndarray | None = None) -> LogisticModel:
+    """The pre-fight model, fitted on the decisive fights among `rows` (all of them by default)."""
+    result = np.asarray(result, dtype=float)
+    use = result != 0.5 if rows is None else rows & (result != 0.5)
+    return fit(X[FEATURES].to_numpy(dtype=float)[use], result[use], PREFIGHT_L2)
+
+
+def matchup(model: LogisticModel, hist: FighterHistory, a: str, b: str, date: pd.Timestamp):
+    """(P(first wins), first's feature row, swapped) for one bout; `swapped` means first is b.
+
+    The fighters are taken in name order, as the training rows are, so swapping a and b mirrors exactly.
+    """
+    swapped = (hist.names.get(a, a), a) > (hist.names.get(b, b), b)
+    row = hist.features(*((b, a) if swapped else (a, b)), date)
+    x = np.array([[row[f] for f in FEATURES]], dtype=float)
+    return float(predict(model, x)[0]), x, swapped
+
+
+def walk_forward_model(
+    fights: pd.DataFrame,
+    X: pd.DataFrame,
+    first_year: int = 2010,
+    features: list[str] = FEATURES,
+    l2: float = PREFIGHT_L2,
+) -> np.ndarray:
     """P(fighter_a wins) for every fight from first_year on (NaN before), refitting once per year.
 
     Each year's model is trained only on decisive fights dated before that year.
     """
     year = fights["date"].dt.year.to_numpy()
     y = fights["result"].to_numpy(dtype=float)
-    Xv = X[FEATURES].to_numpy(dtype=float)
+    Xv = X[features].to_numpy(dtype=float)
     p = np.full(len(fights), np.nan)
     for test_year in range(first_year, int(year.max()) + 1):
         train = (year < test_year) & (y != 0.5)
         now = year == test_year
         if now.any():
-            p[now] = predict(fit(Xv[train], y[train]), Xv[now])
+            p[now] = predict(fit(Xv[train], y[train], l2), Xv[now])
     return p
 
 

@@ -6,7 +6,7 @@ Status 2026-12-18: **experimental, untrained, no gate passed.** Stages without t
 
 The frozen winner experiment lost to the market: the Kalshi midpoint beat our model (Brier 0.180 against 0.203), and the paper strategy lost $5.23 on $77.23 staked. There is no evidence of an edge. Video cannot change rankings until it improves unseen fights (G4).
 
-That experiment used the earlier winner model. Since 2026-12-24 the in-fight winner forecast uses a combined model (pre-fight logit, strike and control shares, trends and a learned scorecard added; [INPLAY.md](../INPLAY.md#winner-model)). On the same 532 Kalshi rows it scores Brier 0.196: **Kalshi is still better** (0.180), its paper result (+$2.28 [−7.47, +12.16]) cannot be told apart from zero, these years had been looked at before, and there is no evidence of an edge. On 2022–2025 it moves Brier from 0.1766 to 0.1695.
+That experiment used the earlier winner model. Since 2026-12-24 the in-fight winner forecast uses a combined model (pre-fight logit, strike and control shares, trends and a learned scorecard added; [INPLAY.md](../INPLAY.md#winner-model)). On the same 532 Kalshi rows it scores Brier 0.195: **Kalshi is still better** (0.180), its paper result (+$0.64 [−8.41, +10.38]) cannot be told apart from zero, these years had been looked at before, and there is no evidence of an edge. On 2022–2025 it moves Brier from 0.1766 to 0.1688.
 
 - Most of the gain comes from the round features. The pre-fight logit adds −0.0068 log loss on 2022–2025, but its extra gain on 2026 is not shown (−0.0041 [−0.0152, +0.0070]).
 - 2022–2025 had already been looked at once for each part, so only unseen fights are a clean test.
@@ -21,6 +21,16 @@ A standalone model. Inputs are video, the round and clock, and fight history fro
 - **Forbidden:** odds or prices, commentary, crowd noise, fighter names or nationality, popularity, anything that happened later. Market prices appear beside the model, never in it. Guarded by `tests/test_feature_leakage.py`, and `PositionModel.load` refuses a saved model whose feature names are not all on the allow-list (`tests/test_model_files.py`).
 - The broadcast score-bug reader shows round, clock and matched names for display only. Its templates are local footage crops under ignored `data/models/`. Checked by eye on 40 sampled frames, 5 per fight: graphic present or absent correct 40 of 40; on the 30 frames showing it, round 30 of 30, clock within 1 s 30 of 30, names 27 of 30 (the misses all on one older graphic style, returned as not read). The templates come from the same eight broadcasts, so this shows it works on this footage, not on an unseen graphic design.
 - **Pretrained exception:** a generic person and pose detector (RTMO-s default, RTMO-m tested; Apache-2.0, see LICENSES.md) locates bodies and joints. It knows nothing about fighting. No ImageNet-pretrained features in any fighting model. Everything about fighting is trained here.
+
+## Pre-fight model (2026-12-25)
+
+A ridge logistic regression (ridge 50) on fighter differences: Elo (K = 96), the 20 record, profile and rate inputs, four layoff inputs, five striking, takedown and control totals measured against what each opponent usually allowed, a Glicko-1 rating and an Elo that counts finishes for more. No intercept; odds never enter.
+
+The inputs were picked on 2010–2021 (5,057 decisive fights; about 65 variants were looked at): log loss 0.65993 → 0.65400, difference −0.0059 [−0.0094, −0.0026]. One check on 2022–2025 (2,036 fights): 0.6383 → 0.6331, −0.0052 [−0.0101, −0.0005], a narrow pass. **Bookmakers are still well ahead:** on the 3,905 odds fights from 2010–2020, market 0.6126, this model 0.6555.
+
+Full walk-forward through 2026-12-12 (7,632 decisive fights): accuracy 62.7%, Brier 0.22792, log loss 0.64754; the model it replaced scores 0.65315 on the same fights. Refitting without age, height and reach gives 0.65816. At the top it is overconfident on few fights: 80–90% forecasts (157, mean 83.4%) won 77.1%, and 9 of 12 above 90% won. `scripts/ufc_prefight_study.py` rebuilds the variant comparison; `scripts/ufc_backtest.py` the walk-forward.
+
+The sections below record the earlier 22-input model.
 
 ## Pre-fight model changes (2026-12-19)
 

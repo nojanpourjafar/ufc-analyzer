@@ -4,16 +4,19 @@ Every logit comes from a fit on earlier years, with features from earlier dates,
 train the in-fight model carry the same kind of forecast as the rows it is tested on.
 """
 
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 
 from .backtest import live_k
 from .data import load_tables
-from .features import FEATURES, build_features
+from .features import build_features
 from .inplay import beta
 from .inplay_history import dataset
 from .market import name_key
-from .model import _sigmoid, fit, predict, walk_forward_model
+from .model import _sigmoid, fit_prefight, walk_forward_model
+from .model import matchup as model_matchup
 
 # The first round-level rows are from 1999; results from 1993-98 train that first fit.
 FIRST_YEAR = 1999
@@ -33,6 +36,20 @@ def _logit(p):
     return np.log(p) - np.log1p(-p)
 
 
+def _refuse_damaged(data_dir):
+    """Cheap signs of an empty or half-copied table, which would otherwise just give another number."""
+    for name in ("fights", "fight_stats", "fighters"):
+        path = Path(data_dir) / f"{name}.csv"
+        if not path.exists():
+            continue  # load_tables names what is missing
+        with path.open("rb") as stream:
+            if not stream.readline() or not stream.readline():
+                raise ValueError(f"{path.name} has no rows")
+            stream.seek(-1, 2)
+            if stream.read() != b"\n":
+                raise ValueError(f"{path.name} is half-written")
+
+
 def matchup(cutoff, day, a, b, *, exact=False, data_dir="data"):
     """(logit P(a wins), last card read) for one bout, computed as prefight_logits computes a past one.
 
@@ -40,9 +57,16 @@ def matchup(cutoff, day, a, b, *, exact=False, data_dir="data"):
     fight nor a profile is a debutant when `exact` says the names are the stats source's own, as in
     training. From another feed any name without a fight raises ValueError, as an ambiguous one does.
     """
+    _refuse_damaged(data_dir)
     tables = load_tables(data_dir)
-    fights, fighters = tables["fights"], tables["fighters"]
+    fights, fighters, stats = tables["fights"], tables["fighters"], tables["fight_stats"]
     past = fights[fights.date < pd.Timestamp(cutoff)]
+    # Every bout since 2000 has stats rows: the latest card without any, or many gaps, means a short table.
+    modern = past[past.date.dt.year >= 2000]
+    have = set(zip(stats.event, stats.bout))
+    found = pd.Series([key in have for key in zip(modern.event, modern.bout)], index=modern.index)
+    if len(found) and (not found[modern.date == modern.date.max()].any() or found.mean() < 0.99):
+        raise ValueError("fight_stats.csv is behind fights.csv")
     day = pd.Timestamp(day)
     X, hist = build_features(past, tables["fight_stats"], fighters, live_k(fights))
     ids = fighters["fighter_id"].fillna(fighters["name"]) if "fighter_id" in fighters else fighters["name"]
@@ -62,12 +86,10 @@ def matchup(cutoff, day, a, b, *, exact=False, data_dir="data"):
         if len(found) != 1:
             raise ValueError(f"{'ambiguous' if found else 'unknown'} fighter {name}")
         pair.append(next(iter(found.items())))
-    swapped = pair[0][1] > pair[1][1]  # training rows are in name order
-    (first, _), (second, _) = pair[::-1] if swapped else pair
-    train = ((past.date.dt.year < day.year) & (past.result != 0.5)).to_numpy()
-    model = fit(X[FEATURES].to_numpy(float)[train], past.result.to_numpy(float)[train])
-    row = hist.features(first, second, day)
-    z = float(_logit(predict(model, [[row[f] for f in FEATURES]]))[0])
+    year = past.date.dt.year.to_numpy()
+    model = fit_prefight(X, past.result.to_numpy(float), year < day.year)
+    p, _, swapped = model_matchup(model, hist, pair[0][0], pair[1][0], day)
+    z = float(_logit(p))
     return (-z if swapped else z), str(past.date.max().date())
 
 

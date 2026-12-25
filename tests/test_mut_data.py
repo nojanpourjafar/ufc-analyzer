@@ -26,7 +26,7 @@ from ufc_analyzer.data import (
 )
 from ufc_analyzer.elo import EloModel, run_elo
 from ufc_analyzer.features import FEATURES, FighterHistory, build_features, keyed_fights
-from ufc_analyzer.model import LogisticModel, fit, predict, walk_forward_model
+from ufc_analyzer.model import PREFIGHT_L2, LogisticModel, fit, predict, walk_forward_model
 
 ROOT = Path(__file__).resolve().parents[1]
 DAY = pd.Timestamp("2024-01-01")
@@ -626,9 +626,9 @@ def test_walk_forward_model_trains_only_on_earlier_years_and_never_on_draws():
     Xv = X.to_numpy()
     assert np.isnan(p[yr < 2010]).all() and not np.isnan(p[yr >= 2010]).any()
     train = (yr < 2010) & (y != 0.5)
-    assert np.allclose(p[yr == 2010], predict(fit(Xv[train], y[train]), Xv[yr == 2010]))
+    assert np.allclose(p[yr == 2010], predict(fit(Xv[train], y[train], PREFIGHT_L2), Xv[yr == 2010]))
     train = (yr < 2011) & (y != 0.5)
-    assert np.allclose(p[yr == 2011], predict(fit(Xv[train], y[train]), Xv[yr == 2011]))
+    assert np.allclose(p[yr == 2011], predict(fit(Xv[train], y[train], PREFIGHT_L2), Xv[yr == 2011]))
     assert train.sum() == 12 + 2 + 0  # 2010's two draws are excluded, 2010 itself is in
 
 

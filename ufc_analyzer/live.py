@@ -23,7 +23,8 @@ from ufc_analyzer.backtest import FIRST_YEAR, live_k
 from ufc_analyzer.features import FEATURES, FighterHistory, build_features
 from ufc_analyzer.market import american_to_decimal, no_vig_prob
 from ufc_analyzer.market import name_key as ascii_key
-from ufc_analyzer.model import LogisticModel, fit, predict
+from ufc_analyzer.model import LogisticModel, fit_prefight
+from ufc_analyzer.model import matchup as model_matchup
 
 LEGACY_COLUMNS = ["fight_id", "event", "start", "weight_class", "bout_order", "fighter_1", "fighter_2", "p_1",
                "p_elo_1", "p_market_1", "ml_1", "ml_2", "known_1", "known_2", "edge_1", "edge_2",
@@ -53,6 +54,14 @@ REASONS = {
     "win_rate_diff": (1, "better UFC record"), "ufc_fights_diff": (1, "more UFC experience"),
     "form_last3_diff": (1, "better recent form"), "kd_per15_diff": (1, "more knockdowns"),
     "days_since_last_diff": (-1, "more active"),
+    "elo_glicko_fast": (1, "higher Elo"), "elo_method": (1, "higher Elo"),
+    "log_gap_diff": (-1, "more active"), "gap_year_diff": (-1, "more active"),
+    "gap_two_diff": (-1, "more active"), "busy_diff": (1, "more active"),
+    "adj_sig_off_diff": (1, "outstrikes what opponents usually allow"),
+    "adj_sig_def_diff": (1, "holds opponents below their usual striking"),
+    "adj_td_off_diff": (1, "beats opponents' usual takedown defence"),
+    "adj_td_def_diff": (1, "holds opponents below their usual takedowns"),
+    "adj_ctrl_diff": (1, "more control against strong opposition"),
 }  # fmt: skip
 
 
@@ -94,13 +103,14 @@ class LiveModel:
         """(P(a wins), Elo's P(a wins), each feature's contribution to a's log-odds)."""
         if when.normalize() <= self.trained_through.normalize():
             raise ValueError("matchup date must be after the last training date")
-        row = self.hist.features(a, b, when)
-        x = np.array([[row[f] for f in FEATURES]], dtype=float)
+        p, x, swapped = model_matchup(self.model, self.hist, a, b, when)
+        if swapped:
+            p, x = 1 - p, -x
         contrib = pd.Series(self.model.coef * np.nan_to_num(x[0]) / self.model.scale, index=FEATURES)
         # Hash the raw feature row in FEATURES order, before missing values are filled.
         contrib.attrs["inputs_sha"] = sha256(x.astype("<f8", copy=False).tobytes()).hexdigest()
         contrib.attrs["train_cutoff"] = self.trained_through.date().isoformat()
-        return float(predict(self.model, x)[0]), self.hist.elo.win_prob(a, b), contrib
+        return p, self.hist.elo.win_prob(a, b), contrib
 
 
 def train_live(tables: dict[str, pd.DataFrame], first_year: int = FIRST_YEAR) -> LiveModel:
@@ -109,7 +119,7 @@ def train_live(tables: dict[str, pd.DataFrame], first_year: int = FIRST_YEAR) ->
     k = live_k(fights, first_year)
     X, hist = build_features(fights, tables["fight_stats"], tables["fighters"], k)
     decisive = (fights["result"] != 0.5).to_numpy()
-    model = fit(X[FEATURES].to_numpy(float)[decisive], fights["result"].to_numpy()[decisive])
+    model = fit_prefight(X, fights["result"])
     # profiles first, so a name with UFC fights wins any clash; debutants often only have a profile
     by_key = {name_key(n): n for n in tables["fighters"]["name"]}
     candidates = {}
@@ -124,12 +134,20 @@ def train_live(tables: dict[str, pd.DataFrame], first_year: int = FIRST_YEAR) ->
 
 
 def reasons(model: LogisticModel, contrib: pd.Series, n: int = 2) -> tuple[str, str]:
-    """Up to n quoted reasons for each side, strongest first."""
+    """Up to n quoted reasons for each side, strongest first.
+
+    Inputs sharing a wording are added together. The first of them in REASONS must itself favour the
+    fighter in the way the wording says.
+    """
     coef = pd.Series(model.coef, index=FEATURES)
-    usable = [f for f, (sign, _) in REASONS.items() if np.sign(coef[f]) == sign]
-    c = contrib[usable]
-    side_1 = [REASONS[f][1] for f in c[c > 0.02].sort_values(ascending=False).index[:n]]
-    side_2 = [REASONS[f][1] for f in c[c < -0.02].sort_values().index[:n]]
+    total, favours = {}, {}
+    for f, (sign, text) in REASONS.items():
+        total[text] = total.get(text, 0.0) + contrib[f]
+        # contrib = coef * value / scale, so this is the value's sign: +1 means fighter 1 has more of it.
+        favours.setdefault(text, np.sign(contrib[f]) * np.sign(coef[f]) * sign)
+    ranked = sorted(total, key=lambda t: -abs(total[t]))
+    side_1 = [t for t in ranked if total[t] > 0.02 and favours[t] > 0][:n]
+    side_2 = [t for t in ranked if total[t] < -0.02 and favours[t] < 0][:n]
     return "; ".join(side_1), "; ".join(side_2)
 
 

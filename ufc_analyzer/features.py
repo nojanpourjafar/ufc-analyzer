@@ -14,7 +14,7 @@ from operator import attrgetter
 import numpy as np
 import pandas as pd
 
-from ufc_analyzer.elo import EloModel
+from ufc_analyzer.elo import EloModel, Glicko, method_weight
 
 # Each is computed per fighter; the model sees fighter_a minus fighter_b.
 SIDE_FEATURES = [
@@ -39,7 +39,14 @@ SIDE_FEATURES = [
     "kd_per15",
     "ctrl_share",
 ]
-FEATURES = ["elo_logit"] + [f"{f}_diff" for f in SIDE_FEATURES]
+# Time away, and what a fighter did beyond what the opponents usually allow.
+LAYOFF_FEATURES = ["log_gap", "gap_year", "gap_two", "busy"]
+ADJUSTED_FEATURES = ["adj_sig_off", "adj_sig_def", "adj_td_off", "adj_td_def", "adj_ctrl"]
+DIFF_FEATURES = SIDE_FEATURES + LAYOFF_FEATURES + ADJUSTED_FEATURES
+RATING_FEATURES = ["elo_glicko_fast", "elo_method"]
+FEATURES = ["elo_logit"] + [f"{f}_diff" for f in DIFF_FEATURES] + RATING_FEATURES
+GLICKO_FAST = {"start_rd": 350, "rd_per_day": 7}
+METHOD_ELO = {"k": 96.0, "finish": 1.3, "split": 0.6}
 LABELS = {
     "elo_logit": "Elo rating",
     "age_diff": "Age",
@@ -62,6 +69,17 @@ LABELS = {
     "sub_att_per15_diff": "Sub attempts / 15 min",
     "days_since_last_diff": "Days since last fight",
     "height_in_diff": "Height",
+    "log_gap_diff": "Length of layoff",
+    "gap_year_diff": "Over a year away",
+    "gap_two_diff": "Over two years away",
+    "busy_diff": "Fights in the past year",
+    "adj_sig_off_diff": "Strikes vs opponent's usual",
+    "adj_sig_def_diff": "Strikes held below usual",
+    "adj_td_off_diff": "Takedowns vs opponent's usual",
+    "adj_td_def_diff": "Takedowns held below usual",
+    "adj_ctrl_diff": "Control, opponent-adjusted",
+    "elo_glicko_fast": "Glicko rating",
+    "elo_method": "Elo, finishes weighted",
 }
 FINISHES = ("KO", "TKO", "Submission")
 RATE_STATS = ("sig_landed", "sig_absorbed", "td_landed", "sub_att", "kd", "ctrl_sec")
@@ -130,20 +148,31 @@ class FighterHistory:
         )
         self.recent: dict[str, deque] = defaultdict(lambda: deque(maxlen=3))
         self.last_date: dict[str, pd.Timestamp] = {}
+        self.dates: dict[str, deque] = defaultdict(lambda: deque(maxlen=6))
+        self.adjusted = defaultdict(lambda: dict.fromkeys([*ADJUSTED_FEATURES, "minutes"], 0.0))
+        self.glicko = Glicko(**GLICKO_FAST)
+        self.method_elo = EloModel(k=METHOD_ELO["k"])
 
     def side(self, f: str, date: pd.Timestamp) -> dict[str, float]:
         rec, tot, prof = self.record[f], self.totals[f], self.profile.get(f, {})
         n = rec["fights"]
         recent = self.recent[f]
         dob = prof.get("dob")
+        gap = (date - self.last_date[f]).days if f in self.last_date else np.nan
+        adjusted = self.adjusted[f]
         return {
+            **{key: adjusted[key] / (adjusted["minutes"] + 15) for key in ADJUSTED_FEATURES},
+            "log_gap": np.log1p(gap),
+            "gap_year": float(gap > 365),
+            "gap_two": float(gap > 730),
+            "busy": sum((date - d).days <= 365 for d in self.dates[f]),
             "ufc_fights": n,
             "debut": int(n == 0),
             "win_rate": (rec["wins"] + 1) / (n + 2),  # shrunk toward 50% for short records
             "form_last3": sum(recent) / len(recent) if recent else np.nan,
             "finish_rate": _ratio(rec["finish_wins"], n),
             "finished_rate": _ratio(rec["finished"], n),
-            "days_since_last": (date - self.last_date[f]).days if f in self.last_date else np.nan,
+            "days_since_last": gap,
             "age": (date - dob).days / 365.25 if isinstance(dob, pd.Timestamp) else np.nan,
             "height_in": prof.get("height_in", np.nan),
             "reach_in": prof.get("reach_in", np.nan),
@@ -163,7 +192,10 @@ class FighterHistory:
         sa, sb = self.side(a, date), self.side(b, date)
         p = self.elo.win_prob(a, b)
         out = {"elo_logit": float(np.log(p / (1 - p)))}
-        out.update({f"{f}_diff": sa[f] - sb[f] for f in SIDE_FEATURES})
+        out.update({f"{f}_diff": sa[f] - sb[f] for f in DIFF_FEATURES})
+        m = self.method_elo.win_prob(a, b)
+        out["elo_glicko_fast"] = float(self.glicko.logit(a, b, date))
+        out["elo_method"] = float(np.log(m / (1 - m)))
         return out
 
     def update(
@@ -177,7 +209,15 @@ class FighterHistory:
         stats_a: dict | None,
         stats_b: dict | None,
     ) -> None:
+        both = stats_a is not None and stats_b is not None and minutes > 0
+        # Each fighter's record before this bout: what the other is measured against.
+        before = {f: self.side(f, date) for f in (a, b)} if both else {}
         self.elo.update(a, b, result)
+        self.glicko.update(a, b, result, date)
+        self.method_elo.k = METHOD_ELO["k"] * method_weight(method, METHOD_ELO["finish"], METHOD_ELO["split"])
+        self.method_elo.update(a, b, result)
+        if both:
+            self._adjust(a, b, before, stats_a, stats_b, minutes)
         finish = isinstance(method, str) and method.startswith(FINISHES)
         for me, score, mine, theirs in ((a, result, stats_a, stats_b), (b, 1 - result, stats_b, stats_a)):
             rec = self.record[me]
@@ -192,6 +232,7 @@ class FighterHistory:
                 for key in TOTALS:
                     tot[key] *= decay
             self.last_date[me] = date
+            self.dates[me].append(date)
             if mine is None or theirs is None or not minutes > 0:
                 continue
             tot["minutes"] += minutes
@@ -211,6 +252,25 @@ class FighterHistory:
                 if pd.notna(mine[key]):
                     tot[key] += mine[key]
                     tot[key + "_minutes"] += minutes
+
+    def _adjust(self, a, b, before, stats_a, stats_b, minutes):
+        """What each did minus what the opponent's earlier record said they usually allow (or do)."""
+        for me, other, mine, theirs in ((a, b, stats_a, stats_b), (b, a, stats_b, stats_a)):
+            opp, adjusted = before[other], self.adjusted[me]
+            expected = {
+                "adj_sig_off": (mine["sig_landed"], opp["sig_absorbed_pm"] * minutes),
+                "adj_sig_def": (opp["sig_landed_pm"] * minutes, theirs["sig_landed"]),
+                "adj_td_off": (mine["td_landed"], (1 - opp["td_defence"]) * mine["td_attempted"]),
+                "adj_td_def": (opp["td_per15"] * minutes / 15, theirs["td_landed"]),
+                "adj_ctrl": ((mine["ctrl_sec"] - theirs["ctrl_sec"]) / 60, 0.0),
+            }
+            for key, (hi, lo) in expected.items():
+                if pd.notna(hi - lo):
+                    adjusted[key] += hi - lo
+            # Control counts more against an opponent who usually holds it.
+            if pd.notna(mine["ctrl_sec"]):
+                adjusted["adj_ctrl"] += opp["ctrl_share"] * minutes * 0.5
+            adjusted["minutes"] += minutes
 
 
 def build_features(

@@ -360,6 +360,8 @@ class Fight:
         self.weights = inplay.load_weights()
         self.pre, self.through = pre, through
         self.pre_why = ""  # why there is no pre-fight logit
+        self.stalled = 0  # round whose totals stopped updating before its bell
+        self.revised = False  # the feed lowered totals after a round was stored from them
         self.details: dict[int, np.ndarray] = {}  # round -> (2, extra stats) for the combined model
         path = inplay.ROOT / "pbp_weights.json"
         self.clock_weights = json.loads(risk.WEIGHTS.read_text())
@@ -501,6 +503,18 @@ class Fight:
             win = float(_sigmoid(abs(gap) * math.log(10) / 400))
             p = {"a": 1 - win, "b": win} if flipped else {"a": win, "b": 1 - win}
             used = {"winner": "elo", "why": "no completed round"}
+        missed = note = ""
+        if not replay:  # only the live feed can lose a round for good
+            through = f"stops after round {len(rounds)}" if rounds else "is pre-fight Elo"
+            if len(rounds) < min(self.total, n) - 1:
+                missed = note = f"round {len(rounds) + 1} totals were missed; forecast {through}"
+            elif phase == "Break" and len(rounds) < n < self.total:
+                how = "stopped updating before the bell" if self.stalled == n else "are not in yet"
+                note = f"round {n} totals {how}"
+            why = [note, "totals were revised down after a round was stored" if self.revised else ""]
+            if any(why):
+                kept = used["why"] if used["why"] != "no completed round" else ""
+                used["why"] = "; ".join(filter(None, [*why, kept]))
         estimates = {}
         if phase == "Active" and n <= self.total:
             for k in ("submission60", "finish60", "submission"):
@@ -537,7 +551,7 @@ class Fight:
                     "change60": mid - (old["bid"] + old["ask"]) / 2 if old else None,
                 }
         if phase != "Active" or not rounds or n - 1 != len(rounds):
-            reason = "Need an active round and complete previous rounds"
+            reason = missed or "Need an active round and complete previous rounds"
         if not reason and max(p["a"], p["b"]) < 0.55:
             reason = "Low confidence · neither fighter reaches 55%"
         likely, value = ([], []) if reason else rank(p, quotes, now, replay)

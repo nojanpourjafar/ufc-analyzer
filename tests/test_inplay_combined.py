@@ -166,6 +166,8 @@ def trained(tmp_path, monkeypatch):
         stats.loc[i, "CTRL"] = f"{rng.integers(0, 4)}:{rng.integers(10, 59)}"
     stats.to_csv(path, index=False)
     prefight_tables(data)
+    with (data / "fighters.csv").open("a") as stream:  # a table with no rows at all is refused
+        stream.write("Alpha,70,70,,1990-01-01\n")
     training.experiment()
     return data
 

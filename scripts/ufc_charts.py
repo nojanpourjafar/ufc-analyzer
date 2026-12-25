@@ -25,8 +25,8 @@ from ufc_analyzer.backtest import live_k, run_backtest
 from ufc_analyzer.data import load_tables
 from ufc_analyzer.elo import EloModel
 from ufc_analyzer.evaluate import accuracy, log_loss
-from ufc_analyzer.features import FEATURES, LABELS, build_features
-from ufc_analyzer.model import coefficients, fit
+from ufc_analyzer.features import LABELS, build_features
+from ufc_analyzer.model import coefficients, fit_prefight
 
 THEMES = {
     "light": {
@@ -348,8 +348,7 @@ def main() -> None:
     fights = tables["fights"]
     k = live_k(fights)
     X, _ = build_features(fights, tables["fight_stats"], tables["fighters"], k)
-    decisive = (fights["result"] != 0.5).to_numpy()
-    coefs = coefficients(fit(X[FEATURES].to_numpy(float)[decisive], fights["result"].to_numpy()[decisive]))
+    coefs = coefficients(fit_prefight(X, fights["result"]))
 
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)

@@ -96,6 +96,19 @@ def test_prefight_feature_allow_list():
         "kd_per15_diff",
         "ctrl_share_diff",
         "debut_diff",  # first UFC fight or not: known before the bout
+        # time away and earlier fights against what those opponents usually allowed
+        "log_gap_diff",
+        "gap_year_diff",
+        "gap_two_diff",
+        "busy_diff",
+        "adj_sig_off_diff",
+        "adj_sig_def_diff",
+        "adj_td_off_diff",
+        "adj_td_def_diff",
+        "adj_ctrl_diff",
+        # two more ratings from earlier results
+        "elo_glicko_fast",
+        "elo_method",
     }
     assert not {name for name in FEATURES if FORBIDDEN.search(name)}
     assert set(FEATURES) <= allowed
