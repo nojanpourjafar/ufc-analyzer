@@ -9,6 +9,7 @@ from scripts.ufc_vision import overlap
 
 from .broadcast import live_shot
 from .contact import ContactTracker
+from .identity import signatures
 from .stages import changed, scene, validate_boxes
 from .types import Body, Frame, Tracks
 
@@ -200,6 +201,8 @@ class PoseTracker:
 
     def update_live(self, frame: Frame, live) -> Tracks | None:
         people = list(detections(self.session, frame.image))
+        self.people = people
+        self.seen = signatures(frame.image, people, _appearance)
         if not live_shot(frame.t, live, frame.image, people) and (
             people or not any(start <= frame.t < end for start, end in live)
         ):

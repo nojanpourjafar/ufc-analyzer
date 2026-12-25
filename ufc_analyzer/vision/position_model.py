@@ -130,13 +130,15 @@ class PositionModel:
     def predict(self, m: Matrix):
         """Per window: position (or None without data), control (or None when abstaining), confidence.
 
-        Lost identity forces control=None: the fighters in contact cannot be told apart.
+        Lost identity forces control=None: the fighters in contact cannot be told apart. Shorts seen in
+        the window stand in for continuity, but only to say who controls a contact position.
         """
         finite = np.isfinite(m.shared).all(1) & np.isfinite(m.a).all(1) & np.isfinite(m.b).all(1)
         with np.errstate(invalid="ignore", over="ignore"):
             pos = self.position_probs(m)
             ctrl = self.control_probs(m) if self.control is not None else None  # no control model: abstain
         identity_ok = (m.shared[:, SHARED_IDENTITY] >= 0.5) | (m.shared[:, SHARED_CONTACT] == 0)
+        seen = m.a[:, SHOWN] + m.b[:, SHOWN] > 0
         positions, controls, confidence = [], [], []
         for i in range(len(pos)):
             if not m.has_data[i] or not finite[i]:  # unreadable features never become an answer
@@ -154,7 +156,8 @@ class PositionModel:
                 if conf - np.sort(ctrl[i])[-2] <= 1e-12:
                     control = None
             confidence.append(conf)
-            controls.append(control if identity_ok[i] and conf >= self.threshold else None)
+            known = identity_ok[i] or (p != "apart" and seen[i])
+            controls.append(control if known and conf >= self.threshold else None)
         return positions, controls, np.array(confidence)
 
     def save(self, folder, config, data_hash):
@@ -211,12 +214,12 @@ def _column_counts():
 
 
 def _index():
-    from ufc_analyzer.vision.contact_features import SHARED
+    from ufc_analyzer.vision.contact_features import FIGHTER, SHARED
 
-    return SHARED.index("identity_known_frac"), SHARED.index("contact_frac")
+    return SHARED.index("identity_known_frac"), SHARED.index("contact_frac"), FIGHTER.index("shorts_shown")
 
 
-SHARED_IDENTITY, SHARED_CONTACT = _index()
+SHARED_IDENTITY, SHARED_CONTACT, SHOWN = _index()
 
 
 def data_hash(matrix: Matrix, rows):

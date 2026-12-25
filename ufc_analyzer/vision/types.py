@@ -39,6 +39,7 @@ class ContactRegion:
     since: float  # t when contact began; a camera cut ends it
     members: Literal[0, 1, 2]  # bodies the detector saw inside (0 = region carried from before)
     identity: tuple[Slot, Slot] | None  # slot owning each shorts signature, None when unsure
+    shown: tuple[float, float] = (0.0, 0.0)  # how strongly each fighter's shorts show here, offline only
 
 
 @dataclass(frozen=True)
