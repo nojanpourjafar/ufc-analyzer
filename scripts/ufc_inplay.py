@@ -78,6 +78,9 @@ def main():
     replay.add_argument(
         "--depth", action="store_true", help="use archived order-book snapshots instead of minute bars"
     )
+    replay.add_argument(
+        "--books", type=Path, metavar="FILE", help="recorded X.books.sqlite to read with --depth"
+    )
     replay.add_argument("--download", action="store_true")
     replay.add_argument("--prints", action="store_true", help="also download public trades")
     replay.add_argument("--strict", action="store_true", help="require recorded publication timestamps")
@@ -140,7 +143,7 @@ def main():
     elif args.action == "replay":
         try:
             results = markets.replay(
-                args.download or args.prints, args.prints, args.order, args.strict, args.depth
+                args.download or args.prints, args.prints, args.order, args.strict, args.depth, args.books
             )
         except ValueError as error:
             p.error(str(error))
