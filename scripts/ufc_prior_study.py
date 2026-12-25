@@ -1,5 +1,6 @@
 """Does the pre-fight model improve the in-fight winner model? Prints tables and writes nothing."""
 
+import argparse
 import sys
 from pathlib import Path
 
@@ -23,6 +24,7 @@ def table(title, result):
 
 
 def main():
+    argparse.ArgumentParser(description=__doc__).parse_args()
     frame = load()
     fights = frame.drop_duplicates(["date", "a", "b"])
     print(f"rows {len(frame)}, fights {len(fights)}")
