@@ -24,11 +24,14 @@ from urllib.request import Request, urlopen
 from uuid import uuid4
 
 import numpy as np
+import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.http_guard import refuse, refused
 from ufc_analyzer import inplay_data as data
 from ufc_analyzer import inplay_history as history
+from ufc_analyzer import inplay_prefight as prefight
+from ufc_analyzer import inplay_rounds as detail
 from ufc_analyzer import paper
 from ufc_analyzer.inplay_markets import read_books, winner_pair
 from ufc_analyzer.inplay_replay import Book
@@ -45,6 +48,13 @@ FIELDS = (
     "takedownsAttempted",
     "submissions",
     "timeInControl",
+)
+# Strikes by position, summed per target: inplay_rounds.STATS after the seven above.
+POSITIONS = ("Distance", "Clinch", "Ground")
+DETAIL = (
+    ("reversals",),
+    *(tuple(f"sig{where}{part}StrikesLanded" for where in POSITIONS) for part in ("Head", "Body", "Leg")),
+    tuple(f"sigGround{part}StrikesLanded" for part in ("Head", "Body", "Leg")),
 )
 DEFAULT = "600057024/401836543"
 REPO = Path(__file__).resolve().parents[1]
@@ -78,6 +88,18 @@ def method_books(c, suffix, names):
     return out
 
 
+def new_fight(key, day, names, total, priors, cutoff, exact=False):
+    """A Fight with its pre-fight logit; without one it says why and keeps the shipped model."""
+    try:
+        pre, through = prefight.matchup(cutoff, day, *names, exact=exact)
+        why = ""
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        pre, through, why = None, None, f"no pre-fight forecast: {error}"
+    fight = Fight(key, day, names, total, priors, pre, through)
+    fight.pre_why = why
+    return fight
+
+
 def replay_fight(key):
     with closing(data.db()) as c:
         row = c.execute("select day,a,b,plays from fights where id=?", (key,)).fetchone()
@@ -100,15 +122,24 @@ def replay_fight(key):
         if len(matches) != 1:
             raise ValueError("No unique UFCStats match")
         f, total, pa, pb = matches[0]
-        fight = Fight(key, str(f.date.date()), [f.fighter_a, f.fighter_b], total, (pa, pb))
+        day = str(f.date.date())
+        fight = new_fight(key, day, [f.fighter_a, f.fighter_b], total, (pa, pb), day, exact=True)
         fight.start, fight.end, fight.plays = starts[1], end, plays
         idx = history.round_index()
+        path = history.ROOT / history.FILES[2]
+        try:
+            table = detail.round_table(pd.read_csv(path))
+        except (OSError, KeyError):  # no detail columns: the shipped model scores and says so
+            table = {}
         for n, t in starts.items():
             if n > 1 and all((f.event, f.bout, name, n - 1) in idx for name in fight.names):
                 fight.rounds[n - 1] = (
                     t,
                     np.stack([idx[f.event, f.bout, name, n - 1] for name in fight.names]),
                 )
+                rows = [table.get((f.event.strip(), f.bout.strip(), name, n - 1)) for name in fight.names]
+                if all(row is not None for row in rows):
+                    fight.details[n - 1] = np.stack(rows)[:, detail.USED[len(FIELDS) :]]
         fight.books = {}
         markets = [
             json.loads(r[0])
@@ -316,7 +347,7 @@ def live_fight(key):
     names, ids = map(list, zip(*sorted(zip(names, ids))))
     # ESPN UTC dates may fall a day after the corresponding UFCStats card.
     cutoff = str(date.fromisoformat(day) - timedelta(days=1))
-    fight = Fight(key, day, names, total, history.priors(cutoff, *names))
+    fight = new_fight(key, day, names, total, history.priors(cutoff, *names), cutoff)
     fight.cutoff = cutoff
     fight.ids = ids
     return fight
@@ -330,6 +361,17 @@ def stats(body, athlete):
     if not np.isfinite(row).all() or (row < 0).any() or row[1] > row[2] or row[3] > row[4]:
         raise ValueError("Invalid counts")
     return row
+
+
+def details(body, row):
+    """The extra strike detail, NaN when the feed lacks it or it does not add up to the landed total."""
+    values = {s["name"]: s.get("value") for g in body["splits"]["categories"] for s in g["stats"]}
+    try:
+        out = np.array([sum(values[k] for k in keys) for keys in DETAIL], float)
+    except (KeyError, TypeError):
+        return np.full(len(DETAIL), np.nan)
+    ok = np.isfinite(out).all() and (out >= 0).all() and out[1:4].sum() == row[1]
+    return out if ok else np.full(len(DETAIL), np.nan)
 
 
 def quotes(body, fight, ts):
@@ -369,10 +411,11 @@ def poll(fight):
         elif k == "Kalshi":
             value = quotes(body, fight, ts)
         else:
-            value = stats(body, fight.ids[k == "Stats B"])
+            row = stats(body, fight.ids[k == "Stats B"])
+            value = row, details(body, row)
         return ts, value, round((time.monotonic() - start) * 1000)
 
-    totals = {}
+    totals, extras = {}, {}
     with ThreadPoolExecutor(max_workers=4) as pool:
         while True:
             pending = {k: pool.submit(fetch, k) for k in urls}
@@ -398,7 +441,7 @@ def poll(fight):
                     elif k == "Kalshi":
                         fight.quotes = value
                     else:
-                        totals[k] = value
+                        totals[k], extras[k] = value
                     fight.receipts[k] = ts
                     fight.latency[k] = ms
                     fight.errors.pop(k, None)
@@ -413,8 +456,15 @@ def poll(fight):
                         received = [fight.receipts[k] for k in totals]
                         if min(received) >= last and all(i in fight.rounds for i in range(1, n)):
                             delta = fight.stats - sum(fight.rounds[i][1] for i in range(1, n))
-                            if (delta >= 0).all():
+                            # No strike thrown, or nothing new for one fighter: the feed has not caught up.
+                            if (delta >= 0).all() and delta[:, 2].any() and delta.any(axis=1).all():
                                 fight.rounds[n] = (max(received), delta)
+                                fight.details.pop(n, None)
+                                if all(i in fight.details for i in range(1, n)):
+                                    more = np.stack([extras["Stats A"], extras["Stats B"]])
+                                    more = more - sum(fight.details[i] for i in range(1, n))
+                                    if np.isfinite(more).all() and (more >= 0).all():
+                                        fight.details[n] = more
             time.sleep(2)
 
 

@@ -29,6 +29,7 @@ def snapshot(key):
         state = fight.state(t)
         frame = {k: state[k] for k in ("n", "seconds", "phase", "through", "stats")}
         frame["offset"] = t - fight.start
+        frame["model"] = state["model"]["winner"]
         for k in ("p", "mass", "risk"):
             frame[k] = {name: round(value, 6) for name, value in state[k].items()}
         frames.append(frame)
@@ -76,8 +77,9 @@ for a constant forecast. Lower is better.</p>
 {paper} Minute bars cannot prove fills.
 Video has no influence on these forecasts.</p>
 <details><summary style="cursor:pointer">Explore {len(folds)} seasons of training</summary>
-<p class="note">Each season is scored using only earlier fights. The table shows the winner model
-with regularization set to 1. Four settings were tested. Only 2024 and 2025 determined the final choice.</p>
+<p class="note">Each season is scored using only earlier fights. The table shows the earlier winner model
+(current-round statistics only) with regularization set to 1. The forecasts above add the pre-fight model,
+strike and control shares, trends and a learned scorecard.</p>
 <table style="width:100%"><thead><tr><th>Season</th><th>Train rows</th><th>Test rows</th>
 <th>Brier</th></tr></thead><tbody>{rows}</tbody></table></details>
 </div><p class="note" style="margin-top:16px">Historical estimates from UFCStats and ESPN.

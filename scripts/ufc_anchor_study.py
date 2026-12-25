@@ -44,7 +44,9 @@ def choose(rows):
 def kalshi(rows):
     """Contracts, clocks, quotes and the shipped forecasts, built the same way as inplay_markets.replay."""
     c = sqlite3.connect(f"file:{ROOT / 'archive.sqlite'}?mode=ro", uri=True)
-    shipped = {(r["date"], r["a"], r["b"], r["n"]): r for r in json.loads((ROOT / "rounds.json").read_text())}
+    # The published tables compare against the earlier winner model's frozen forecasts.
+    earlier = json.loads((ROOT / "rounds_v1.json").read_text())
+    shipped = {(r["date"], r["a"], r["b"], r["n"]): r for r in earlier}
     mine = {(r.date, r.a, r.b, r.n): i for i, r in zip(rows.index, rows.itertuples())}
     books, signals, fights = {}, [], {}
     with (ROOT / "contracts.csv").open() as file:

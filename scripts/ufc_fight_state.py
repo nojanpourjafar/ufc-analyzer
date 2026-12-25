@@ -22,10 +22,12 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ufc_analyzer.inplay import METHODS, metrics, score
+from ufc_analyzer import inplay_rounds as detail
+from ufc_analyzer.inplay import METHODS, metrics
 from ufc_analyzer.inplay import beta as win_weights
 from ufc_analyzer.inplay_data import db, match
 from ufc_analyzer.inplay_history import FILES, ROOT, dataset, history, round_index
+from ufc_analyzer.inplay_training import combined_head, with_combined
 from ufc_analyzer.model import _sigmoid
 from ufc_analyzer.vision import fight_state as fs
 from ufc_analyzer.vision.types import Danger, Frame, Perception
@@ -42,7 +44,7 @@ def run():
         raise SystemExit(
             f"{ROOT / gone[0]} is missing: python scripts/ufc_inplay.py fetch, then python scripts/ufc_inplay.py train"
         )
-    d = dataset()
+    d = with_combined(dataset())
     train, test = d[d.date < CUTOFF], d[d.date >= CUTOFF]
     w = fs.load_weights()
     if w is None or w.get("cutoff") != CUTOFF:
@@ -54,7 +56,7 @@ def run():
     for _, rows in test.groupby(["date", "a", "b"], sort=False):
         rows = rows.sort_values("n")
         for r, (state, method) in zip(rows.itertuples(), replay(w, rows)):
-            direct = score(w, r.x, r.c)
+            direct, _ = detail.winner(w, r.x, r.c, r.r, r.total, r.pre)
             drift = max(drift, abs(state.win[0] - direct["a"]))
             ys.append(r.y)
             state_p.append(state.win[0])
@@ -90,7 +92,13 @@ def samples(w, train):
     oof = {}
     for fold in range(5):
         past = train[split != fold]
-        oof[fold] = win_weights(np.stack(past.x), past.y, w["l2"])
+        head = {"win": win_weights(np.stack(past.x), past.y, w["l2"])}
+        if "combined" in w:
+            head["combined"] = combined_head(past)
+        oof[fold] = w | head
+    wide = {}
+    if "combined" in w:  # every year's round detail and pre-fight logit; train stops before the scored one
+        wide = {(r.date, r.a, r.b, r.n): (r.r, r.pre) for r in with_combined(dataset()).itertuples()}
     index, rows = round_index(), []
     with closing(db()) as c:
         for f, total, _, a, b in history():
@@ -104,7 +112,7 @@ def samples(w, train):
                 continue
             # First-round finishes may have no round-model rows on their date.
             fold = folds.setdefault(day, len(folds) % 5)
-            win = oof[fold] if day < CUTOFF else w["win"]
+            model = oof[fold] if day < CUTOFF else w
             stop, done = round(f.minutes * 60), []
             for k in range(f.round):
                 if k:
@@ -114,8 +122,13 @@ def samples(w, train):
                         )
                     except KeyError:
                         break
-                x, _ = fs.inputs(a, b, done, total)
-                p = float(_sigmoid(np.dot(win, x)))
+                x, context = fs.inputs(a, b, done, total)
+                r, pre = wide.get((day, f.fighter_a, f.fighter_b, k), (None, None))
+                p = (
+                    detail.winner(model, x, context, r, total, pre)[0]["a"]
+                    if done
+                    else float(_sigmoid(np.dot(model["win"], x)))
+                )
                 for t in range(k * ROUND, min((k + 1) * ROUND, stop), STEP):
                     rows.append(
                         (
@@ -246,9 +259,10 @@ def replay(w, rows):
     first = rows.iloc[0]
     a, b = (first.c[1:7] + first.x[:6]) / 2, (first.c[1:7] - first.x[:6]) / 2
     model = fs.StateModel(w)
-    model.start(a, b, first.total)
+    model.start(a, b, first.total, first.pre)
     for r in rows.itertuples():
-        model.complete_round(np.asarray(r.x[6:13]))
+        stats = None if r.r is None else r.r[-1][:, detail.USED]
+        model.complete_round(np.asarray(r.x[6:13]), stats)
         frame = Frame(0.0, np.zeros((1, 1, 3)), r.n + 1, 0.0)
         pc = Perception(0.0, "unknown", 0.0, None, ({}, {}))
         yield model.update(frame, pc, Danger(0, 60, None, None, None)), dict(model.method)

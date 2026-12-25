@@ -15,6 +15,7 @@ from ufc_analyzer import inplay as model
 from ufc_analyzer import inplay_data as data
 from ufc_analyzer import inplay_markets as markets
 from ufc_analyzer import inplay_risk as risk
+from ufc_analyzer import inplay_rounds as detail
 from ufc_analyzer.inplay_history import FILES, ROOT
 from ufc_analyzer.inplay_training import experiment
 from ufc_analyzer.model import _sigmoid
@@ -30,8 +31,18 @@ def predict(item):
             "source": "clock_and_priors",
             **{name: float(_sigmoid(x @ w[name])) for name in risk.TARGETS if name in w},
         }
-    w = json.loads(model.WEIGHTS.read_text())
-    return model.score(w, *model.features(np.array(a), np.array(b), item["rounds"], total))
+    x, c = model.features(np.array(a), np.array(b), item["rounds"], total)
+    # "pre" and "round_stats" (rounds x fighters x inplay_rounds.STATS) select the combined model.
+    r = detail.layout(np.array(item["round_stats"], float)) if "round_stats" in item else None
+    if r is not None and (
+        len(r) != len(item["rounds"])
+        or not np.array_equal(
+            np.array(item["round_stats"])[:, 0, :7] - np.array(item["round_stats"])[:, 1, :7], item["rounds"]
+        )
+    ):
+        raise ValueError("round_stats do not match rounds")
+    p, used = detail.winner(model.load_weights(), x, c, r, total, item.get("pre"))
+    return {**p, "model": used}
 
 
 def main():

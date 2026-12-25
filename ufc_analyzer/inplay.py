@@ -1,5 +1,6 @@
 """Pure forecasting functions. The score API never accepts a fight result or duration."""
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -11,6 +12,46 @@ ROOT = Path("data")
 WEIGHTS = Path(__file__).with_name("inplay_weights.json")
 METHODS = ("sub", "ko", "decision")
 ROUND_FIELDS = ("kd", "sig_landed", "sig_attempted", "td_landed", "td_attempted", "sub_att", "ctrl_sec")
+
+# Weights are positional, so the file carries these names and is refused if they differ.
+VERSION = 2
+PRIOR_NAMES = ("elo", "win_rate", "submission_win", "submission_loss", "ko_win", "ko_loss")
+WIN_NAMES = (
+    *PRIOR_NAMES,
+    *(f"{when}_{name}" for when in ("last", "total") for name in ROUND_FIELDS),
+    "margin",
+    "margin_per_round_left",
+)
+COMBINED_NAMES = (
+    *WIN_NAMES,
+    "prefight_logit",
+    *("share_" + k for k in ("sig", "head", "ctrl", "ground")),
+    *("trend_" + k for k in ("sig", "head", "td", "ctrl")),
+    "scorecard_lead",
+    "scorecard_win",
+)
+JUDGE_NAMES = ("kd", "head_l", "body_l", "leg_l", "ground_l", "td_l", "sub", "rev", "ctrl")
+
+
+def load_weights(path=None):
+    """The saved round model, or ValueError if it was written for other inputs."""
+    path = path or WEIGHTS
+    w = json.loads(path.read_text())
+    try:
+        both = w["combined"]
+        heads = [(w, "win", WIN_NAMES), (both, "win", COMBINED_NAMES), (both, "judge", JUDGE_NAMES)]
+        ok = (
+            w["version"] == VERSION
+            and w["features"] == list(WIN_NAMES)
+            and both["features"] == list(COMBINED_NAMES)
+            and both["judge_features"] == list(JUDGE_NAMES)
+            and all(len(o[k]) == len(names) and np.isfinite(o[k]).all() for o, k, names in heads)
+        )
+    except (KeyError, TypeError):
+        ok = False
+    if not ok:
+        raise ValueError(f"{path} does not match this code: run python scripts/ufc_inplay.py train")
+    return w
 
 
 def features(a, b, rounds, total):
@@ -46,8 +87,10 @@ def train(frame, l2=5):
     }
 
 
-def score(w, x, c):
-    win = float(_sigmoid(np.dot(w["win"], x)))
+def score(w, x, c, combined=None):
+    """`combined` holds the winner head's wider inputs; the method heads always read x and c."""
+    coef, v = (w["win"], x) if combined is None else (w["combined"]["win"], combined)
+    win = float(_sigmoid(np.dot(coef, v)))
     result = {"a": win, "b": 1 - win}
     for side, sign in [("a", 1), ("b", -1)]:
         v = np.concatenate((sign * x, c))

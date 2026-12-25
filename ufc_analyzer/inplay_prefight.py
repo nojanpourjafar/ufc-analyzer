@@ -5,14 +5,15 @@ train the in-fight model carry the same kind of forecast as the rows it is teste
 """
 
 import numpy as np
+import pandas as pd
 
 from .backtest import live_k
 from .data import load_tables
-from .features import build_features
+from .features import FEATURES, build_features
 from .inplay import beta
 from .inplay_history import dataset
 from .market import name_key
-from .model import _sigmoid, walk_forward_model
+from .model import _sigmoid, fit, predict, walk_forward_model
 
 # The first round-level rows are from 1999; results from 1993-98 train that first fit.
 FIRST_YEAR = 1999
@@ -24,8 +25,50 @@ def prefight_logits(fights, fight_stats, fighters, first_year=FIRST_YEAR):
     """logit P(fighter_a wins) per fight, NaN before first_year."""
     # K keeps its own cutoff (fights before 2010) whatever first_year is.
     X, _ = build_features(fights, fight_stats, fighters, live_k(fights))
-    p = np.clip(walk_forward_model(fights, X, first_year), 1e-12, 1 - 1e-12)
+    return _logit(walk_forward_model(fights, X, first_year))
+
+
+def _logit(p):
+    p = np.clip(p, 1e-12, 1 - 1e-12)
     return np.log(p) - np.log1p(-p)
+
+
+def matchup(cutoff, day, a, b, *, exact=False, data_dir="data"):
+    """(logit P(a wins), last card read) for one bout, computed as prefight_logits computes a past one.
+
+    Only fights dated before `cutoff` are read and the fit uses years before `day`'s. A name with neither a
+    fight nor a profile is a debutant when `exact` says the names are the stats source's own, as in
+    training. From another feed any name without a fight raises ValueError, as an ambiguous one does.
+    """
+    tables = load_tables(data_dir)
+    fights, fighters = tables["fights"], tables["fighters"]
+    past = fights[fights.date < pd.Timestamp(cutoff)]
+    day = pd.Timestamp(day)
+    X, hist = build_features(past, tables["fight_stats"], fighters, live_k(fights))
+    ids = fighters["fighter_id"].fillna(fighters["name"]) if "fighter_id" in fighters else fighters["name"]
+    known = {}
+    for key, name in [*zip(ids, fighters["name"]), *hist.names.items()]:
+        known.setdefault(name_key(name), {})[key] = name
+    # A fighter with UFC fights wins over a profile under the same name.
+    for name, keys in known.items():
+        fought = {k: v for k, v in keys.items() if k in hist.names}
+        # A live name with a profile but no fights may be a veteran filed under another spelling.
+        known[name] = fought or (keys if exact else {})
+    pair = []
+    for name in (a, b):
+        found = known.get(name_key(name), {})
+        if not found and exact:
+            found = {name: name}
+        if len(found) != 1:
+            raise ValueError(f"{'ambiguous' if found else 'unknown'} fighter {name}")
+        pair.append(next(iter(found.items())))
+    swapped = pair[0][1] > pair[1][1]  # training rows are in name order
+    (first, _), (second, _) = pair[::-1] if swapped else pair
+    train = ((past.date.dt.year < day.year) & (past.result != 0.5)).to_numpy()
+    model = fit(X[FEATURES].to_numpy(float)[train], past.result.to_numpy(float)[train])
+    row = hist.features(first, second, day)
+    z = float(_logit(predict(model, [[row[f] for f in FEATURES]]))[0])
+    return (-z if swapped else z), str(past.date.max().date())
 
 
 def attach(rows, fights, logits):

@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import minimize
 
-from .inplay import ROOT, beta
+from .inplay import JUDGE_NAMES, ROOT, beta, score
 from .model import _sigmoid
 
 PAIRS = {  # source column -> (landed, attempted)
@@ -27,7 +27,13 @@ COL = {name: i for i, name in enumerate(NAMES)}
 SPLITS = [COL[f"{k}_l"] for k in ("head", "body", "leg", "distance", "clinch", "ground")]
 # The fixed margin of the shipped features, used here as a round-winner rule.
 FIXED = {"kd": 2, "sig_l": 0.09, "td_l": 0.4, "sub": 0.4, "ctrl": 0.006}
-JUDGE = [COL[k] for k in ("kd", "head_l", "body_l", "leg_l", "ground_l", "td_l", "sub", "rev", "ctrl")]
+JUDGE = [COL[k] for k in JUDGE_NAMES]
+# What a live feed has to supply per corner and round: the shipped seven (inplay.ROUND_FIELDS order), then more.
+STATS = (
+    "kd", "sig_l", "sig_a", "td_l", "td_a", "sub", "ctrl",
+    "rev", "head_l", "body_l", "leg_l", "ground_l",
+)  # fmt: skip
+USED = [COL[k] for k in STATS]
 
 
 def round_table(table):
@@ -148,20 +154,68 @@ def design(frame, groups):
     return np.column_stack([np.stack(frame.x), *[np.stack(frame[f"f_{g}"]) for g in groups]])
 
 
-def learned_judge(past, now):
-    """Scorecard features with round-win odds learned from earlier fights that reached the judges."""
+def judge_weights(past):
+    """Round-win weights learned from earlier fights that reached the judges."""
     cards = past[(past.m == 2) & (past.n == past.total - 1) & past.r.notna()]
-    w = beta(np.stack([(r[:, 0] - r[:, 1])[:, JUDGE].sum(0) for r in cards.r]), cards.y, 5)
+    if cards.empty:
+        raise ValueError("No earlier decision fights with round data to learn the scorecard from")
+    return beta(np.stack([(r[:, 0] - r[:, 1])[:, JUDGE].sum(0) for r in cards.r]), cards.y, 5)
+
+
+def judged(r, total, w):
+    return scorecard(_sigmoid((r[:, 0] - r[:, 1])[:, JUDGE] @ w), total)
+
+
+def learned_judge(past, now):
+    w = judge_weights(past)
 
     def features(frame):
-        return np.stack(
-            [
-                np.zeros(2) if r is None else scorecard(_sigmoid((r[:, 0] - r[:, 1])[:, JUDGE] @ w), t)
-                for r, t in zip(frame.r, frame.total)
-            ]
-        )
+        return np.stack([np.zeros(2) if r is None else judged(r, t, w) for r, t in zip(frame.r, frame.total)])
 
     return features(past), features(now)
+
+
+def layout(stats):
+    """(rounds, 2, len(STATS)) from a feed -> the NAMES layout. Columns no feature reads stay NaN."""
+    r = np.full((len(stats), 2, len(NAMES)), np.nan)
+    r[:, :, USED] = stats
+    return r
+
+
+def combined_x(x, r, total, pre, judge):
+    """The combined winner model's inputs, in inplay.COMBINED_NAMES order."""
+    share, trend = (GROUPS[k](r, x, len(r), total) for k in ("share", "trend"))
+    return np.r_[x, pre, share, trend, judged(r, total, judge)]
+
+
+def winner(w, x, c, r, total, pre):
+    """(score() result, {"winner", "why"}) after len(r) rounds: the one winner path for every caller.
+
+    x, c come from inplay.features, r is in the NAMES layout (corner A first) and pre is the pre-fight
+    logit for corner A. Without all of them the shipped head scores, and `why` says what is missing.
+    """
+    why = (
+        "weights have no combined model"
+        if "combined" not in w
+        else "no pre-fight forecast"
+        if pre is None or not np.isfinite(pre)
+        else "round detail missing"
+        if r is None or not np.isfinite(r[:, :, USED]).all()
+        else ""
+    )
+    key = x if why else np.r_[x, pre, (r[:, 0] - r[:, 1])[:, USED].ravel()]
+    # Both slot orders are scored in one orientation, so swapping corners mirrors exactly.
+    flipped = next((value for value in key if value), 0) < 0
+    if flipped:
+        x = -x
+    wide = None
+    if not why:
+        r, pre = (r[:, ::-1], -pre) if flipped else (r, pre)
+        wide = combined_x(x, r, total, pre, w["combined"]["judge"])
+    p = score(w, x, c, wide)
+    if flipped:
+        p = {("b" if k[0] == "a" else "a") + k[1:]: value for k, value in p.items()}
+    return p, {"winner": "shipped" if why else "combined", "why": why}
 
 
 def tanh_net(x, y, test, l2, hidden=8, seed=7):

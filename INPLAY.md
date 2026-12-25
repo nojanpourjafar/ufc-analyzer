@@ -6,10 +6,11 @@
 
 [Replay three fights on the website](https://nojanpourjafar.github.io/ufc-analyzer/ringside.html). Move the cursor, jump rounds or play at 1×, 10× or 30×. The public archive shows recorded durations. The model receives only the history through each cursor position. The website contains no private video, review data, account connections or live quotes.
 
-After collecting the UFCStats files and both ESPN seasons, run the full statistical training locally. `.venv/bin/python` below is the same as `python` once the venv is activated.
+After collecting the UFCStats files, the pre-fight tables and both ESPN seasons, run the full statistical training locally. `.venv/bin/python` below is the same as `python` once the venv is activated.
 
 ```sh
 .venv/bin/python scripts/ufc_inplay.py fetch      # raw UFCStats CSVs, needed first
+.venv/bin/python scripts/ufc_fetch.py             # pre-fight tables, which the winner model also reads
 .venv/bin/python scripts/ufc_inplay.py espn 2025  # minutes each, progress prints to stderr
 .venv/bin/python scripts/ufc_inplay.py espn 2026
 .venv/bin/python -u scripts/ufc_inplay.py train-all
@@ -26,7 +27,7 @@ From the prepared project root, start the five-round Gaethje–Pimblett replay w
 .venv/bin/python scripts/ufc_ringside.py --open
 ```
 
-Select Play at 30× or press +60 s eight times. The first completed-round forecast appears at +440 s. A is Justin Gaethje, B is Paddy Pimblett. Compare likelihood and value separately. Round 2 starts with B at 62.2%, which can still be overpriced. The monitor binds to loopback. Stop with Ctrl-C.
+Select Play at 30× or press +60 s eight times. The first completed-round forecast appears at +440 s. A is Justin Gaethje, B is Paddy Pimblett. Compare likelihood and value separately. Round 2 starts with B at 49.8% (the earlier model said 62.2%). Either can be mispriced. The monitor binds to loopback. Stop with Ctrl-C.
 
 ```sh
 .venv/bin/python scripts/ufc_ringside.py --live --open
@@ -36,7 +37,7 @@ Select Play at 30× or press +60 s eight times. The first completed-round foreca
 
 The first live command requires a unique active 2026 ESPN bout. The second demonstrates the public feeds for a **completed** fight and must abstain. Replace EVENT/FIGHT with the ESPN event and competition IDs to select a bout. The 2027 holdout is locked. Startup requires ESPN metadata for live mode and local history for both modes. See Reproduce and Public feeds below for a fresh clone.
 
-- A/B follow alphabetical order. Live history conservatively excludes the previous UTC date to avoid importing the same local card. Newcomers and unmatched names receive debut priors. During round one only Elo and clock/event risks are available. Live cumulative stats are differenced at breaks and released after the next start. A missed break can prevent later rankings. The estimates stay conditional on the latest completed round.
+- A/B follow alphabetical order. Live history conservatively excludes the previous UTC date to avoid importing the same local card. Newcomers and unmatched names receive debut priors. Live mode also switches to the earlier winner model for a name without a recorded UFC fight, since it could be a veteran under another spelling. True debutants get the earlier model too. During round one only Elo and clock/event risks are available. Live cumulative stats are differenced at breaks and released after the next start. A missed break can prevent later rankings. The estimates stay conditional on the latest completed round.
 - Live ranking requires an active round, complete earlier rounds, a favorite at 55% or more, and fresh ESPN plays, both stats feeds and Kalshi responses within five seconds. Only matching open winner YES contracts with positive size qualify. Likelihood sorts by probability. Value requires at least five percentage points over ask plus a cent and the estimated fee. This extra confidence filter is a dashboard decision, outside the frozen experiment.
 - A feed failure suppresses live rankings while other panels continue. Feed age includes HTTP Date/Age. Last-play age measures the latest event. Neither measures the broadcast delay. Polling waits two seconds between batches and the screen refreshes each second. No simultaneously active fight and market have been observed.
 - Replay uses the same state and ranking functions. It releases UFCStats at the next ESPN round start and uses closed minute bars. Only already revealed inputs are scored. Actual publication delays, retrospective corrections, suspensions and fills are unknown. Footage has its own controls. Align it manually.
@@ -91,17 +92,48 @@ python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e '.[dev,vision]' 'opencv-python-headless<5'
 python scripts/ufc_inplay.py fetch
+python scripts/ufc_fetch.py
 python scripts/ufc_inplay.py train
 python scripts/ufc_inplay.py clock
 python scripts/ufc_inplay.py score examples/round.json
 python scripts/ufc_dashboard.py --open
 ```
 
-The [pinned source](https://github.com/Greco1899/scrape_ufc_stats/tree/32a944381ee622963a979cc40fa6a9c12d401f4e) contains raw results, event dates and individual rounds. The three SHA-256 digests are in [inplay_report.json](inplay_report.json). Daily upstream changes will not alter this snapshot. The existing aggregated pre-fight tables cannot reproduce it. Training refreshes the weights and local replay rows. The dashboard prefers local rows to the bundled forecast snapshot. Keep the raw CSVs, SQLite files, videos, model downloads and annotations in ignored `data/`.
+The [pinned source](https://github.com/Greco1899/scrape_ufc_stats/tree/32a944381ee622963a979cc40fa6a9c12d401f4e) contains raw results, event dates and individual rounds. The three SHA-256 digests are in [inplay_report.json](inplay_report.json). Daily upstream changes will not alter this snapshot. The aggregated pre-fight tables from `ufc_fetch.py` cannot reproduce it, and they are not pinned: a later fetch can move the pre-fight input slightly. Training refreshes the weights and local replay rows. The dashboard prefers local rows to the bundled forecast snapshot. Keep the raw CSVs, SQLite files, videos, model downloads and annotations in ignored `data/`.
 
-The score input uses two six-element priors in this order — Elo, smoothed win rate, submission wins and losses, knockout wins and losses. Use 1500 at debut, K=32, (wins+2)/(bouts+4) and (method count+1)/(bouts+6). For each completed round supply seven A-minus-B differences in order — knockdowns, significant strikes landed and attempted, takedowns landed and attempted, submission attempts and control seconds. Use scheduled total 3 or 5. For clock-only scoring replace rounds with `"seconds": 135` for active elapsed time. The example is synthetic. No final duration, outcome, settlement or closing odds are accepted as predictors.
+The score input uses two six-element priors in this order — Elo, smoothed win rate, submission wins and losses, knockout wins and losses. Use 1500 at debut, K=32, (wins+2)/(bouts+4) and (method count+1)/(bouts+6). For each completed round supply seven A-minus-B differences in order — knockdowns, significant strikes landed and attempted, takedowns landed and attempted, submission attempts and control seconds. Use scheduled total 3 or 5. For clock-only scoring replace rounds with `"seconds": 135` for active elapsed time. The example is synthetic. Those inputs select the earlier winner model, and the output says so under `model`. For the combined model add `"pre"`, the pre-fight model's logit for the first fighter, and `"round_stats"`, per round and fighter the twelve totals in `inplay_rounds.STATS` order. No final duration, outcome, settlement or closing odds are accepted as predictors.
+
+## Winner model
+
+Since 2026-12-24 the winner forecast after a completed round uses the combined model: the 22 round and history inputs, the pre-fight model's logit, shares of strikes and control, the change from the first to the latest round, and a scorecard estimate learned from earlier decision fights (ridge 50, fixed on 2010–2021). Submission, KO and timing models keep their inputs and settings. Their joint probabilities move only because they are split from the new winner number. Before the first break the screen still shows Elo.
+
+When the combined model lacks an input it does not fill in zeros. It uses the earlier 22-input model and names the reason in the state under `model`: no pre-fight forecast (unknown or ambiguous name, or missing `ufc_fetch.py` tables), or round strike detail missing (a feed field absent, or head, body and leg not adding up to the landed total). Live stats that show no strike thrown by either fighter in a round are treated as not yet updated. `state.model.history_through` is the last card the pre-fight fit read, so run `ufc_fetch.py` before a live card. The static replay export marks frames from the earlier model.
+
+| Winner model against the earlier one, rows after completed rounds | Brier | Log loss difference, 95% event-day interval |
+|---|---:|---:|
+| 2022–2025 (second look) | 0.1766 → 0.1695 | −0.0180 [−0.0259, −0.0098] |
+| 2026, all 706 rows (retrospective) | 0.1894 → 0.1780 | −0.0281 [−0.0478, −0.0105] |
+| 266 Kalshi fights, 532 rows, 15 s delay (retrospective) | 0.2026 → 0.1963 (midpoint 0.1802) | against the midpoint: +0.0426 [+0.0026, +0.0828] |
+
+**Kalshi is still better.** On the same 532 rows the Brier gap to the midpoint is +0.0161 [−0.0015, +0.0338]. The paper result was +$2.28 [−7.47, +12.16] on 186 entries, which cannot be told apart from zero. These years had all been looked at before. **There is no evidence of an edge.**
+
+- Most of the gain comes from the round features. The pre-fight logit adds −0.0068 log loss on 2022–2025, but its extra gain on 2026 is not shown (−0.0041 [−0.0152, +0.0070]).
+- 2022–2025 had already been looked at once for each part, so only unseen fights are a clean test.
+- The combined model is slightly under-confident on 2022–2025 (calibration error 0.015 → 0.023). It has not been recalibrated.
+- The gain after rounds 3 and 4 alone is not shown on 2022–2025.
 
 ## Results and study design
+
+The table below is the **earlier** winner model, as recorded. With the combined model the 2026 retrospective reads:
+
+| Completed round | 2026 fights | Accuracy | Brier | Log loss | Six-outcome log loss |
+|---|---:|---:|---:|---:|---:|
+| 1 | 373 | 67.29% | 0.2051 | 0.5946 | 1.4449 |
+| 2 | 286 | 77.62% | 0.1489 | 0.4513 | 0.9828 |
+| 3 | 25 | 80.00% | 0.1375 | 0.4288 | 1.0544 |
+| 4 | 22 | 81.82% | 0.1418 | 0.4374 | 0.8966 |
+
+Earlier model:
 
 | Completed round | 2026 fights | Accuracy | Brier | Log loss | Six-outcome log loss |
 |---|---:|---:|---:|---:|---:|
@@ -119,6 +151,8 @@ The model trained on 11,164 observations in 5,903 fights before 2026. Later roun
 - The [clock baseline](clock_report.json) uses 345,933 fifteen-second observations from 8,019 training fights and 22,392 observations from 533 fights in 2026. Submission Brier was 0.10087 versus 0.10246 for a constant training rate. Briers for a finish within 30 or 60 active seconds and this round were 0.02583, 0.04934 and 0.12867. These are separate binary regressions and can disagree across horizons. Longer bouts contribute more ticks. Durations determine at-risk membership and labels only. These results use no ESPN or video events.
 
 ## Frozen winner experiment · 2026 retrospective
+
+This experiment was run with the earlier winner model and stays as recorded. `train` keeps that model's 2026 forecasts in `data/rounds_v1.json`; `replay` reads `data/rounds.json`, which now holds the combined model's, so copy the earlier file over it to rerun these numbers. The combined model's result on the same rows is under [Winner model](#winner-model).
 
 Collected 571 ESPN bouts in 2025 and 595 in 2026, with plays for 414 and 594. The PBP model used 343 training and 514 test fights. Its 60-second submission Brier was 0.01644 versus 0.01591 for the constant training rate. Treat it as experimental. The separate clock model scored 0.01577 versus 0.01582 on its own sample. The cohorts differ.
 
@@ -299,7 +333,7 @@ Operational detail that used to sit in the README, kept whole.
 Ringside updates each fighter's chance to win, how the fight might end and the submission risk while it is going on. This is a replay of Gaethje vs Pimblett; the model only sees what had happened up to the cursor. **[Replay it yourself](https://nojanpourjafar.github.io/ufc-analyzer/ringside.html)** or [train and run it locally](INPLAY.md).
 
 - **Trained on** 11,164 completed rounds from 5,903 fights. After round one it picked the winner in 65.4% of 373 fights from 2026.
-- **The model lost to Kalshi in [historical replay](INPLAY.md#frozen-winner-experiment--2026-retrospective).** Across 266 fights, the market midpoint scored 0.1802 Brier against the model’s 0.2026. Paper trades lost $5.23 on $77.23.
+- **The model lost to Kalshi in [historical replay](INPLAY.md#frozen-winner-experiment--2026-retrospective).** Across 266 fights, the market midpoint scored 0.1802 Brier against the model’s 0.2026. Paper trades lost $5.23 on $77.23. That was the earlier model. The [combined model](INPLAY.md#winner-model) scores 0.1963 on the same rows: Kalshi is still better, its paper result (+$2.28 [−7.47, +12.16]) cannot be told apart from zero, these years had been looked at before, and there is no evidence of an edge.
 - **Video is still in progress.** The video pipeline below runs end to end but its models are untrained, so video does not affect these odds.
 
 
@@ -392,7 +426,7 @@ Install the video extra first: `pip install -e ".[vision]"`.
 
 | To | Command |
 |---|---|
-| Replay a fight (first `python scripts/ufc_inplay.py fetch`, `espn 2025`, `espn 2026`, then `train-all`; see [INPLAY.md](INPLAY.md#website-and-training)) | `python scripts/ufc_ringside.py --open` |
+| Replay a fight (first `python scripts/ufc_fetch.py`, `python scripts/ufc_inplay.py fetch`, `espn 2025`, `espn 2026`, then `train-all`; see [INPLAY.md](INPLAY.md#website-and-training)) | `python scripts/ufc_ringside.py --open` |
 | Label footage † (needs your own footage indexed in `data/videos/index.json`) | `python -m scripts.ufc_ringside --contact --open` |
 | See labeling progress | `python -m scripts.ufc_label_status` |
 | Track one video † | `python scripts/ufc_fightvision.py cache <fight id>` |
