@@ -20,11 +20,13 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.ufc_feedback import LOCK, locked_file
-from scripts.ufc_windows import audit_labels, load_all
-from ufc_analyzer.vision import agreement, gates
+from scripts.ufc_windows import audit_hash, audit_labels, load_all
+from ufc_analyzer.vision import agreement, gates, pipeline
 from ufc_analyzer.vision import contact_features as cf
 from ufc_analyzer.vision.danger import write_atomic
 from ufc_analyzer.vision.dataset import INDEX
+from ufc_analyzer.vision.exits import read_exits
+from ufc_analyzer.vision.labels import filter_frozen_audit
 from ufc_analyzer.vision.position_model import (
     CONTROLS,
     POSITIONS,
@@ -117,6 +119,8 @@ def main(argv=None):
     except ValueError as error:
         raise SystemExit(f"{args.videos} is not a valid footage index: {error}")
     labels, replaced, gone = audit_labels(args.labels, getattr(tracks, "shas", None))
+    if audit.exists():
+        labels = filter_frozen_audit(labels, json.loads(audit.read_text())["windows"])
     rows, m, missing = build(labels, tracks)
     report = {
         "labels": len(labels),
@@ -158,6 +162,9 @@ def main(argv=None):
     folder = Path(args.out) / version
     report["version"], report["supported_classes"] = version, supported
     athletes = {f: athletes[f] for f in {r["fight"] for r in rows}}
+    report["tracker_version"] = pipeline.TRACKER_VERSION
+    report["audit"] = audit_hash(audit)
+    report["footage"] = {f: getattr(tracks, "shas", {}).get(f) for f in sorted(athletes)}
     report["protocols"] = {}
     for protocol in ("fight", "fighter"):
         pred = gates.cross_predict(rows, m, athletes, protocol, C, SEED)
@@ -169,7 +176,7 @@ def main(argv=None):
     report["containment_measured"] = json.loads(CONTAINMENT.read_text())
     exits = Path(args.labels).parent / "exits.json"
     report["g1_identity"] = (
-        gates.g1_identity(json.loads(exits.read_text())) if exits.exists() else "unresolved: no exit checks"
+        gates.g1_identity(read_exits(exits, tracks)) if exits.exists() else "unresolved: no exit checks"
     )
     position = [r["position"] for r in rows]
     control = [r["control"] if r["control"] in CONTROLS else None for r in rows]
@@ -181,7 +188,7 @@ def main(argv=None):
             m.take(train), [position[i] for i in train], [control[i] for i in train]
         )
         model.threshold = fold_threshold(m, position, control, rows, train)
-        model.save(target, config, digest)
+        model.save(target, config | {"training_fights": sorted({rows[i]["fight"] for i in train})}, digest)
 
     save_model(proposals, folder)
     sharing = gates.holdout_sets(athletes)

@@ -20,6 +20,8 @@ def build(tmp_path, labeled, repeats=()):
                 "key": ("r:" if blind else "") + key,
                 "window": key,
                 "fight": f,
+                "t0": t,
+                "t1": t + 3,
                 "origin": "audit",
                 "blind": blind,
                 "position": pos,
@@ -71,6 +73,17 @@ def test_status_counts_remaining_and_needed_fights(tmp_path, monkeypatch):
     assert s["pace"]["median_seconds"] == 8 and s["hours_left"] > 0
 
 
+@pytest.mark.parametrize("change", [{"id": "old"}, {"fight": "b"}, {"t0": 0}, {"t1": 5}])
+def test_status_excludes_stale_audit_answers(tmp_path, change):
+    path, audit = build(tmp_path, [("a", 0, "apart", "none", 0), ("a", 1, "ground", "A", 8)])
+    frozen = json.loads(audit.read_text())
+    frozen["windows"][1].update(change)
+    audit.write_text(json.dumps(frozen))
+
+    s = ls.status(path, audit)
+    assert (s["contacts"], s["clear"], s["audit_labeled"]) == (0, 0, 0)
+
+
 def test_small_samples_give_no_hours(tmp_path):
     path, audit = build(tmp_path, [("a", 0, "clinch", "A", 0), ("a", 1, "clinch", "B", 8)])
     s = ls.status(path, audit)
@@ -109,3 +122,14 @@ def test_main_accepts_missing_default_labels(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(ls, "ROOT", tmp_path / "cold")
     ls.main(["--audit", str(audit), "--json"])
     assert json.loads(capsys.readouterr().out)["audit_labeled"] == 0
+
+
+def test_unversioned_exit_checks_are_reported_but_not_counted(tmp_path, capsys, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    labels, audit = build(tmp_path, [])
+    (tmp_path / "exits.json").write_text(json.dumps([{"fight": "a", "exit_id": 1, "outcome": "ok"}]))
+    ls.main(["--labels", str(labels), "--audit", str(audit), "--json"])
+    out, err = capsys.readouterr()
+    assert "legacy" in err
+    result = json.loads(out)
+    assert result["exits"] == 0 and result["legacy_exits"] == 1 and result["exit_minimum"] == 100

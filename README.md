@@ -12,6 +12,10 @@ I built a UFC fight predictor and tested it against the bookmakers. The result i
 [Time machine](https://nojanpourjafar.github.io/ufc-analyzer/timemachine.html) &middot; [Case study](https://nojanpourjafar.github.io/ufc-analyzer/about.html) &middot;
 [JSON feed](https://nojanpourjafar.github.io/ufc-analyzer/api/next.json)
 
+![Ringside tracking Joshua Van and Tatsuro Taira in round 4, with skeletons on both fighters, win chances and movement speed](docs/figures/fight-vision.gif)
+
+*The video tracker on Van vs Taira, round 4. It follows both fighters while they are apart; [clinches and ground exchanges still defeat it](#where-the-model-fails).*
+
 ## Contents
 
 [Results](#results) · [Sixty seconds](#sixty-seconds) · [Where the model fails](#where-the-model-fails) · [Why it is built this way](#why-it-is-built-this-way) · [The live site](#the-live-site) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Data](#data) · [Operations and video](#operations-and-video)

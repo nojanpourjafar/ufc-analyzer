@@ -14,7 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ufc_analyzer.vision import agreement, gates
-from ufc_analyzer.vision.labels import survivors
+from ufc_analyzer.vision.labels import filter_frozen_audit, survivors
 from ufc_analyzer.vision.position_model import read_labels
 
 ROOT = Path(__file__).resolve().parent.parent / "data" / "labels"
@@ -77,6 +77,21 @@ def need_fights(table, rows, count, wanted):
     return [t["fight"] for t in left[:short]], short
 
 
+def exit_counts(path):
+    from scripts.ufc_windows import load_all
+    from ufc_analyzer.vision import dataset, exits
+
+    plan = exits.exit_plan(load_all(dataset.INDEX)) if path.exists() and dataset.INDEX.exists() else {}
+    rows, current = exits.snapshot(path, plan)
+    legacy = sum(isinstance(r, dict) and not (r.keys() & {"key", "sha256", "tracker_version"}) for r in rows)
+    return {
+        "exits": len(current),
+        "exit_minimum": gates.IDENTITY["exits"],
+        "legacy_exits": legacy,
+        "stale_exits": len(rows) - legacy - len(current),
+    }
+
+
 def status(labels, audit_path):
     audit = json.loads(Path(audit_path).read_text())
     if not isinstance(audit, dict):
@@ -91,7 +106,9 @@ def status(labels, audit_path):
         raise TypeError("expected every window to be an object with a string id and fight")
     if not all(isinstance(r, str) for r in audit["repeats"]):
         raise TypeError("expected every repeat to be a window id")
-    rows = read_labels(labels)
+    if not all("t0" in w and "t1" in w for w in audit["windows"]):
+        raise TypeError("expected every window to have t0 and t1")
+    rows = filter_frozen_audit(read_labels(labels, require_window=True), audit["windows"])
     p = gates.pilot_progress(rows)
     m = gates.MINIMUMS
     table = fight_table(audit, rows)
@@ -107,6 +124,7 @@ def status(labels, audit_path):
     cons = agreement.consistency(every)
     pc = pace(labels)
     out = {
+        **exit_counts(Path(labels).with_name("exits.json")),
         "contacts": p["contacts"],
         "contact_fights": p["contact_fights"],
         "clear": p["clear"],
@@ -148,6 +166,7 @@ def render(s):
             f"clear control {s['clear']}/{m['clear_control']} over {s['clear_fights']}/{m['control_fights']} fights "
             f"({s['audit_labeled']}/{s['audit_total']} audit windows labeled)."
         ),
+        f"Exit checks {s['exits']}/{s['exit_minimum']}.",
         "Fight       labeled  remaining  contacts",
         *(f"{t['fight']:<11}{t['labeled']:>7}{t['remaining']:>11}{t['contacts']:>10}" for t in s["fights"]),
         (
@@ -197,6 +216,14 @@ def main(argv=None):
     if args.labels is not None and not args.labels.exists():
         raise SystemExit(f"Labels file is missing: {args.labels}")
     print(json.dumps(s, indent=1) if args.json else render(s))
+    if s["legacy_exits"]:
+        print(f"Skipped {s['legacy_exits']} unverified legacy exit checks.", file=sys.stderr)
+    if s["stale_exits"]:
+        raise SystemExit(
+            f"Skipped {s['stale_exits']} stale or invalid exit checks. Rebuild missing caches with "
+            "python -m scripts.ufc_fightvision cache FIGHT_ID and save a current check with "
+            "python -m scripts.ufc_ringside --exits --open before training."
+        )
 
 
 if __name__ == "__main__":

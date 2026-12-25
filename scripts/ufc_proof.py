@@ -160,7 +160,7 @@ def extras(report, data):
                 [[c["hits"], c["of"], c["share"], c["false_regions"], c["of_apart"]]],
             )
         )
-    pilot = read(Path(data) / "models" / "position" / "pilot.json")
+    pilot = report or read(Path(data) / "models" / "position" / "pilot.json")
     if pilot:
         out.append(
             table(

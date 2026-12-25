@@ -10,6 +10,7 @@ the command that rebuilds it.
 """
 
 import argparse
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -155,8 +156,17 @@ def audit_labels(path, shas):
     audit = Path(path).with_name("audit.json")
     frozen = json.loads(audit.read_text())["windows"] if audit.exists() else []
     labels, replaced = indexed_labels(path, shas or {}, frozen)
+    held = {(w["fight"], w.get("t0"), w.get("t1")) for w in frozen}
+    labels = [r for r in labels if r["origin"] == "audit" or (r["fight"], r["t0"], r["t1"]) not in held]
     gone = missing_fights(labels + frozen, shas) if shas is not None else []
     return labels, replaced, gone
+
+
+def audit_hash(path):
+    """Identify the frozen windows, or None when there are none."""
+    path = Path(path)
+    windows = json.loads(path.read_text())["windows"] if path.exists() else []
+    return hashlib.sha256(json.dumps(windows, sort_keys=True).encode()).hexdigest() if windows else None
 
 
 def jsonl(rows):
@@ -213,6 +223,8 @@ def main(argv=None):
             else:
                 model = PositionModel.load(folds / fight)
         rows = fight_rows(item, tracks, [r for r in labels if r["fight"] == fight], model)
+        if model is not None:
+            rows = [r | {"position_version": args.model.name} for r in rows]
         target = (args.out / "windows" / f"{fight}.jsonl").resolve()
         if target.parent != (args.out / "windows").resolve():
             raise SystemExit(f"fight id {fight!r} would write outside {args.out}")

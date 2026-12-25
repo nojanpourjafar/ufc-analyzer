@@ -634,6 +634,56 @@ def _contact_append(row, request_id):
     return {"saved": True}
 
 
+def exit_review(plan, action, args):
+    """Store a current JSON array for G1. Lock a sidecar because save replaces the inode."""
+    from ufc_analyzer.vision import exits
+
+    path = ROOT / "labels" / "exits.json"
+    if action == "/next":
+        _, current = exits.snapshot(path, plan)
+    else:
+        with LOCK, locked_file(path.with_suffix(".json.lock")):
+            rows, current = exits.snapshot(path, plan)
+            previous = len(current)
+            # Answers for a fight without a current cache may only be waiting for its rebuild.
+            fights = [item["fight"] for item in plan.values()]
+            kept = [
+                r for r in rows if isinstance(r, dict) and r not in current and r.get("fight") not in fights
+            ]
+            if action == "/save":
+                rid = args["request_id"]
+                if not isinstance(rid, str) or not re.fullmatch("[a-f0-9]{32}", rid):
+                    raise ValueError("Invalid request ID")
+                item = plan.get(args["key"])
+                if item is None or args["outcome"] not in exits.OUTCOMES:
+                    raise ValueError("Invalid exit check")
+                row = {k: item[k] for k in exits.FIELDS} | {"id": rid, "outcome": args["outcome"]}
+                if row not in current:
+                    if any(r["id"] == rid or r["key"] == item["key"] for r in current):
+                        raise ValueError("Exit already checked or request ID reused. Reload to resume.")
+                    current.append(row)
+            elif action == "/undo":
+                target = args["target"]
+                if not isinstance(target, str) or not re.fullmatch("[a-f0-9]{32}", target):
+                    raise ValueError("Invalid undo target")
+                if current and current[-1]["id"] == target:
+                    current.pop()
+                elif any(r["id"] == target for r in current):
+                    raise ValueError("Another exit was saved. Reload to resume.")
+            if previous != len(current):
+                if previous + len(kept) != len(rows):
+                    save(path.with_name(f"exits-{uuid4().hex}.bak"), rows)
+                save(path, kept + current)
+    done = {row["key"] for row in current}
+    item = next((item for key, item in plan.items() if key not in done), None)
+    return {
+        "item": item,
+        "total": len(plan),
+        "done": len(done),
+        "undo": current[-1]["id"] if current else None,
+    }
+
+
 class Signal:
     """Live-monitor placeholder: reads no frames and loads no model."""
 

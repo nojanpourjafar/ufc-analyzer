@@ -71,7 +71,7 @@ def ticks(items):
             elapsed = due = number * ROUND
             number = period
             active = True
-        elif kind in ("round pause", "round end"):
+        elif kind in ("round pause", "round end") and period in (0, number):
             active = False
         elif kind == "round unpause" and number and period in (0, number):
             active = True

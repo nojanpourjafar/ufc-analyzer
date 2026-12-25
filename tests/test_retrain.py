@@ -12,7 +12,8 @@ import numpy as np
 import pytest
 
 from scripts.ufc_feedback import grid
-from ufc_analyzer.vision import pipeline
+from scripts.ufc_windows import audit_labels, load_all
+from ufc_analyzer.vision import exits, pipeline
 from ufc_analyzer.vision.dataset import INDEX, file_hash
 from ufc_analyzer.vision.pose import DEFAULT_MODEL
 
@@ -83,8 +84,11 @@ def pilot():
             cache, key, _ = pipeline._cache(
                 item["sha256"], DEFAULT_MODEL, None, boxes, live=item["live"], boxes_at=3
             )
-            rows = np.zeros(100, pipeline.POSE_ROW)
-            rows["t"] = np.arange(3, 301, 3)
+            rows = np.zeros(297, pipeline.POSE_ROW)
+            rows["t"] = np.arange(3, 300)
+            rows["boxes"][1::2] = boxes
+            rows["confidence"][1::2] = 1
+            rows["identity"][::2] = (0, 1)
             rows["contact"][::2] = (10, 20, 200, 100)
             pipeline._save_cache(cache, key, rows)
             for i, w in enumerate(grid([item])[:60]):
@@ -116,7 +120,15 @@ def test_retrain_both_holdouts_through_static_proof(run):
     assert len(output.splitlines()) == 6
     assert "200/200" in output and "5 current" in output
     model = next(Path("data/models/position").glob("*/report.json"))
-    assert set(json.loads(model.read_text())["protocols"]) == {"fight", "fighter"}
+    report = json.loads(model.read_text())
+    assert set(report["protocols"]) == {"fight", "fighter"}
+    # The saved answers name no footage or tracker version, so none of the 100 can count.
+    assert report["g1_identity"]["exits"] == 0 and report["g1_identity"]["verdict"] == "unresolved"
+    trained = {
+        p.parent.name: json.loads(p.read_text())["config"]["training_fights"]
+        for p in model.parent.glob("folds/*/model.json")
+    }
+    assert set(trained) == set("abcde") and all(fight not in fights for fight, fights in trained.items())
     feed = Path("data/danger/windows.jsonl").read_text().splitlines()
     assert len(feed) == 500 and all("position_probs" in json.loads(row) for row in feed)
     danger = json.loads(Path("data/danger/report.json").read_text())
@@ -163,3 +175,61 @@ def test_no_covered_fights_still_writes_proof(run):
     output = run()
     assert "G3 WITHHELD" in output and "trained heads none" in output
     assert Path("data/proof/proof.html").is_file()
+
+
+def test_frozen_window_logged_as_a_proposal_never_trains(run):
+    pilot()
+    audit = Path("data/labels/audit.json")
+    frozen = json.loads(audit.read_text())
+    rows = [json.loads(r) for r in Path("data/labels/contact.jsonl").read_text().splitlines()]
+    clash = next(r for r in rows if r["origin"] == "proposal")
+    frozen["windows"].append({k: clash[k] for k in ("id", "fight", "t0", "t1", "sha256")})
+    audit.write_text(json.dumps(frozen))
+    labels, _, _ = audit_labels("data/labels/contact.jsonl", {r["fight"]: r["sha256"] for r in rows})
+    assert len(labels) == len(rows) - 1 and clash["key"] not in {r["key"] for r in labels}
+
+
+def test_no_exit_checks_withholds_replay(run):
+    from ufc_analyzer.vision.stages import position_model
+
+    pilot()
+    Path("data/labels/exits.json").unlink()
+    assert "G1" in run()
+    with pytest.raises(ValueError, match="G1 identity"):
+        position_model(Path("data"))
+
+
+def test_only_frozen_audit_answers_count(run):
+    pilot()
+    audit = Path("data/labels/audit.json")
+    frozen = json.loads(audit.read_text())
+    frozen["windows"].pop()
+    audit.write_text(json.dumps(frozen))
+    output = run()
+    assert "WITHHELD" in output and "audit contacts: 199 " in output
+    assert not Path("data/danger/windows.jsonl").exists()
+
+
+def test_finished_pilot_replaces_missing_counts(run):
+    pilot()
+    labels = Path("data/labels/contact.jsonl")
+    rows = list(map(json.loads, labels.read_text().splitlines()))
+    labels.write_text(json.dumps(rows[0]))
+    assert "WITHHELD" in run()
+
+    plan = exits.exit_plan(load_all(INDEX))
+    answers = [
+        {k: r[k] for k in exits.FIELDS} | {"id": f"{i:032x}", "outcome": "ok"}
+        for i, r in enumerate(list(plan.values())[:100])
+    ]
+    Path("data/labels/exits.json").write_text(json.dumps(answers))
+    for i, row in enumerate(rows):
+        row["submission"] = i % 60 < 46  # 200 audit positives and 30 usable proposals
+    labels.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    assert "trained heads" in run()
+    report = json.loads(next(Path("data/models/position").glob("*/report.json")).read_text())
+    assert report["g1_identity"] == {"exits": 100, "swaps": 0, "lost": 0, "verdict": "pass"}
+    danger = json.loads(Path("data/danger/report.json").read_text())
+    assert danger["label_counts"]["person/possible"] == 30
+    assert "possible" in danger["trained_heads"]
+    assert "audit contacts: 1 over" not in Path("data/proof/proof.data.js").read_text()

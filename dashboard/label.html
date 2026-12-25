@@ -207,7 +207,7 @@ function init() {
   }
   document.addEventListener("keydown", event => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
-    if (event.target.tagName === "SELECT" && event.key === " ") return;
+    if (event.target.tagName === "SELECT") return;
     const key = event.shiftKey ? event.key : event.key.toLowerCase();
     if (!Object.hasOwn(actions, key)) return;
     event.preventDefault();

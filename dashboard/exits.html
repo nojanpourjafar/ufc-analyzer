@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Exit checks</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101317;color:white;font:16px/1.5 Arial,sans-serif;height:100dvh;display:flex;flex-direction:column}
+header,footer,section{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 32px}
+header{gap:24px;border-bottom:1px solid #656a6c}
+h1{font:italic 700 clamp(31px,3vw,39px)/1.05 Arial,sans-serif;letter-spacing:-.03em;margin:0}
+output{font-variant-numeric:tabular-nums}
+#progress{margin-right:auto}
+main{position:relative;flex:1;min-height:240px;background:black;display:grid;place-items:center}
+video,canvas{position:absolute;width:100%;height:100%;inset:0;object-fit:contain}
+canvas{pointer-events:none}
+section{border-top:1px solid #656a6c;font-size:20px;font-weight:700}
+footer{padding-top:0}
+button{background:#101317;color:white;border:1px solid #999e9e;padding:8px 12px;font:inherit;cursor:pointer;min-height:44px}
+button:hover,button:focus-visible{outline:3px solid #ff6684;outline-offset:2px}
+button[aria-pressed=true]{background:white;color:#101317}
+button:disabled{opacity:.55;cursor:default}
+p{margin:0 0 0 16px;font:16px/1.5 Arial,sans-serif;color:#bec1be;max-width:65ch}
+#message{color:#ff6684}
+[hidden]{display:none!important}
+@media(max-width:800px){header,footer,section{padding:8px 16px;gap:8px}p{margin:0}}
+</style>
+<header>
+  <h1>Exit checks</h1>
+  <output id="progress">Loading…</output>
+  <output id="who"></output>
+</header>
+<main>
+  <video id="clip" muted playsinline aria-label="Fight footage around separation"></video>
+  <canvas id="marks" aria-label="Tracker marks at separation"></canvas>
+  <output id="empty"></output>
+</main>
+<section id="choices" aria-label="Fighter identity after contact" hidden>
+  <button id="ok" aria-keyshortcuts="C">C · Correct</button>
+  <button id="swap" aria-keyshortcuts="S">S · Swapped</button>
+  <button id="lost" aria-keyshortcuts="L">L · Lost</button>
+  <p>Playback pauses at separation. Check the A and B marks against the fighter names. Choose Lost if a mark is missing or you can’t tell who is who.</p>
+</section>
+<footer>
+  <button id="save" aria-keyshortcuts="Enter" disabled>Enter · Save and next</button>
+  <button id="undo" aria-keyshortcuts="U" disabled>U · Undo last</button>
+  <button id="play" aria-keyshortcuts="Space" disabled>Space · Play / pause</button>
+  <button id="replay" aria-keyshortcuts="R" disabled>R · Replay</button>
+  <output id="message" role="alert"></output>
+</footer>
+<script type="module">
+const $ = id => document.getElementById(id), clip = $("clip"), marks = $("marks");
+const shortcuts = {c:"ok", s:"swap", l:"lost", u:"undo", r:"replay", " ":"play", enter:"save"};
+let names, item, target, request, choice, busy, seen, stopping;
+function select(answer) {
+  if (busy || !item) return;
+  choice = answer;
+  for (const id of ["ok","swap","lost"]) $(id).setAttribute("aria-pressed", id === choice);
+  $("save").disabled = !(seen && choice);
+}
+for (const id of ["ok","swap","lost"]) $(id).onclick = () => {
+  select(id);
+  if (!$("save").disabled) $("save").focus();
+};
+function play() {
+  marks.hidden = true;
+  clip.play().catch(() => { $("message").textContent = "Press Space to start playback."; });
+}
+function replay() {
+  stopping = true;
+  clip.currentTime = Math.max(0, item.t - 3);
+  play();
+}
+clip.ontimeupdate = () => {
+  if (!item || clip.seeking) return;
+  if (stopping && clip.currentTime >= item.t) {
+    stopping = false;
+    clip.pause();
+    clip.currentTime = item.t;
+  } else if (clip.currentTime >= item.t + 2) replay();
+};
+// Keep the marks on their exact cached frame. The tracker samples once per second.
+clip.onseeked = () => {
+  if (!item || stopping || Math.abs(clip.currentTime - item.t) > 0.05) return;
+  marks.width = clip.videoWidth;
+  marks.height = clip.videoHeight;
+  const ctx = marks.getContext("2d");
+  ctx.scale(marks.width / 640, marks.height / 360);
+  ctx.font = "bold 20px Arial";
+  item.boxes.forEach((box, i) => {
+    if (!box) return;
+    const [x,y,w,h] = box;
+    ctx.strokeStyle = i ? "#fff" : "#ff6684";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x,y,w,h);
+    ctx.fillStyle = "#101317";
+    ctx.fillRect(x,y,24,24);
+    ctx.fillStyle = ctx.strokeStyle;
+    ctx.fillText("AB"[i],x+4,y+20);
+  });
+  marks.hidden = false;
+  seen = true;
+  select(choice);
+};
+clip.onerror = () => { if (item) $("message").textContent = "Can’t play this fight. Check the file and reload."; };
+$("play").onclick = () => clip.paused ? play() : clip.pause();
+$("replay").onclick = replay;
+function show(view) {
+  clip.pause();
+  marks.hidden = true;
+  item = view.item;
+  target = view.undo;
+  $("progress").textContent = view.done + " of " + view.total + " checked";
+  $("choices").hidden = clip.hidden = !item;
+  $("play").disabled = $("replay").disabled = !item;
+  $("undo").disabled = !target;
+  $("save").disabled = true;
+  $("who").textContent = "";
+  $("empty").textContent = "";
+  if (!item) {
+    $("empty").textContent = view.total ? "All exits checked" : "No exits found. Check the current pose caches.";
+    return;
+  }
+  const [a,b] = names[item.fight];
+  $("who").textContent = "A · " + a + "   /   B · " + b + "   /   " + Number(item.t.toFixed(2)) + " s";
+  request = crypto.randomUUID().replaceAll("-", "");
+  seen = false;
+  select(null);
+  const src = "/video?" + encodeURIComponent(item.fight);
+  if (clip.getAttribute("src") === src && clip.readyState && !clip.error) return replay();
+  clip.onloadedmetadata = replay;
+  clip.src = src;
+}
+async function send(path, body = {}) {
+  if (busy) return;
+  busy = true;
+  $("message").textContent = path === "/next" ? "" : "Saving…";
+  try {
+    if (!names) names = (await (await fetch("/state")).json()).names;
+    const response = await fetch(path, {method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify(body), signal:AbortSignal.timeout(15000)});
+    const view = await response.json();
+    if (!response.ok) throw Error(view.error || "Request failed");
+    busy = false;
+    $("message").textContent = "";
+    show(view);
+  } catch (e) {
+    $("message").textContent = e.message + (path === "/next" ? " Reload to retry." : " Try again.");
+  } finally { busy = false; }
+}
+$("save").onclick = () => send("/save", {key:item.key, outcome:choice, request_id:request});
+$("undo").onclick = () => send("/undo", {target});
+document.addEventListener("keydown", e => {
+  if (e.ctrlKey || e.altKey || e.metaKey) return;
+  const key = e.key.toLowerCase();
+  if (!busy && !e.repeat && e.target.tagName === "BUTTON" && key === "enter") return;
+  const action = shortcuts[key];
+  if (!action) return;
+  e.preventDefault();
+  if (!busy && !e.repeat && !$(action).disabled) $(action).onclick();
+});
+send("/next");
+</script>
+</html>

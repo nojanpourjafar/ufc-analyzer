@@ -193,7 +193,8 @@ function render(next){
     ages[k]+"s"+(d.replay&&k==="Kalshi"?" in replay time":"")+(!d.replay&&k!=="Last play"&&ages[k]>5?" stale":"")+(d.latency[k]!=null?" ("+d.latency[k]+" ms)":"")))].join(" · "));
   const trained=vision.available&&vision.trained;
   const untrained=vision.available?[!vision.position_trained&&"position",!vision.submission_attempt&&"submission read"].filter(Boolean):["all video stages"];
-  show("notice","Win chances: round model, trained · "+(trained&&!untrained.length?"video models trained":"video models not trained: "+(untrained.join(", ")||"fight state")+" (no effect on win chances)"));
+  const warnings=(vision.reasons||[]).filter(r=>r!=="Untrained placeholder");
+  show("notice","Win chances: round model, trained · "+(trained&&!untrained.length?"video models trained":"video models not trained: "+(untrained.join(", ")||"fight state")+" (no effect on win chances)")+(warnings.length?" · "+warnings.join(" · "):""));
   show("basis",(d.through?"Win forecast after R"+d.through:"Pre-fight Elo")+" · history "+d.history.join(" / "));
   show("pa",pct(p.a));show("pb",pct(p.b));$("split").style.width=p.a*100+"%";
   $("splitbar").setAttribute("aria-label","Win split "+pct(p.a)+" to "+pct(p.b));
@@ -203,7 +204,7 @@ function render(next){
   show("ma",mo==null?"waiting for 60 s of fight":signed(mo*100,"")+" pp / 60s");show("mb",mo==null?"waiting for 60 s of fight":signed(-mo*100,"")+" pp / 60s");
   for(const [id,sign] of [["mba",1],["mbb",-1]]){const e=$(id),v=mo==null?0:mo*sign;
     e.style.width=Math.min(30,Math.abs(v)*300)+"%";e.style.left=v>=0?"50%":(50-Math.min(30,Math.abs(v)*300))+"%";}
-  show("position",vision.available?(vision.position_trained?"Position · "+vision.position+" · "+pct(vision.position_confidence):"Position · not trained yet"):"Vision stages unavailable");
+  show("position",vision.available?(vision.position_trained?"Position · "+vision.position+" · "+pct(vision.position_confidence)+(vision.top==null?"":" · Control: "+names[vision.top]):"Position · not trained yet"):"Vision stages unavailable");
   $("stats").replaceChildren();
   const row=(a,name,b)=>{const tr=document.createElement("tr");cell(tr,"td",a);cell(tr,"th",name);cell(tr,"td",b);$("stats").append(tr);};
   for(const [i,name] of [[1,"Sig. strikes"],[3,"Takedowns"],[6,"Control (s)"],[5,"Sub attempts"]])
@@ -351,8 +352,8 @@ function drawPose(){
   if(c.width!==w||c.height!==h){c.width=w;c.height=h;}
   g.clearRect(0,0,w,h);
   if(!pose||video.hidden||!video.videoWidth)return;
-  const row=pose.rows.reduce((b,r)=>Math.abs(r.t-video.currentTime)<Math.abs(b.t-video.currentTime)?r:b);
-  if(Math.abs(row.t-video.currentTime)>1.5){show("posenote","No pose sample near this moment");return;}
+  const row=pose.rows.findLast(r=>r.t<=video.currentTime);
+  if(!row||video.currentTime-row.t>1.5){show("posenote","No pose sample near this moment");return;}
   show("posenote","Pose sample at "+mmss(row.t)+" · "+pose.rows.length+" samples");
   const k=Math.min(w/video.videoWidth,h/video.videoHeight),ox=(w-video.videoWidth*k)/2,oy=(h-video.videoHeight*k)/2;
   const [pw,ph]=pose.size||[video.videoWidth,video.videoHeight],sx=video.videoWidth*k/pw,sy=video.videoHeight*k/ph;

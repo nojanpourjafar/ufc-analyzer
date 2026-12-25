@@ -248,6 +248,8 @@ def main(argv=None):
     if args.horizon != dg.HORIZON:
         report["horizon"] = args.horizon
         report["g3_status"] = f"G3 requires a {dg.HORIZON:g} s horizon. This run is not a gate result."
+    versions = {r.get("position_version") for r in rows}
+    report["position_version"] = versions.pop() if len(versions) == 1 else None
     heads = None
     athletes = None
     if not rows:

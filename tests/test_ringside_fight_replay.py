@@ -83,3 +83,51 @@ def test_recorded_timeline_matches_frozen_outputs(tmp_path, monkeypatch):
     got = snapshot(tmp_path)
     want = json.loads(GOLDEN.read_text())
     assert rounded(json.loads(json.dumps(got, sort_keys=True))) == rounded(want)
+
+
+def test_replay_result_visible_only_at_fight_end(tmp_path):
+    f = build(tmp_path)
+    for now in (f.start, f.end, f.end - 1):
+        state = f.state(now)
+        assert (state["result"], state["outcome"]) == (
+            ({"a": "yes", "b": "no"}, {"winner": "a", "method": "ko"}) if now == f.end else ({}, None)
+        )
+
+
+def test_live_paper_marks_only_use_current_executable_bids(tmp_path, monkeypatch):
+    f = build(tmp_path)
+    f.start = None
+    monkeypatch.setattr("time.time", lambda: 1400)
+    f.receipts["Kalshi"] = 1400
+    f.ledger.trade("buy", "a", 2, 0.45, {}, "R2", 1390, ticker="TA")
+    quote = dict(f.books["a"].at(1400, 59), ticker="TA")
+    f.quotes = {"a": quote}
+    assert f.paper()["positions"][0]["bid"] == 0.43
+    for change in ({"ts": 1401}, {"ts": 1394}, {"bid": 0.60}, {"close": 1400}):
+        f.quotes["a"] = {**quote, **change}
+        assert f.paper()["positions"][0]["bid"] is None, change
+
+
+def test_delay_ignores_crossed_moves_and_requires_a_fresh_mark(tmp_path):
+    f = build(tmp_path)
+    quote = f.books["a"].at(1010, 59)
+    f.books["a"] = Book(
+        [
+            quote,
+            dict(quote, ts=1070, bid=0.75),
+            dict(quote, ts=1130, bid=0.55, ask=0.57),
+            dict(quote, ts=1250, bid=0.65, ask=0.67),
+        ]
+    )
+    rows = f.delays([10, 70, 190], 250)["rows"]
+    assert rows[0] == {"delay": 120, "reason": None}
+    assert rows[1:] == [{"delay": None, "reason": "no price at the mark"}] * 2
+
+
+def test_live_totals_wait_for_both_stat_receipts(tmp_path):
+    f = build(tmp_path)
+    f.start = None
+    f.stats = f.rounds[1][1]
+    f.receipts = {"Stats A": 1200, "Stats B": 1201}
+    assert f.state(1200)["stats"] is None
+    assert f.state(1201)["stats"] == f.stats.tolist()

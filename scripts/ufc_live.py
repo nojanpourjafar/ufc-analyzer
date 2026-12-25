@@ -8,6 +8,7 @@ so the repository history proves every pick came before its fight.
 import argparse
 import sys
 import urllib.error
+from http.client import HTTPException
 from pathlib import Path
 
 import pandas as pd
@@ -46,12 +47,17 @@ def main(*, build_site=None) -> None:
 
     try:
         card = fetch_card()
-    except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
+    except (OSError, HTTPException, ValueError, TypeError, KeyError, AttributeError) as e:
         print(f"Could not read the next card from ESPN ({e}); grading and rebuilding only.")
         card = None
     now = pd.Timestamp.now(tz="UTC")
     picks = pd.DataFrame(columns=LOG_COLUMNS)
     if card is not None and len(card):
+        # Both the archive and the public card require a nonblank event title.
+        named = card["event"].map(lambda title: isinstance(title, str) and bool(title.strip()))
+        if not named.all():
+            print(f"ESPN skipped {int((~named).sum())} bouts without an event title.")
+            card = card.loc[named]
         upcoming = card.loc[open_bouts(card, now)]
         days = upcoming["start"].dt.tz_convert("America/New_York").dt.tz_localize(None).dt.normalize()
         too_old = days <= lm.trained_through.normalize()

@@ -899,3 +899,146 @@ def test_time_machine_rounds_close_calls_to_the_right_side_of_half():
     ]
     cells = re.findall(r'data-label="(?:Model|Elo|Market)">([^<]*)</td>', run_timemachine(card)["html"])
     assert cells == ["51%", "&lt;50%", "50%", "90%", "&lt;50%", "49%", "50%", "50%", "100%"]
+
+
+def test_exit_checks_require_a_choice_and_cued_exit_and_undo_the_saved_id():
+    page = CONTACT.with_name("exits.html").read_text()
+    script = re.search(r'<script type="module">\n(.*)</script>', page, re.DOTALL).group(1)
+    scenario = r"""
+    const frame = {fight:"f", key:"k", t:8, boxes:[[0,0,100,100], null]};
+    let count = 0;
+    const route = async (path, body) => {
+      if (path === "/state") return {names:{f:["Ann","Bo"]}};
+      if (path === "/save") count++;
+      if (path === "/undo") count--;
+      return {item: count ? null : frame, total:1, done:count, undo: count ? "last" : null};
+    };
+    """
+    check = r"""
+    const video = els.clip, overlay = [];
+    video.videoWidth=1920; video.videoHeight=1080;
+    els.marks.getContext = () => ({scale: (...xy) => overlay.push(xy), strokeRect(){}, fillRect(){},
+      fillText: name => overlay.push(name)});
+    for (const [key, out] of [["c","ok"],["s","swap"],["l","lost"]]) {
+      video.onloadedmetadata();
+      eq(video.currentTime,5,"lead-in");
+      press("Enter"); await flush();
+      eq(count,0,"uncued");
+      video.currentTime=8;
+      video.ontimeupdate();
+      video.onseeked();
+      eq(overlay.splice(0),[[3,3],"A"],"scale to footage and omit lost slot");
+      eq(els.marks.hidden,false,"show at separation");
+      press("r");
+      eq([video.currentTime,els.marks.hidden],[5,true],"hide on replay");
+      press("Enter"); await flush();
+      eq(count,0,"no default or carried choice");
+      press(key); press("Enter"); press("Enter"); await flush();
+      eq(count,1,"saved once");
+      eq(calls.at(-1).body.outcome,out,"key mapping");
+      press("u"); await flush();
+      eq(calls.at(-1).body.target,"last","undo target");
+    }
+    console.log("ok");
+    """
+    assert (
+        node(
+            DOM + scenario + "await (async () => {" + script + "})();\nawait flush();" + check, module=True
+        ).strip()
+        == "ok"
+    )
+
+
+def test_failed_contact_undo_keeps_draft_for_reload():
+    run_contact_module("""
+    press("g"); press("2"); press("x"); press("q");
+    const draft = store.draft;
+    down = new TypeError("Failed to fetch");
+    await els.undo.onclick();
+    eq(els.alert.hidden, false, "undo failed");
+    eq(store.draft, draft, "reload can recover the current answer");
+    """)
+
+
+def test_contact_video_encodes_current_and_upcoming_fight_ids():
+    env = CONTACT_ENV.replace('fight: "f"', 'fight: "card #2"').replace("names: {f:", 'names: {"card #2":')
+    env = env.replace("upcoming: null", "upcoming: items[1]")
+    node(
+        DOM
+        + env
+        + "await (async () => {"
+        + contact_script()
+        + """})(); await flush();
+        eq([els.clip.src, els.spare.src], ["/video?card%20%232", "/video?card%20%232"], "whole fight IDs");
+        """,
+        module=True,
+    )
+
+
+def test_speed_picker_does_not_log_attempts():
+    page = CONTACT.with_name("label.html").read_text()
+    script = re.search(r'<script type="module">\n(.*)</script>', page, re.DOTALL).group(1)
+    node(
+        DOM
+        + """
+        const route = async path => path === "/state"
+          ? {video:"v.mp4", names:["Ann","Bo"], duration:60, fps:30, keys:{"1":"rear naked choke"}}
+          : {moments:[], t:5, fighter:"B", label:"attempt"};
+        """
+        + script
+        + """
+        els.clip.duration = 60;
+        els.clip.currentTime = 5;
+        press("b");
+        doc.keydown({key:"1", target:{tagName:"SELECT"}, preventDefault(){}});
+        eq(calls.length, 1, "only the initial state request");
+        press("1"); await flush();
+        const attempt = calls.find(c => c.path === "/mark").body;
+        eq([attempt.fighter,attempt.t,attempt.key], ["B",5,"1"], "attempt at the displayed time");
+        """,
+        module=True,
+    )
+
+
+def test_keyboard_retry_of_failed_undo_never_submits_the_draft():
+    run_contact_module("""
+    await ready(); press("a"); press("Enter"); await sleep(20);
+    await ready(); press("g"); press("2");
+    down = new TypeError("Failed to fetch");
+    await els.undo.onclick();
+    down = null;
+    let prevented = false;
+    els.retry.tagName = "BUTTON";
+    doc.keydown({key:"Enter", target:els.retry, preventDefault(){prevented = true}});
+    if (!prevented) await els.retry.onclick();
+    await sleep(20);
+    eq(saves().length, 1, "Enter on Retry must not save the draft");
+    eq(undos(), [undos()[0], undos()[0]], "retry the failed undo");
+    """)
+
+
+def test_replay_during_initial_contact_cue_can_still_arm():
+    node(
+        DOM
+        + CONTACT_ENV
+        + """
+        const video = els.clip = mk("video"), events = new EventTarget();
+        video.addEventListener = events.addEventListener.bind(events);
+        await (async () => {
+        """
+        + contact_script()
+        + """
+        })(); await flush();
+        events.dispatchEvent(new Event("loadedmetadata"));
+        events.dispatchEvent(new Event("seeked"));
+        await sleep(450); press("r"); video.seeking = true;
+        await sleep(100); press("a"); press("Enter");
+        eq(saves().length, 0, "no answer while seeking");
+        video.seeking = false; events.dispatchEvent(new Event("seeked"));
+        await sleep(499); press("Enter");
+        eq(saves().length, 0, "wait for the full half-second after replay");
+        await sleep(1); press("Enter"); await flush();
+        eq(saves().length, 1, "replay must not permanently block saving");
+        """,
+        module=True,
+    )

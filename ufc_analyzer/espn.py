@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import urllib.request
+from http.client import HTTPException
 
 import pandas as pd
 
@@ -11,6 +12,7 @@ SCOREBOARD_URL = "https://site.api.espn.com/apis/site/v2/sports/mma/ufc/scoreboa
 ODDS_URL = (
     "https://sports.core.api.espn.com/v2/sports/mma/leagues/ufc/events/{event}/competitions/{fight}/odds"
 )
+WITHDRAWN = ("STATUS_CANCELED", "STATUS_CANCELLED", "STATUS_POSTPONED")
 CARD_COLUMNS = ["event_id", "event", "fight_id", "start", "weight_class", "fighter_1", "fighter_2", "id_1", "id_2",
                 "state", "bout_order"]  # fmt: skip
 
@@ -52,7 +54,17 @@ def parse_card(scoreboard: dict) -> pd.DataFrame:
         ):
             print(f"ESPN skipped incomplete event {event.get('name', '')!r} (ID {event_id!r})")
             continue
+        event_status = (event.get("status") or {}).get("type") or {}
+        if event_status.get("name") in WITHDRAWN:
+            continue
         for order, comp in enumerate(competitions):
+            status = comp.get("status", {}).get("type", {})
+            if status.get("name") in WITHDRAWN:
+                continue
+            state = status.get("state", "")
+            # A partial scoreboard may list only the remaining bouts of a live card.
+            if state == "pre":
+                state = event_status.get("state", state)
             fighters = sorted(comp["competitors"], key=lambda c: c.get("order", 0))
             ids = [str(c.get("id") or "").strip() or None for c in fighters]
             rows.append(
@@ -66,7 +78,7 @@ def parse_card(scoreboard: dict) -> pd.DataFrame:
                     "fighter_2": fighters[1]["athlete"]["displayName"],
                     "id_1": ids[0],
                     "id_2": ids[1],
-                    "state": comp.get("status", {}).get("type", {}).get("state", ""),
+                    "state": state,
                     "bout_order": order,
                 }
             )
@@ -102,7 +114,7 @@ def fetch_card() -> pd.DataFrame:
     for f in card.itertuples():
         try:
             lines = parse_moneylines(get_json(ODDS_URL.format(event=f.event_id, fight=f.fight_id)))
-        except (OSError, ValueError, TypeError, AttributeError, OverflowError):
+        except (OSError, HTTPException, ValueError, TypeError, AttributeError, OverflowError):
             lines = {}  # odds are optional: the picks don't depend on them
         ml1.append(lines.get(f.id_1, float("nan")))
         ml2.append(lines.get(f.id_2, float("nan")))

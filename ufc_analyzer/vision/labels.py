@@ -96,3 +96,9 @@ def active(path):
 
 def is_blind(row):
     return bool(row.get("blind")) or str(row["key"]).startswith("r:")
+
+
+def filter_frozen_audit(rows, windows):
+    """Keep proposals and only audit answers matching a frozen window."""
+    frozen = {(w["id"], w["fight"], w["t0"], w["t1"]) for w in windows}
+    return [r for r in rows if r["origin"] != "audit" or (r["key"], r["fight"], r["t0"], r["t1"]) in frozen]

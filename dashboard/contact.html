@@ -196,12 +196,11 @@ function arm(item) {
   }, 500);
 }
 function load(item) {
-  const src = "/video?" + item.fight;
+  const src = "/video?" + encodeURIComponent(item.fight);
   armedKey = null;
   clearTimeout(armTimer);
   const go = () => {
     clip.playbackRate = Number($("speed").value);
-    clip.addEventListener("seeked", () => arm(item), {once: true});
     clip.currentTime = item.t0;
     clip.play().catch(() => {});
   };
@@ -220,7 +219,7 @@ function preload(item) {
   spare.onseeked = spare.onloadedmetadata = null;
   delete spare.dataset.ready;
   if (!item) return delete spare.dataset.key;
-  const src = "/video?" + item.fight;
+  const src = "/video?" + encodeURIComponent(item.fight);
   const cue = () => {
     spare.onseeked = () => { spare.dataset.ready = "1"; };
     if (Math.abs(spare.currentTime - item.t0) < 0.05) spare.onseeked();
@@ -230,10 +229,15 @@ function preload(item) {
   if (spare.getAttribute("src") === src && spare.readyState) cue();
   else { spare.src = src; spare.onloadedmetadata = cue; }
 }
-for (const v of [clip, spare]) v.ontimeupdate = () => {
-  const item = view?.item;
-  if (v === clip && item && v.currentTime >= item.t1 - 0.25) v.currentTime = item.t0;
-};
+for (const v of [clip, spare]) {
+  v.addEventListener("seeked", () => {
+    if (v === clip && view?.item && !armedKey) arm(view.item);
+  });
+  v.ontimeupdate = () => {
+    const item = view?.item;
+    if (v === clip && item && v.currentTime >= item.t1 - 0.25) v.currentTime = item.t0;
+  };
+}
 async function submit() {
   if (saving || !view.item) return;
   if (armedKey !== view.item.key) return status("Window still loading · key ignored, press again");
@@ -264,7 +268,14 @@ let undoId;  // kept across retries so a timed-out undo that did land is not app
 async function undo() {
   if (saving) return;
   saving = true;
-  try { sessionStorage.removeItem("draft"); undoId ||= id(); show(await post("/undo", {request_id: undoId})); undoId = null; status("Undone"); }
+  try {
+    undoId ||= id();
+    const next = await post("/undo", {request_id: undoId});
+    sessionStorage.removeItem("draft");
+    undoId = null;
+    show(next);
+    status("Undone");
+  }
   catch (error) { fail("Undo", error, undo); }
   finally { saving = false; }
 }
@@ -299,6 +310,7 @@ $("speed").onchange = e => { clip.playbackRate = Number(e.target.value); };
 document.addEventListener("keydown", event => {
   if (event.ctrlKey || event.metaKey || event.altKey || !view?.item && event.key !== "u") return;
   if (event.target.tagName === "SELECT") return;
+  if (event.target === $("retry") && !event.repeat && (event.key === "Enter" || event.key === " ")) return;
   const k = event.key.toLowerCase();
   const acts = {
     Enter: submit, l: $("same").onclick, " ": $("play").onclick, r: $("replay").onclick, u: undo,

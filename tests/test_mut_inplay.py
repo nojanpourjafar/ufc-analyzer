@@ -1210,3 +1210,18 @@ def test_depth_ignores_a_market_state_for_a_different_ticker(archive):
     _snap(archive, 100, url, {"market": {"ticker": "KXUFCMOV-26FEB03X-B", "status": "active"}})
     _snap(archive, 101, url + "/orderbook", book)
     assert [r["status"] for r in data.depth_history(archive, t)] == ["unavailable", "unavailable"]
+
+
+@pytest.mark.parametrize("stale", ["Round Pause", "Round End"])
+def test_previous_round_cannot_stop_current_clock(stale):
+    from ufc_analyzer.ringside_fight import clock
+
+    items = [
+        _play(0, "Round Start", 1),
+        _play(300, "Round End", 1),
+        _play(360, "Round Start", 2),
+        _play(365, stale, 1),
+        _play(390, "Fight Over", 2),
+    ]
+    state = clock(list(data.timeline(items)), 380)
+    assert (state[:3], _active(items)[-2:]) == ((2, 320, "Active"), [300, 315])
