@@ -3,13 +3,15 @@
 import csv
 import json
 import re
+import sqlite3
 from collections import defaultdict
 from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from urllib.error import HTTPError
 
 from .inplay import ROOT
-from .inplay_data import SERIES, collect, db, depth_history, match, stamp, timeline
+from .inplay_data import LOCKED, SERIES, collect, db, depth_history, match, stamp, timeline
 from .inplay_replay import DELAYS, run, summary
 from .inplay_training import save
 from .market import name_key
@@ -41,6 +43,44 @@ def contract_day(event):
     return datetime.strptime(token[1], "%y%b%d").date() if token else None
 
 
+SUFFIXES = {"jr", "sr", "ii", "iii", "iv"}
+
+
+def name_words(name):
+    return [w for w in map(name_key, name.split()) if w and w not in SUFFIXES]
+
+
+def variant(x, y):
+    """One person written two ways: added middle names or suffix, or a shortened first name.
+
+    The surname must agree. Transliterations, nicknames and reversed name order never match.
+    """
+    short, full = sorted((name_words(x), name_words(y)), key=len)
+    if len(short) < 2 or short[-1] != full[-1]:
+        return False
+    first, longer = sorted((short[0], full[0]), key=len)
+    if first != longer and not (len(first) >= 3 and longer.startswith(first)):
+        return False
+    middle = iter(full[1:-1])
+    return all(word in middle for word in short[1:-1])
+
+
+def sides_of(labels, a, b):
+    """The corner of each YES label, or None unless exactly one reading is safe.
+
+    Both names exact, else one exact (it fixes the bout) and the other a variant.
+    """
+    readings = []
+    for order in (("a", "b"), ("b", "a")):
+        names = [a if side == "a" else b for side in order]
+        exact = [name_key(label) == name_key(name) for label, name in zip(labels, names)]
+        if all(exact):
+            return order
+        if any(exact) and all(e or variant(x, n) for e, x, n in zip(exact, labels, names)):
+            readings.append(order)
+    return readings[0] if len(readings) == 1 else None
+
+
 def winner_pair(markets, a, b, day):
     """Verify both YES clauses without consulting prices or settlement."""
     if len(markets) != 2 or len({name_key(a), name_key(b)}) != 2:
@@ -51,11 +91,11 @@ def winner_pair(markets, a, b, day):
         return {}
     when = scheduled.strftime("%b %d, %Y").replace(" 0", " ")
     labels = [" ".join((m.get("yes_sub_title") or "").split()) for m in markets]
-    sides = {name_key(a): "a", name_key(b): "b"}
-    if set(map(name_key, labels)) != set(sides) or "" in sides:
+    sides = sides_of(labels, a, b)
+    if not sides or not name_key(a) or not name_key(b):
         return {}
     pair = {}
-    for m, label in zip(markets, labels):
+    for m, label, side in zip(markets, labels, sides):
         ticker = m.get("ticker", "")
         if m.get("event_ticker") != event or not ticker.startswith(event + "-"):
             return {}
@@ -67,7 +107,7 @@ def winner_pair(markets, a, b, day):
             for x, y in opponents + [p[::-1] for p in opponents]
         ):
             return {}
-        pair[ticker] = sides[name_key(label)]
+        pair[ticker] = side
     return pair if len(pair) == 2 else {}
 
 
@@ -81,15 +121,26 @@ def winners():
         forecasts = {}
         for r in json.loads((ROOT / "rounds.json").read_text()):
             forecasts[r["date"], frozenset(map(name_key, (r["a"], r["b"])))] = r["a"], r["b"]
+        card = defaultdict(list)
+        for (day, _), pair in forecasts.items():
+            card[day].append(pair)
         approved = defaultdict(list)
         excluded = {}
+        found = []
         for event, markets in sorted(events.items()):
-            names = frozenset(name_key(m.get("yes_sub_title") or "") for m in markets)
+            labels = [m.get("yes_sub_title") or "" for m in markets]
+            names = frozenset(map(name_key, labels))
             day = contract_day(event).isoformat()
-            if (day, names) not in forecasts:
-                excluded[event] = "no exact forecast pair on date"
+            if (day, names) in forecasts:
+                found.append((False, event, markets, day, forecasts[day, names]))
                 continue
-            a, b = forecasts[day, names]
+            near = [p for p in card[day] if len(labels) == 2 and sides_of(labels, *p)]
+            if len(near) == 1:
+                found.append((True, event, markets, day, near[0]))
+            else:
+                excluded[event] = f"unmapped: {' vs '.join(labels)} matches no one forecast fight on date"
+        # Exact names first, so a name variant can never displace an exact mapping.
+        for loose, event, markets, day, (a, b) in sorted(found, key=lambda f: f[:2]):
             sides = winner_pair(markets, a, b, day)
             if not sides:
                 excluded[event] = "unverified wording or duplicate side"
@@ -112,6 +163,9 @@ def winners():
                     binding(c, row)
             except ValueError as error:
                 excluded[event] = str(error)
+                continue
+            if loose and key in approved:
+                excluded[event] = "unmapped: another event already maps this fight"
                 continue
             approved[key].extend(rows)
         count = 0
@@ -284,11 +338,15 @@ def methods(since=None, limit=None):
     return status
 
 
-def replay(download=False, prints=False, order=0, strict=False, depth=False):
-    with closing(db()) as c:
+def replay(download=False, prints=False, order=0, strict=False, depth=False, books=None):
+    """books: an exported X.books.sqlite to read depth from instead of the archive."""
+    if books and not (depth and Path(books).is_file()):
+        raise ValueError(f"a recorded books file needs depth and must exist: {books}")
+    recorded = Path(books).resolve().as_uri() + "?mode=ro" if books else None
+    with closing(db()) as c, closing(sqlite3.connect(recorded or ":memory:", uri=True)) as source:
         groups = defaultdict(list)
         by_fight = defaultdict(list)
-        books = {}
+        quotes = {}
         if (ROOT / "rounds.json").exists():
             for r in json.loads((ROOT / "rounds.json").read_text()):
                 by_fight[r["date"], r["a"], r["b"]].append(r)
@@ -300,13 +358,20 @@ def replay(download=False, prints=False, order=0, strict=False, depth=False):
         with (ROOT / "contracts.csv").open() as file:
             for r in csv.DictReader(file):
                 ticker, target = r["ticker"], r["target"]
-                if ticker in books:
+                if r["date"] >= "2027":
+                    raise ValueError(LOCKED)
+                if ticker in quotes:
                     raise ValueError("repeated mapping " + ticker)
                 series, m, key, starts, end = binding(c, r)
                 if download:
                     collect(c, ticker, starts[1], end, prints)
-                books[ticker] = depth_history(c, ticker) if depth else read_books(c, ticker)
-                audit.append({"ticker": ticker, "fight": key, "quotes": len(books[ticker]), "predictions": 0})
+                if depth:
+                    quotes[ticker] = depth_history(source if books else c, ticker)
+                else:
+                    quotes[ticker] = read_books(c, ticker)
+                audit.append(
+                    {"ticker": ticker, "fight": key, "quotes": len(quotes[ticker]), "predictions": 0}
+                )
                 if m.get("result") not in ("yes", "no"):
                     audit[-1]["excluded"] = "unsettled or void"
                     continue
@@ -342,7 +407,7 @@ def replay(download=False, prints=False, order=0, strict=False, depth=False):
         coverage = ROOT / f"coverage{suffix}.json"
         save(coverage, audit)
         output = ROOT / f"scenarios{suffix}.json"
-        if not groups or not any(books.values()):
+        if not groups or not any(quotes.values()):
             reason = f"missing signals or quote data, inspect {coverage}"
             save(output, {"warning": reason, "no_trade": summary([])})
             raise ValueError(reason)
@@ -361,7 +426,7 @@ def replay(download=False, prints=False, order=0, strict=False, depth=False):
         }
         for group, signals in groups.items():
             result[group] = {
-                d: run(signals, books, d, order=min(order, d), ttl=5 if depth else 59) for d in DELAYS
+                d: run(signals, quotes, d, order=min(order, d), ttl=5 if depth else 59) for d in DELAYS
             }
         save(output, result)
         return result

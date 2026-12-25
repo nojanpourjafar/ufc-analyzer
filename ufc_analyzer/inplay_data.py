@@ -20,6 +20,10 @@ API = "https://external-api.kalshi.com/trade-api/v2"
 SERIES = ("KXUFCFIGHT", "KXUFCMOV", "KXUFCMOF", "KXUFCVICROUND", "KXUFCDISTANCE", "KXUFCROUNDS")
 SCHEDULE = "https://site.api.espn.com/apis/site/v2/sports/mma/ufc/scoreboard"
 ESPN = "https://sports.core.api.espn.com/v2/sports/mma/leagues/ufc/events/"
+LOCKED = (
+    "2027 and later are reserved: scoring them stays locked until the project owner approves "
+    "one frozen model and test. Recording a card with scripts/ufc_record.py is allowed."
+)
 
 
 def db():
@@ -141,7 +145,7 @@ def match(c, day, a, b):
 
 def espn(year, refresh=False):
     if year >= 2027:
-        raise ValueError("2027 and later are reserved")
+        raise ValueError(LOCKED)
     with closing(db()) as c:
         result = json.loads(get(c, SCHEDULE, refresh, dates=f"{year}0101-{year}1231", limit=200))
         if len(result["events"]) >= 200:
