@@ -289,22 +289,22 @@ footer { border-top: 1px solid var(--border); margin-top: 48px; }
 <section class="hero"><h1>Predicting UFC fights, honestly</h1></section>
 <div class="prose">
 <p>The question: from public data only, how well can you call a UFC fight before it happens, and is that good enough to
-beat the bookmakers? The model picked <b>62.1%</b> of winners over 7,632 fights,
+beat the bookmakers? The model picked <b>62.7%</b> of winners over 7,632 fights,
 against 56.1% for plain Elo ratings.</p>
-<p class="note">Two accuracy figures appear on this site. 62.1% counts all 7,632 fights. The next-card page quotes 61.4%, which counts only the 3,905 fights that also have bookmaker odds, so the model and the market are scored on the same fights.</p>
+<p class="note">Two accuracy figures appear on this site. 62.7% counts all 7,632 fights. The next-card page quotes 61.9%, which counts only the 3,905 fights that also have bookmaker odds, so the model and the market are scored on the same fights.</p>
 <div class="callout">Each annual fit uses earlier years. But we chose features after reviewing this history,
 and current profiles can include information missing on fight night. Future cards will give a cleaner test.</div>
 <div class="scroll"><table>
 <caption>3,905 fights with odds, 2010-03-21 to 2020-03-14</caption>
 <tr><th scope=col>Forecast</th><th scope=col class=num>Accuracy (higher is better)</th>
-<th scope=col class=num>Log loss (lower is better)</th></tr><tr><th scope=row>Coin flip</th><td class=num>51.1%</td><td class=num>0.693</td></tr><tr><th scope=row>Elo</th><td class=num>55.8%</td><td class=num>0.686</td></tr><tr><th scope=row>Model</th><td class=num>61.4%</td><td class=num>0.663</td></tr><tr><th scope=row>Betting market</th><td class=num>65.5%</td><td class=num>0.613</td></tr></table></div>
+<th scope=col class=num>Log loss (lower is better)</th></tr><tr><th scope=row>Coin flip</th><td class=num>51.1%</td><td class=num>0.693</td></tr><tr><th scope=row>Elo</th><td class=num>55.8%</td><td class=num>0.686</td></tr><tr><th scope=row>Model</th><td class=num>61.9%</td><td class=num>0.655</td></tr><tr><th scope=row>Betting market</th><td class=num>65.5%</td><td class=num>0.613</td></tr></table></div>
 <p class="note">At 50–50 the scorer picks the first fighter alphabetically.</p>
 <h2>What goes in</h2>
 <p>Results, per-round fight stats and fighter profiles for every UFC fight since 1993 come from ufcstats.com. Earlier fights
-supply Elo ratings, striking and grappling rates, experience, recent form and time since the last fight. Current fighter
+supply Elo and Glicko ratings, striking and grappling rates (also measured against what each opponent usually allows), experience, recent form and layoffs. Current fighter
 profiles supply height, reach and birth date for calculating age at the fight. A regularised logistic regression learns
 how much each difference between fighters matters.</p>
-<p>In a 2026-12-19 check on 7,620 decisive fights, refitting without profiles raised log loss from 0.65395 to 0.66384
+<p>In a 2026-12-25 check on 7,632 decisive fights, refitting without profiles raised log loss from 0.64754 to 0.65816
 (lower is better). That measures the value of all three profile inputs together. It cannot tell us how much came
 from later edits. <a href="https://github.com/nojanpourjafar/ufc-analyzer/blob/main/docs/MODEL_CARD.md#profile-sensitivity">Reproduce the comparison</a>.</p>
 <h2>Backtest safeguards</h2>
@@ -314,16 +314,17 @@ from later edits. <a href="https://github.com/nojanpourjafar/ufc-analyzer/blob/m
 <li><b>Elo tuning.</b> Only earlier years inform the choice of K.</li></ul>
 <h2>What matters</h2>
 <div class="figure" role="region" aria-label="Model weights per feature" tabindex="0"><img class="fig-light" src="figures/features-light.png" alt="" loading="lazy"><img class="fig-dark" src="figures/features-dark.png" alt="" loading="lazy"></div>
-<p>Elo carries the most weight, then age: with everything else equal, the younger fighter has a real edge. Absorbing
-strikes hurts, while takedowns and striking output help. Recent form and experience come out slightly negative once Elo
-is known, because they mostly repeat what Elo already says.</p>
+<p>Age matters most among single inputs: with everything else equal, the younger fighter has a real edge. Three ratings
+of past results (Elo, Glicko and an Elo that counts finishes for more) are read together, so no one of their weights
+means much on its own. Outstriking what opponents usually allow and takedowns help, while absorbing strikes hurts.
+Recent form and experience come out slightly negative, because they mostly repeat what the ratings already say.</p>
 <h2>Is it calibrated?</h2>
 <div class="figure" role="region" aria-label="Calibration curves" tabindex="0"><img class="fig-light" src="figures/calibration-light.png" alt="" loading="lazy"><img class="fig-dark" src="figures/calibration-dark.png" alt="" loading="lazy"></div>
-<p>Fighters it gives 60 to 70% won about 64% of the time; the market is equally well calibrated but more confident, and more
+<p>Fighters it gives 60 to 70% won about 66% of the time; the market is equally well calibrated but more confident, and more
 often right.</p>
 <h2>Betting against the market</h2>
 <p>Betting the model wherever it disagreed with the market by 5 points or more would have returned
--70 units over 2,985 bets (-2.3% per bet).
+-62 units over 2,917 bets (-2.1% per bet).
 The market can account for injuries, camp changes, weight cuts and fights outside the UFC,
 none of which is in the model.</p>
 <div class="figure" role="region" aria-label="Cumulative paper betting profit" tabindex="0"><img class="fig-light" src="figures/bankroll-light.png" alt="" loading="lazy"><img class="fig-dark" src="figures/bankroll-dark.png" alt="" loading="lazy"></div>
@@ -335,7 +336,7 @@ time.</p>
 </div>
 </main>
 <footer><div class="footer-inner">
-Updated 2026-12-25 10:47 UTC &middot; Paper trading only, not betting advice. Every pick is committed to
+Updated 2026-12-25 18:49 UTC &middot; Paper trading only, not betting advice. Every pick is committed to
 <a href="https://github.com/nojanpourjafar/ufc-analyzer">the repository</a> before its fight. Data: ufcstats.com via Greco1899/scrape_ufc_stats;
 historical odds from OpenML (CC BY 4.0); the next card and DraftKings lines via ESPN.
 JSON: <a href="api/next.json">next card</a>. Also by the same author: <a href="https://nojanpourjafar.github.io/nba-analyzer/">NBA win probabilities</a>.
