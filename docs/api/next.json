@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-25T18:49:40Z",
+ "generated_at": "2026-12-26T01:19:10Z",
  "event": "UFC Fight Night: Rodriguez vs. Garcia",
  "fights": [
   {
@@ -50,7 +50,7 @@
    "fighter_1": "Ryan Spann",
    "fighter_2": "Louie Sutherland",
    "weight_class": "Heavyweight",
-   "start": "2027-01-17T01:00:00Z",
+   "start": "2027-01-16T22:00:00Z",
    "p_1": 0.4964,
    "p_elo_1": 0.6467,
    "p_market_1": null,
@@ -94,7 +94,7 @@
    "fighter_1": "Diego Ferreira",
    "fighter_2": "MarQuel Mederos",
    "weight_class": "Lightweight",
-   "start": "2027-01-16T22:00:00Z",
+   "start": "2027-01-17T01:00:00Z",
    "p_1": 0.3572,
    "p_elo_1": 0.5024,
    "p_market_1": null,
@@ -105,7 +105,7 @@
    "fighter_1": "Magomed Zaynukov",
    "fighter_2": "Piero Guaylupo",
    "weight_class": "Lightweight",
-   "start": "2027-01-16T22:00:00Z",
+   "start": "2027-01-17T01:00:00Z",
    "p_1": 0.3954,
    "p_elo_1": 0.5459,
    "p_market_1": null,
