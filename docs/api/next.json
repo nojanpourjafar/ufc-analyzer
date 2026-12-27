@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-26T22:01:24Z",
+ "generated_at": "2026-12-27T05:58:36Z",
  "event": "UFC Fight Night: Rodriguez vs. Garcia",
  "fights": [
   {
@@ -143,6 +143,17 @@
    "p_elo_1": 0.5919,
    "p_market_1": null,
    "predicted_at": "2026-12-14T14:29:08Z",
+   "status": "pending"
+  },
+  {
+   "fighter_1": "Douglas da Lapa",
+   "fighter_2": "Jackson McVey",
+   "weight_class": "Middleweight",
+   "start": "2027-01-16T22:00:00Z",
+   "p_1": 0.4133701949929851,
+   "p_elo_1": 0.4635413549708398,
+   "p_market_1": null,
+   "predicted_at": "2026-12-27T05:58:36Z",
    "status": "pending"
   }
  ]
