@@ -180,13 +180,14 @@ def test_swapping_fighters_swaps_every_probability_exactly(now, elo_a):
     }
 
 
-def test_contact_features_are_geometry_only():
+def test_contact_features_are_geometry_and_a_shorts_match_only():
     from ufc_analyzer.vision import contact_features as cf
 
     allowed = {
         "contact_frac", "both_tracked_frac", "cut_frac", "aspect", "members", "region_speed",
         "region_height_spread", "identity_known_frac", "joint_frac", "tracked_frac", "y_rel",
         "height_rel", "speed",
+        "shorts_shown",  # which fighter is visible, by colours learned from the same video
     }  # fmt: skip
     names = {*cf.SHARED, *cf.FIGHTER}
     assert names <= allowed

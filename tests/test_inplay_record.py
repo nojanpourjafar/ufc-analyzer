@@ -1,12 +1,14 @@
 """A whole card on a fake clock, with responses shaped like the live ESPN and Kalshi feeds."""
 
 import csv
+import importlib.util
 import json
 import shutil
 import signal
 import sqlite3
 import subprocess
 import sys
+import zlib
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -354,3 +356,321 @@ def test_a_killed_recorder_leaves_a_readable_file_and_resumes(tmp_path):
     resumed.save([("u", 3.0, None, b"kept")])
     assert resumed.db.execute("select count(*),count(body) from responses").fetchone() == (2, 1)
     resumed.close()
+
+
+def test_a_failed_write_does_not_lose_the_next_copy(tmp_path):
+    recorder = record.Recorder(INFO, tmp_path / "card.sqlite", log=lambda _: None)
+    real = recorder.db
+
+    class Full:
+        def __enter__(self):
+            return real.__enter__()
+
+        def __exit__(self, *error):
+            return real.__exit__(*error)
+
+        def execute(self, *a):
+            raise sqlite3.OperationalError("database or disk is full")
+
+    recorder.db = Full()
+    with pytest.raises(sqlite3.OperationalError):
+        recorder.save([("u", 1.0, None, b"new")])
+    recorder.db = real
+    recorder.save([("u", 2.0, None, b"new")])
+    recorder.close()
+    assert [body for _, _, body in record.observations(tmp_path / "card.sqlite")] == [b"new"]
+
+
+def received_times(path):
+    return [t - START for t, _, _ in record.observations(path)]
+
+
+def test_a_full_disk_pauses_and_then_resumes(tmp_path, monkeypatch):
+    world, path, said = World(), tmp_path / "card.sqlite", []
+
+    def usage(_):
+        free = 0 if 600 <= world.now - START < 900 else 2 * record.FLOOR
+        return shutil._ntuple_diskusage(1, 0, free)
+
+    monkeypatch.setattr(record.shutil, "disk_usage", usage)
+    recorder = record.Recorder(INFO, path, world.get, world.clock, world.sleep, log=said.append)
+    recorder.run(60)
+    recorder.close()
+    times = received_times(path)
+    assert not [t for t in times if 620 < t < 890] and max(times) > 1560
+    assert any("disk" in line for line in said)
+
+
+def test_a_database_error_does_not_stop_the_night(tmp_path, roomy):
+    world, path, said = World(), tmp_path / "card.sqlite", []
+    recorder = record.Recorder(INFO, path, world.get, world.clock, world.sleep, log=said.append)
+    real, failed = recorder.save, []
+
+    def save(results):
+        if not failed and world.now > START + 600:
+            failed.append(True)
+            raise sqlite3.OperationalError("database is locked")
+        return real(results)
+
+    recorder.save = save
+    recorder.run(60)
+    recorder.close()
+    assert failed and max(received_times(path)) > 1560
+    assert any("database is locked" in line for line in said)
+
+
+def test_a_silence_is_announced_when_it_ends(tmp_path, roomy):
+    world, said = World(), []
+    recorder = record.Recorder(
+        INFO, tmp_path / "card.sqlite", world.get, world.clock, world.sleep, log=said.append
+    )
+    world.bouts = list(BOUTS)  # a copy drops the built-in outage
+    real = world.get
+
+    def get(url):
+        if 700 <= world.now - START < 900:
+            raise URLError("network down")
+        return real(url)
+
+    recorder.get = get
+    recorder.run(60)
+    recorder.close()
+    assert all(any(f"nothing received from {s}" in line for line in said) for s in ("ESPN", "Kalshi")), said
+    assert any("receiving again" in line for line in said), said
+
+
+def test_the_wait_for_the_card_survives_a_sleeping_mac(tmp_path, roomy):
+    """A sleeping Mac stretches one sleep call, so none may be long."""
+    world, slept = World(), []
+
+    def sleep(seconds):
+        slept.append((world.now, seconds))
+        world.sleep(seconds)
+
+    recorder = record.Recorder(
+        INFO, tmp_path / "card.sqlite", world.get, world.clock, sleep, log=lambda _: None
+    )
+    recorder.run(60)
+    recorder.close()
+    assert max(s for t, s in slept) <= 60
+    early = [t for t, _ in world.sent if t < START - record.EARLY]
+    assert len(early) <= 3  # still only one schedule request every 15 minutes
+
+
+def test_one_unreadable_bout_does_not_blind_the_scoreboard(tmp_path, roomy):
+    world = World()
+    recorder = recording(world, tmp_path / "card.sqlite")
+    world.now = START + 100
+    board = json.loads(world.get("scoreboard"))
+    del board["events"][0]["competitions"][2]["status"]
+    recorder.add_scoreboard(json.dumps(board).encode())
+    recorder.close()
+    assert recorder.bouts["1"]["state"] == "in" and "2" in recorder.bouts
+
+
+def test_a_restart_during_a_scoreboard_failure_keeps_following_the_fight(tmp_path, roomy):
+    world, path = World(), tmp_path / "card.sqlite"
+    world.stop_at = 100
+    first = recording(world, path)
+    with pytest.raises(KeyboardInterrupt):
+        first.run(60)
+    first.close()
+    second = recording(world, path)
+    real = world.get
+
+    def get(url):
+        if "scoreboard" in url:
+            raise HTTPError(url, 500, "down", {}, None)
+        return real(url)
+
+    second.get = get
+    world.sent.clear()
+    with ThreadPoolExecutor(2) as pool:
+        second.cycle(pool)
+    second.close()
+    assert any("competitions/1/competitors" in url for _, url in world.sent)
+
+
+def test_summary_survives_a_reply_in_an_unexpected_shape(card):
+    _, path = card
+    with closing(sqlite3.connect(path)) as c, c:
+        urls = [u for (u,) in c.execute("select distinct url from responses where error is null")]
+        for url in urls:
+            body = zlib.compress(b'{"code": 1}')
+            c.execute(
+                "insert into responses(received,url,hash,body) values(?,?,'x',?)", (START + 1700, url, body)
+            )
+    assert "BOUTS WITH GAPS" in record.summary(path)
+    assert record.export(path)
+
+
+def script():
+    spec = importlib.util.spec_from_file_location(
+        "ufc_record", Path(__file__).resolve().parents[1] / "scripts/ufc_record.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_an_unreadable_schedule_at_startup_is_retried(monkeypatch):
+    module, replies = script(), [ValueError("<html>"), KeyError("events"), INFO]
+
+    def next_card():
+        reply = replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    monkeypatch.setattr(module.record, "next_card", next_card)
+    monkeypatch.setattr(module.time, "sleep", lambda _: None)
+    assert module.first_card(retry=True) == INFO
+
+
+def ready(tmp_path, world=None, free=20, power="Now drawing from 'AC Power'", **kw):
+    world = world or World()
+    world.now = START - 3600
+    return record.check(
+        tmp_path,
+        get=kw.get("get", world.get),
+        clock=world.clock,
+        sleep=world.sleep,
+        free=lambda _: shutil._ntuple_diskusage(1, 0, free * 1024**3),
+        power=lambda: power,
+    )
+
+
+def test_check_says_ready_or_what_to_fix(tmp_path):
+    lines, problems = ready(tmp_path)
+    assert not problems, problems
+    assert any("Test card" in line for line in lines) and not list(tmp_path.iterdir())
+    _, problems = ready(tmp_path, free=1, power="Now drawing from 'Battery Power'")
+    assert any("disk" in p for p in problems) and any("charger" in p for p in problems)
+    world = World()
+
+    def no_kalshi(url):
+        if "kalshi" in url:
+            raise URLError("refused")
+        return world.get(url)
+
+    _, problems = ready(tmp_path, world, get=no_kalshi)
+    assert any("Kalshi" in p for p in problems)
+    (tmp_path / "plain").write_text("")
+    _, problems = ready(tmp_path / "plain")
+    assert any("write" in p for p in problems)
+
+
+@pytest.mark.parametrize("dead, alive", [("espn", "Kalshi"), ("kalshi", "ESPN")])
+def test_one_dead_source_is_named_and_the_other_is_kept(tmp_path, roomy, dead, alive):
+    world, said = World(list(BOUTS)), []
+    real = world.get
+
+    def get(url):
+        body = real(url)
+        if dead in url and world.now - START >= 200:
+            raise URLError("down")
+        return body
+
+    path = tmp_path / "card.sqlite"
+    recorder = record.Recorder(INFO, path, get, world.clock, world.sleep, log=said.append)
+    world.stop_at = 1600
+    with pytest.raises(KeyboardInterrupt):
+        recorder.run(60)
+    recorder.close()
+    warnings = [line for line in said if "WARNING" in line]
+    assert warnings and not any(alive in line for line in warnings), said
+    if dead == "espn":  # the second bout starts unseen, and its books must still be there
+        books = {}
+        for t, url, _ in record.observations(path):
+            if url.endswith("/orderbook") and t - START > 300:
+                books.setdefault(url, []).append(t)
+        assert len(books) == 4
+        assert all(max(b - a for a, b in pairwise(times)) <= 30 for times in books.values())
+
+
+def test_a_card_whose_schedule_never_arrives_keeps_books_and_says_so(tmp_path, roomy):
+    world = World(list(BOUTS))
+    real = world.get
+
+    def get(url):
+        body = real(url)
+        if "espn" in url:
+            raise URLError("down")
+        return body
+
+    path = tmp_path / "card.sqlite"
+    recorder = record.Recorder(INFO, path, get, world.clock, world.sleep, log=lambda _: None)
+    world.now, world.stop_at = START, 600
+    with pytest.raises(KeyboardInterrupt):
+        recorder.run(60)
+    recorder.close()
+    books = Counter(url for _, url, _ in record.observations(path) if url.endswith("/orderbook"))
+    assert len(books) == 4 and min(books.values()) > 20
+    text = record.summary(path)
+    assert "NO BOUT DATA RECORDED" in text and "GAPS: none" not in text
+
+
+def test_a_long_retry_after_does_not_cost_the_night(tmp_path, roomy):
+    world = World()
+    recorder = recording(world, tmp_path / "card.sqlite")
+    recorder.asked["https://x.test/a"] = 86400
+    recorder.back_off([("https://x.test/a", world.now, "429", None)])
+    assert recorder.quiet["x.test"] - world.now == record.PATIENCE
+    recorder.close()
+
+
+def test_a_clock_set_back_does_not_stop_polling(tmp_path, roomy):
+    world = World(list(BOUTS))
+    recorder = recording(world, tmp_path / "card.sqlite")
+    world.now = START + 100
+    with ThreadPoolExecutor(2) as pool:
+        recorder.cycle(pool)
+        began = world.now
+        world.now -= 3600
+        recorder.pace(began, 2)
+        assert world.now == began - 3600 + 2
+        asked = len(world.sent)
+        recorder.cycle(pool)
+    recorder.close()
+    assert any("scoreboard" in url for _, url in world.sent[asked:])
+
+
+def test_bouts_that_start_before_the_listed_time_are_followed(tmp_path, roomy):
+    world = World(list(BOUTS))
+    late = {**INFO, "start": START + 3600}
+    real = world.get
+    listed = f'"date": "{iso(0)}"'.encode()
+    path = tmp_path / "card.sqlite"
+    recorder = record.Recorder(
+        late,
+        path,
+        lambda url: real(url).replace(listed, f'"date": "{iso(3600)}"'.encode()),
+        world.clock,
+        world.sleep,
+        log=lambda _: None,
+    )
+    world.stop_at = 1400
+    with pytest.raises(KeyboardInterrupt):
+        recorder.run(60)
+    recorder.close()
+    assert any("/plays" in url for _, url, _ in record.observations(path))
+
+
+def test_a_trickling_reply_is_given_up(monkeypatch):
+    class Drip:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+        def read1(self, _):
+            clock[0] += 5
+            return b"x"
+
+    clock = [0.0]
+    monkeypatch.setattr(record, "urlopen", lambda *_, **__: Drip())
+    monkeypatch.setattr(record.time, "monotonic", lambda: clock[0])
+    with pytest.raises(TimeoutError):
+        record.fetch("https://x.test")
+    assert clock[0] <= record.REPLY + 5

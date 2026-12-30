@@ -559,9 +559,10 @@ def test_identity_gate_is_unresolved_when_any_row_is_not_a_validated_unique_exit
 
 def test_identity_known_at_exactly_half_still_answers_and_no_contact_needs_no_identity():
     from tests.test_edge_trained import CONTACT, IDENT, matrix
-    from ufc_analyzer.vision.position_model import Matrix, PositionModel
+    from ufc_analyzer.vision.position_model import SHOWN, Matrix, PositionModel
 
     m, pos, ctrl, _ = matrix()
+    m.a[:, SHOWN] = m.b[:, SHOWN] = 0  # no shorts seen: continuity alone decides
     model = PositionModel().fit(m, pos, ctrl)
 
     def answered(identity, contact):

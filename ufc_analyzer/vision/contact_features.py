@@ -21,7 +21,7 @@ SHARED = (
     "identity_known_frac",
     "joint_frac",
 )
-FIGHTER = ("tracked_frac", "joint_frac", "y_rel", "height_rel", "aspect", "speed")
+FIGHTER = ("tracked_frac", "joint_frac", "y_rel", "height_rel", "aspect", "speed", "shorts_shown")
 GEOMETRY = ("contact_frac", "aspect", "members")  # the small set the baseline models use
 
 
@@ -72,6 +72,7 @@ def _fighter(window, slot):
             centres.append((track.t, row[5], row[6], row[7]))
     out = np.zeros(len(FIGHTER))
     out[0] = len(rows) / len(window)
+    out[6] = sum(t.contact.shown[slot] for t in window if t.contact is not None) / len(window)
     if rows:
         mean = np.mean(rows, axis=0)
         out[1:5] = mean[1:5]
